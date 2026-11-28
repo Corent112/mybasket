@@ -43,6 +43,7 @@ import { loadLnbTeamStatistics } from "@/lib/lnb-statistics-client";
 import { fillLnbIdentity } from "@/lib/lnb-statistics-model";
 import { SCOUTING_SHOT_COURT, scoutingPlayerShotZones, scoutingShotsByPlayer, scoutingShotPercentage, scoutingShotZoneColors } from "@/lib/scouting-player-shots";
 import { COURT_H, COURT_W } from "@/lib/shot-chart-zones";
+import { loadScoutingComparison, scoutingComparisonStats, scoutingComparisonValue, scoutingReportMetrics } from "@/lib/scouting-comparison";
 import { compactPlayerMetrics, shotSplit, codedPlayerStats, officialPlayerStats, scoutingTeamStats, scoutingTeamForm, teamMetrics, formatScoutingStat } from "@/lib/scouting-report-stats";
 import { scoutingHighlights, highlightColors } from "@/lib/scouting-highlights";
 import { scoutingProfileIcon, scoutingProfileLabel } from "@/lib/scouting-profiles";
@@ -133,6 +134,9 @@ type Scouting = {
   summaryColors?: ScoutBoardValue["summaryColors"];
   teamStatColors?: ScoutBoardValue["teamStatColors"];
   printCompetitionRanks?: boolean;
+  compareOwnTeam?: boolean;
+  comparisonTeamId?: string;
+  comparisonPeriod?: ScoutBoardValue["comparisonPeriod"];
   hiddenPdfTeamStats?: ScoutBoardValue["hiddenPdfTeamStats"];
   hiddenPdfTeamSections?: ScoutBoardValue["hiddenPdfTeamSections"];
   offense?: string;
@@ -1463,6 +1467,7 @@ export default function GamePlanModule() {
               }}
               scoutTeams={scoutTeams}
               myTeam={team}
+              myTeams={teams.filter(item => !isScoutTeam(item))}
               date={gp.date}
               systems={gp.librarySystems.filter((system) => sysSection(system) === "scout")}
               onAddSystem={() => openAddSystem("scout")}
@@ -2224,6 +2229,73 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
         doc.text(`3 pts · ${formatScoutingStat(split.p3)} (${formatScoutingStat((1 - split.share2) * 100)} %)`, x + radius + 3, yy + 5);
       };
 
+      const summaryTable = (heading: string, columns: string[], values: string[][], widths: number[], colorKey: (row: number, column: number) => string = () => "", isFirst: (row: number, column: number) => boolean = () => false) => {
+        ensure(20 + values.length * 8);
+        title(heading);
+        const drawRow = (cells: string[], header: boolean, index: number) => {
+          doc.setFillColor(header ? "#eee9e7" : index % 2 ? "#ffffff" : "#f9f5f1");
+          doc.rect(M, y, W - 2 * M, 8, "F");
+          doc.setFont("helvetica", header ? "bold" : "normal");
+          doc.setTextColor(...(header ? burgundy : black)); doc.setFontSize(8);
+          let x = M;
+          cells.forEach((cell, column) => {
+            const tone = header ? undefined : gp.scouting.summaryColors?.[colorKey(index, column)];
+            doc.setTextColor(...(header ? burgundy : black));
+            if (tone === "green" || tone === "red") {
+              doc.setFillColor(tone === "green" ? "#def1e4" : "#fae0e3");
+              doc.roundedRect(x + 1, y + 1, widths[column] - 2, 6, 1, 1, "F");
+              doc.setTextColor(scoutingShotZoneColors[tone]);
+            }
+            const lines = doc.splitTextToSize(cell, widths[column] - 4).slice(0, 2);
+            const crown = !header && isFirst(index, column);
+            if (crown) {
+              doc.setFillColor(181, 129, 34);
+              doc.lines([[0.5, 2.5], [3, 0], [0.5, -2.5], [-1.1, 0.9], [-0.9, -1.4], [-0.9, 1.4], [-1.1, -0.9]], x + 2, y + 2.4, [1, 1], "F", true);
+            }
+            doc.text(lines, x + (crown ? 8 : 2), y + (lines.length === 2 ? 3 : 5));
+            x += widths[column];
+          });
+          y += 8;
+        };
+        drawRow(columns, true, 0);
+        values.forEach((row, index) => drawRow(row, false, index));
+        y += 5;
+      };
+      const tableWidth = W - 2 * M;
+      const period = gp.scouting.comparisonPeriod ?? "season";
+      const showRanks = Boolean(gp.scouting.printCompetitionRanks);
+      const comparisonTeam = gp.scouting.compareOwnTeam && gp.scouting.comparisonTeamId
+        ? (await readTeams()).find(item => item.id === gp.scouting.comparisonTeamId && !isScoutTeam(item)) : undefined;
+      const comparison = comparisonTeam ? await loadScoutingComparison(db, comparisonTeam) : null;
+      const opponentReport = scoutingComparisonStats(coded, uniqueMatches, period, gp.date);
+      const myReport = comparison ? scoutingComparisonStats(comparison.data,
+        scoutingTeamStats(comparison.data, comparison.fixtures, comparison.official).uniqueMatches, period, gp.date) : null;
+      const comparisonMetrics = scoutingReportMetrics.filter(([key]) => !gp.scouting.hiddenPdfTeamStats?.includes(key));
+      if (comparisonMetrics.length) {
+        const opponentName = scoutTeam?.name || "Adversaire";
+        const columns = ["Indicateur", opponentName, ...(showRanks ? ["Rang championnat (saison)"] : []),
+          ...(comparisonTeam ? [comparisonTeam.name || "Mon équipe"] : [])];
+        const widths = [tableWidth * .45, ...columns.slice(1).map(() => tableWidth * .55 / (columns.length - 1))];
+        ensure(29 + comparisonMetrics.length * 8);
+        summaryTable(period === "last5" ? "Statistiques collectives · 5 derniers matchs" : "Statistiques collectives · saison",
+          columns, comparisonMetrics.map(([key, label]) => {
+            const rank = official?.teamRanks?.[key];
+            return [label, scoutingComparisonValue(opponentReport.values[key], key),
+              ...(showRanks ? [rank === 1 ? "1er" : rank ? `${rank}e` : "—"] : []),
+              ...(comparisonTeam ? [scoutingComparisonValue(myReport?.values[key], key)] : [])];
+          }), widths, (index, column) => column === 1 ? `compare:${period}:opponent:${comparisonMetrics[index][0]}`
+            : comparisonTeam && column === columns.length - 1 ? `compare:${period}:${comparisonTeam.id}:${comparisonMetrics[index][0]}` : "",
+          (index, column) => showRanks && column === 2 && official?.teamRanks?.[comparisonMetrics[index][0]] === 1);
+        const coverage = (name: string, report: typeof opponentReport) => {
+          doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...muted);
+          doc.text(`${name} · ${report.games} matchs · ${report.possessionGames} avec possessions estimées · ${report.reboundGames} pour %OR`, M, y);
+          y += 4;
+        };
+        coverage(opponentName, opponentReport);
+        if (comparisonTeam && myReport) coverage(comparisonTeam.name || "Mon équipe", myReport);
+        y += 3;
+      }
+
       const includedTeamMetrics = teamMetrics.filter(([key]) => !gp.scouting.hiddenPdfTeamStats?.includes(key));
       const includeTeamSection = (key: string) => !gp.scouting.hiddenPdfTeamSections?.includes(key);
       const showRanking = includeTeamSection("ranking") && Boolean(official?.ranking);
@@ -2233,7 +2305,7 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
       const metricsHeight = includedTeamMetrics.length ? Math.ceil(includedTeamMetrics.length / 4) * 9 + 4 : 0;
       if (metricsHeight || showRanking || showShotChart) {
       ensure(8 + metricsHeight + (showRanking ? 6 : 0) + (showShotChart ? 20 : 0));
-      title("Statistiques collectives");
+      title("Statistiques détaillées");
       if (showRanking && official) {
         doc.setTextColor(...burgundy); doc.setFontSize(10);
         doc.text(`${official.ranking}e · ${official.competition}`, M, y);
@@ -2249,7 +2321,7 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
         doc.rect(x, yy, metricWidth - 1, 8, "F");
         doc.setTextColor(...muted); doc.setFontSize(6.5); doc.text(label, x + 2, yy + 3);
         doc.setTextColor(...black); doc.setFontSize(9); doc.text(n == null ? "—" : formatScoutingStat(n), x + 2, yy + 7);
-        const rank = gp.scouting.printCompetitionRanks ? official?.teamRanks?.[key] : undefined;
+        const rank = showRanks ? official?.teamRanks?.[key] : undefined;
         if (rank) {
           const rankLabel = rank === 1 ? "1er" : `${rank}e`;
           const right = x + metricWidth - 3;
@@ -2269,45 +2341,6 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
         y += 20;
       }
       }
-
-      const summaryTable = (heading: string, columns: string[], values: string[][], widths: number[], colorKey: (row: number, column: number) => string = () => "") => {
-        ensure(20 + values.length * 8);
-        title(heading);
-        const drawRow = (cells: string[], header: boolean, index: number) => {
-          doc.setFillColor(header ? "#eee9e7" : index % 2 ? "#ffffff" : "#f9f5f1");
-          doc.rect(M, y, W - 2 * M, 8, "F");
-          doc.setFont("helvetica", header ? "bold" : "normal");
-          doc.setTextColor(...(header ? burgundy : black)); doc.setFontSize(8);
-          let x = M;
-          cells.forEach((cell, column) => {
-            const tone = header ? undefined : gp.scouting.summaryColors?.[colorKey(index, column)];
-            doc.setTextColor(...(header ? burgundy : black));
-            if (tone === "green" || tone === "red") {
-              doc.setFillColor(tone === "green" ? "#def1e4" : "#fae0e3");
-              doc.roundedRect(x + 1, y + 1, widths[column] - 2, 6, 1, 1, "F");
-              doc.setTextColor(scoutingShotZoneColors[tone]);
-            }
-            const lines = doc.splitTextToSize(cell, widths[column] - 4).slice(0, 2);
-            doc.text(lines, x + 2, y + (lines.length === 2 ? 3 : 5));
-            x += widths[column];
-          });
-          y += 8;
-        };
-        drawRow(columns, true, 0);
-        values.forEach((row, index) => drawRow(row, false, index));
-        y += 5;
-      };
-      const tableWidth = W - 2 * M;
-      const showStat = (value: number | null) => value == null ? "—" : formatScoutingStat(value);
-      if (includeTeamSection("points") && !gp.scouting.hiddenPdfTeamStats?.some(key => key === "pointsFor" || key === "pointsAgainst")) summaryTable("Points par match", ["Situation", "MJ", "Marqués", "Encaissés"],
-        splits.map(row => [row.label, String(row.games), showStat(row.forPoints), showStat(row.against)]),
-        [0.4, 0.15, 0.225, 0.225].map(part => part * tableWidth),
-        (row, col) => col === 2 || col === 3 ? `points:${splits[row].label}:${col === 2 ? "for" : "against"}` : "");
-      if (recent.length && includeTeamSection("form")) summaryTable("Forme du moment", ["Date", "Adversaire", "Lieu", "Score", "Résultat"],
-        recent.map(match => [match.date.split("-").reverse().join("/"), match.opponent, match.venue,
-          `${match.forPoints}–${match.against}`, match.outcome === "V" ? "Victoire" : match.outcome === "D" ? "Défaite" : "Nul"]),
-        [0.16, 0.38, 0.18, 0.14, 0.14].map(part => part * tableWidth),
-        (row, col) => col === 4 ? `form:${recent[row].id}:result` : "");
 
       const side = gp.scouting.highlightSide ?? "attaque";
       const highlights = scoutingHighlights(actions, side, gp.scouting.highlightMatchIds);
@@ -2401,6 +2434,17 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
       box("Identité de jeu", gp.scouting.identity || "");
       pair("Intentions offensives", gp.scouting.offense || gp.scouting.style, "Nos clés défensives", gp.scouting.defensiveKeys || "", true);
       pair("Intentions défensives", gp.scouting.defense || gp.scouting.defensivePlan, "Nos clés offensives", gp.scouting.offensiveKeys || "", true);
+
+      const showStat = (value: number | null) => value == null ? "—" : formatScoutingStat(value);
+      if (includeTeamSection("points") && !gp.scouting.hiddenPdfTeamStats?.some(key => key === "pointsFor" || key === "pointsAgainst")) summaryTable("Points par match", ["Situation", "MJ", "Marqués", "Encaissés"],
+        splits.map(row => [row.label, String(row.games), showStat(row.forPoints), showStat(row.against)]),
+        [0.4, 0.15, 0.225, 0.225].map(part => part * tableWidth),
+        (row, col) => col === 2 || col === 3 ? `points:${splits[row].label}:${col === 2 ? "for" : "against"}` : "");
+      if (recent.length && includeTeamSection("form")) summaryTable("Forme du moment", ["Date", "Adversaire", "Lieu", "Score", "Résultat"],
+        recent.map(match => [match.date.split("-").reverse().join("/"), match.opponent, match.venue,
+          `${match.forPoints}–${match.against}`, match.outcome === "V" ? "Victoire" : match.outcome === "D" ? "Défaite" : "Nul"]),
+        [0.16, 0.38, 0.18, 0.14, 0.14].map(part => part * tableWidth),
+        (row, col) => col === 4 ? `form:${recent[row].id}:result` : "");
 
       const scoutSystems = [...new Map(gp.librarySystems.filter(system => sysSection(system) === "scout").map(system => [system.id, system])).values()];
       if (scoutSystems.length) {

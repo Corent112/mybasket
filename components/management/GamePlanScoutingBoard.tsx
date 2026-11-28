@@ -18,6 +18,7 @@ import { useLnbTeamStatistics } from "@/lib/lnb-statistics-client";
 import { SCOUTING_SHOT_COURT, scoutingPlayerShotZones, scoutingShotsByPlayer, scoutingShotPercentage, scoutingShotZoneColors, type ScoutingShotZoneColor } from "@/lib/scouting-player-shots";
 import { COURT_H, COURT_W } from "@/lib/shot-chart-zones";
 import { compactPlayerMetrics, shotSplit, codedPlayerStats, officialPlayerStats, scoutingTeamStats, scoutingTeamForm, teamMetrics } from "@/lib/scouting-report-stats";
+import { loadScoutingComparison, scoutingComparisonStats, scoutingComparisonValue, scoutingReportMetrics, type ScoutPeriod } from "@/lib/scouting-comparison";
 import { scoutingColors } from "@/lib/scouting-colors";
 import { SCOUTING_COURTS_PER_ROW, scoutingCourtsPerRow, type ScoutingCourtsPerRow } from "@/lib/pdf-court-diagrams";
 import type { CSSProperties } from "react";
@@ -89,6 +90,9 @@ export type ScoutBoardValue = {
   summaryColors?: Record<string, ScoutEmphasis>;
   teamStatColors?: ScoutCard["statColors"];
   printCompetitionRanks?: boolean;
+  compareOwnTeam?: boolean;
+  comparisonTeamId?: string;
+  comparisonPeriod?: ScoutPeriod;
   hiddenPdfTeamStats?: string[];
   hiddenPdfTeamSections?: string[];
   depthChart?: Record<string, string[]>;
@@ -142,6 +146,7 @@ type ScoutingProps = {
   onChange: (v: Partial<ScoutBoardValue>) => void;
   scoutTeams: T[];
   myTeam?: T;
+  myTeams: T[];
   date?: string;
   systems: DataRow[];
   onAddSystem: () => void;
@@ -154,6 +159,7 @@ function ScoutingContent({
   onChange,
   scoutTeams,
   myTeam,
+  myTeams,
   date,
   systems,
   onAddSystem,
@@ -213,6 +219,23 @@ function ScoutingContent({
   }, [team]);
   const { officialRows, autoStats, uniqueMatches } = scoutingTeamStats(data, fixtures, official);
   const { splits, recent } = scoutingTeamForm(uniqueMatches);
+  const period = value.comparisonPeriod ?? "season";
+  const comparisonTeam = value.compareOwnTeam ? myTeams.find(item => item.id === value.comparisonTeamId) : undefined;
+  const comparisonId = comparisonTeam?.id;
+  const comparisonSource = comparisonTeam?.competitionSource;
+  const [comparison, setComparison] = useState<{ id: string; source: Awaited<ReturnType<typeof loadScoutingComparison>> } | null>(null);
+  useEffect(() => {
+    if (!comparisonId) return;
+    let active = true;
+    void loadScoutingComparison(createClient(), { id: comparisonId, competitionSource: comparisonSource })
+      .then(source => { if (active) setComparison({ id: comparisonId, source }); });
+    return () => { active = false; };
+  }, [comparisonId, comparisonSource]);
+  const opponentReport = scoutingComparisonStats(data, uniqueMatches, period, date);
+  const comparisonData = comparison && comparison.id === comparisonId ? comparison.source : null;
+  const ownReport = comparisonData ? scoutingComparisonStats(comparisonData.data,
+    scoutingTeamStats(comparisonData.data, comparisonData.fixtures, comparisonData.official).uniqueMatches, period, date) : null;
+  const showRanks = Boolean(value.printCompetitionRanks);
   const liveStats = useMemo(() => codedPlayerStats(data), [data]);
   const importCount = players.filter(player => liveStats.has(player.id)).length;
 
@@ -380,19 +403,43 @@ function ScoutingContent({
                 <section className={styles.card}>
                   <div className={styles.header}>
                     <h3>Statistiques de l’équipe</h3>
-                    {official?.teamRanks && Object.keys(official.teamRanks).length > 0 && (
-                      <label className={styles.rankExport}>
-                        <input type="checkbox" checked={value.printCompetitionRanks ?? false}
-                          onChange={event => onChange({ printCompetitionRanks: event.target.checked })} />
-                        Inclure les rangs du championnat dans le PDF
-                      </label>
-                    )}
                   </div>
+                  <div className={styles.pdfStatsChoices}>
+                    <label>Période <select value={period} onChange={event => onChange({ comparisonPeriod: event.target.value as ScoutPeriod })}>
+                      <option value="season">Saison</option><option value="last5">5 derniers matchs</option>
+                    </select></label>
+                    <label><input type="checkbox" checked={value.printCompetitionRanks ?? false}
+                      onChange={event => onChange({ printCompetitionRanks: event.target.checked })} /> Rang championnat (saison)</label>
+                    <label><input type="checkbox" checked={value.compareOwnTeam ?? false}
+                      onChange={event => onChange({ compareOwnTeam: event.target.checked, comparisonTeamId: value.comparisonTeamId ?? myTeam?.id })} /> Comparer avec mon équipe</label>
+                    {value.compareOwnTeam && <label>Mon équipe <select value={comparisonId ?? ""} onChange={event => onChange({ comparisonTeamId: event.target.value })}>
+                      <option value="">Choisir mon équipe</option>
+                      {myTeams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                    </select></label>}
+                  </div>
+                  <div className={styles.scroll}><table>
+                    <thead><tr><th>Indicateur</th><th>{team.name || "Adversaire"}</th>{showRanks && <th>Rang championnat (saison)</th>}{comparisonTeam && <th>{comparisonTeam.name || "Mon équipe"}</th>}</tr></thead>
+                    <tbody>{scoutingReportMetrics.map(([key, title, advanced]) => {
+                      const rank = official?.teamRanks?.[key];
+                      return <tr key={key} className={advanced ? styles.advancedRow : undefined}><th>{title}</th>
+                        <td>{summaryMark(`compare:${period}:opponent:${key}`, title, scoutingComparisonValue(opponentReport.values[key], key))}</td>
+                        {showRanks && <td>{rank === 1 ? <> <Crown size={12} aria-hidden="true" /> 1er</> : rank ? `${rank}e` : "—"}</td>}
+                        {comparisonTeam && <td>{summaryMark(`compare:${period}:${comparisonId}:${key}`, title, scoutingComparisonValue(ownReport?.values[key], key))}</td>}
+                      </tr>;
+                    })}</tbody>
+                  </table></div>
+                  <p className={styles.note}>{team.name} · {opponentReport.games} matchs · {opponentReport.possessionGames} avec possessions estimées · {opponentReport.reboundGames} pour %OR
+                    {comparisonTeam && <><br />{comparisonTeam.name} · {ownReport ? `${ownReport.games} matchs · ${ownReport.possessionGames} avec possessions estimées · ${ownReport.reboundGames} pour %OR` : "Chargement des données…"}</>}
+                  </p>
+                  <details><summary>Statistiques détaillées et options du PDF</summary>
                   {official?.ranking && <p><strong>{official.ranking}e</strong> · {official.competition}</p>}
                   <ShotPie two={teamStat("p2a")} three={teamStat("p3a")} />
                   <details>
                     <summary>Choisir les statistiques collectives du PDF</summary>
                     <div className={styles.pdfStatsChoices}>
+                      {scoutingReportMetrics.filter(([key]) => !teamMetrics.some(([metric]) => metric === String(key))).map(([key, title]) => <label key={key}><input type="checkbox"
+                        checked={!value.hiddenPdfTeamStats?.includes(key)}
+                        onChange={event => onChange({ hiddenPdfTeamStats: toggleHidden(value.hiddenPdfTeamStats, key, event.target.checked) })} /> {title}</label>)}
                       {teamMetrics.map(([key, title]) => <label key={key}><input type="checkbox"
                         checked={!value.hiddenPdfTeamStats?.includes(key)}
                         onChange={event => onChange({ hiddenPdfTeamStats: toggleHidden(value.hiddenPdfTeamStats, key, event.target.checked) })} /> {title}</label>)}
@@ -410,7 +457,46 @@ function ScoutingContent({
                       : "Statistiques MyBasket"}{" "}
                     · moyennes par match. Les champs restent modifiables.
                   </p>
+                  </details>
                 </section>
+              </div>
+              <div className={styles.grid}>
+                {[
+                  [
+                    "identity",
+                    "Identité de jeu",
+                    "Style, rythme, joueurs moteurs…",
+                  ],
+                  [
+                    "offense",
+                    "Intentions offensives",
+                    "Transition, pick and roll, spacing…",
+                  ],
+                  [
+                    "defensiveKeys",
+                    "Nos clés défensives",
+                    "Ce que nous voulons empêcher…",
+                  ],
+                  [
+                    "defense",
+                    "Intentions défensives",
+                    "Couvertures, aides, pression, zone…",
+                  ],
+                  [
+                    "offensiveKeys",
+                    "Nos clés offensives",
+                    "Ce que nous voulons attaquer…",
+                  ],
+                ].map(([key, title, placeholder]) => (
+                  <label className={key === "identity" ? `${styles.card} ${styles.fullWidth}` : styles.card} key={key}>
+                    <h3>{title}</h3>
+                    <textarea
+                      value={String(value[key as keyof ScoutBoardValue] || "")}
+                      onChange={(e) => onChange({ [key]: e.target.value })}
+                      placeholder={placeholder}
+                    />
+                  </label>
+                ))}
               </div>
               <div className={styles.grid}>
                 <section className={styles.card}>
@@ -533,44 +619,6 @@ function ScoutingContent({
                   ))}
                 </div>
               </section>
-              <div className={styles.grid}>
-                {[
-                  [
-                    "identity",
-                    "Identité de jeu",
-                    "Style, rythme, joueurs moteurs…",
-                  ],
-                  [
-                    "offense",
-                    "Intentions offensives",
-                    "Transition, pick and roll, spacing…",
-                  ],
-                  [
-                    "defensiveKeys",
-                    "Nos clés défensives",
-                    "Ce que nous voulons empêcher…",
-                  ],
-                  [
-                    "defense",
-                    "Intentions défensives",
-                    "Couvertures, aides, pression, zone…",
-                  ],
-                  [
-                    "offensiveKeys",
-                    "Nos clés offensives",
-                    "Ce que nous voulons attaquer…",
-                  ],
-                ].map(([key, title, placeholder]) => (
-                  <label className={key === "identity" ? `${styles.card} ${styles.fullWidth}` : styles.card} key={key}>
-                    <h3>{title}</h3>
-                    <textarea
-                      value={String(value[key as keyof ScoutBoardValue] || "")}
-                      onChange={(e) => onChange({ [key]: e.target.value })}
-                      placeholder={placeholder}
-                    />
-                  </label>
-                ))}
-              </div>
             </>
           )}
           {tab === "players" && (
