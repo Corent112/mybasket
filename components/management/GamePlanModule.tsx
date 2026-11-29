@@ -2267,9 +2267,10 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
       const comparisonTeam = gp.scouting.compareOwnTeam && gp.scouting.comparisonTeamId
         ? (await readTeams()).find(item => item.id === gp.scouting.comparisonTeamId && !isScoutTeam(item)) : undefined;
       const comparison = comparisonTeam ? await loadScoutingComparison(db, comparisonTeam) : null;
-      const opponentReport = scoutingComparisonStats(coded, uniqueMatches, period, gp.date);
-      const myReport = comparison ? scoutingComparisonStats(comparison.data,
-        scoutingTeamStats(comparison.data, comparison.fixtures, comparison.official).uniqueMatches, period, gp.date) : null;
+      const opponentReport = scoutingComparisonStats(coded, uniqueMatches, period, gp.date, autoStats);
+      const myStats = comparison && scoutingTeamStats(comparison.data, comparison.fixtures, comparison.official);
+      const myReport = comparison && myStats ? scoutingComparisonStats(comparison.data,
+        myStats.uniqueMatches, period, gp.date, myStats.autoStats) : null;
       const comparisonMetrics = scoutingReportMetrics.filter(([key]) => !gp.scouting.hiddenPdfTeamStats?.includes(key));
       if (comparisonMetrics.length) {
         const opponentName = scoutTeam?.name || "Adversaire";
@@ -2288,7 +2289,7 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
           (index, column) => showRanks && column === 2 && official?.teamRanks?.[comparisonMetrics[index][0]] === 1);
         const coverage = (name: string, report: typeof opponentReport) => {
           doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...muted);
-          doc.text(`${name} · ${report.games} matchs · ${report.possessionGames} avec possessions estimées · ${report.reboundGames} pour %OR`, M, y);
+          doc.text(`${name} · ${report.games} matchs · ${report.possessionGames} avec possessions estimées (${report.extrapolated} extrapolés) · ${report.reboundGames} pour %OR`, M, y);
           y += 4;
         };
         coverage(opponentName, opponentReport);

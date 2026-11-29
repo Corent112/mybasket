@@ -231,10 +231,11 @@ function ScoutingContent({
       .then(source => { if (active) setComparison({ id: comparisonId, source }); });
     return () => { active = false; };
   }, [comparisonId, comparisonSource]);
-  const opponentReport = scoutingComparisonStats(data, uniqueMatches, period, date);
+  const opponentReport = scoutingComparisonStats(data, uniqueMatches, period, date, autoStats);
   const comparisonData = comparison && comparison.id === comparisonId ? comparison.source : null;
-  const ownReport = comparisonData ? scoutingComparisonStats(comparisonData.data,
-    scoutingTeamStats(comparisonData.data, comparisonData.fixtures, comparisonData.official).uniqueMatches, period, date) : null;
+  const ownStats = comparisonData && scoutingTeamStats(comparisonData.data, comparisonData.fixtures, comparisonData.official);
+  const ownReport = comparisonData && ownStats ? scoutingComparisonStats(comparisonData.data,
+    ownStats.uniqueMatches, period, date, ownStats.autoStats) : null;
   const showRanks = Boolean(value.printCompetitionRanks);
   const liveStats = useMemo(() => codedPlayerStats(data), [data]);
   const importCount = players.filter(player => liveStats.has(player.id)).length;
@@ -429,13 +430,10 @@ function ScoutingContent({
                     })}</tbody>
                   </table></div>
                   <p className={styles.note}>{team.name} · {opponentReport.games} matchs · {opponentReport.possessionGames} avec possessions estimées · {opponentReport.reboundGames} pour %OR
-                    {comparisonTeam && <><br />{comparisonTeam.name} · {ownReport ? `${ownReport.games} matchs · ${ownReport.possessionGames} avec possessions estimées · ${ownReport.reboundGames} pour %OR` : "Chargement des données…"}</>}
+                    {comparisonTeam && <><br />{comparisonTeam.name} · {ownReport ? `${ownReport.games} matchs · ${ownReport.possessionGames} avec possessions estimées (${ownReport.extrapolated} extrapolés) · ${ownReport.reboundGames} pour %OR` : "Chargement des données…"}</>}
                   </p>
-                  <details><summary>Statistiques détaillées et options du PDF</summary>
-                  {official?.ranking && <p><strong>{official.ranking}e</strong> · {official.competition}</p>}
-                  <ShotPie two={teamStat("p2a")} three={teamStat("p3a")} />
                   <details>
-                    <summary>Choisir les statistiques collectives du PDF</summary>
+                    <summary>Choisir les statistiques à inclure dans le scouting PDF</summary>
                     <div className={styles.pdfStatsChoices}>
                       {scoutingReportMetrics.filter(([key]) => !teamMetrics.some(([metric]) => metric === String(key))).map(([key, title]) => <label key={key}><input type="checkbox"
                         checked={!value.hiddenPdfTeamStats?.includes(key)}
@@ -448,6 +446,9 @@ function ScoutingContent({
                         onChange={event => onChange({ hiddenPdfTeamSections: toggleHidden(value.hiddenPdfTeamSections, key, event.target.checked) })} /> {title}</label>)}
                     </div>
                   </details>
+                  <details><summary>Statistiques détaillées</summary>
+                  {official?.ranking && <p><strong>{official.ranking}e</strong> · {official.competition}</p>}
+                  <ShotPie two={teamStat("p2a")} three={teamStat("p3a")} />
                   <div className={styles.stats}>
                     {teamMetrics.map(([key, title]) => statField(key, title))}
                   </div>
@@ -460,6 +461,18 @@ function ScoutingContent({
                   </details>
                 </section>
               </div>
+              <section className={styles.card}>
+                <h3>Assistant IA · Tendances victoires / défaites</h3>
+                {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => (
+                  <div key={name}>
+                    <strong>{name}</strong>
+                    {report.insights.length ? <ul>{report.insights.map(insight => (
+                      <li key={insight.key}>{insight.label} · {insight.won} en victoire ({insight.wins} matchs), {insight.lost} en défaite ({insight.losses} matchs).</li>
+                    ))}</ul> : <p className={styles.note}>Aucun écart marqué avec suffisamment de matchs détaillés sur cette période.</p>}
+                  </div>
+                ))}
+                <p className={styles.note}>Comparaison descriptive à partir des feuilles de match détaillées. Les valeurs extrapolées sont exclues.</p>
+              </section>
               <div className={styles.grid}>
                 {[
                   [
