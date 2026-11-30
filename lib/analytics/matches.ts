@@ -239,7 +239,9 @@ export function opponentBoxOf(match: DataRow, actions: DataRow[]): Box {
     const technical =
       action.action_type === "faute-technique" &&
       action.foul_outcome === "technical-against";
-    if (shot || foul || technical) {
+    const ourReboundFreeThrows = shot && action.shot_type !== "LF" &&
+      action.foul_outcome === "rebound-foul-drawn" && (numeric(action.ft_attempts) || 0) > 0;
+    if ((shot || foul || technical) && !ourReboundFreeThrows) {
       const attempts = numeric(action.ft_attempts),
         made = numeric(action.ft_made);
       if (
@@ -260,8 +262,8 @@ export function opponentBoxOf(match: DataRow, actions: DataRow[]): Box {
       ["interception", "perte-adverse"].includes(action.action_type)
     )
       b.turnovers!++;
-    if (defensive && action.rebound_type === "off") b.off_reb!++;
-    if (action.context === "attaque" && action.rebound_type === "def")
+    if (defensive && !ourReboundFreeThrows && action.rebound_type === "off") b.off_reb!++;
+    if ((action.context === "attaque" || ourReboundFreeThrows) && action.rebound_type === "def")
       b.def_reb!++;
   }
   b.pts = b.p2m! * 2 + b.p3m! * 3 + b.ftm!;

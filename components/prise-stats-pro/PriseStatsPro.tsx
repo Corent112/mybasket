@@ -452,7 +452,16 @@ function isAndOneBasket(specialCase: string) {
   return ['2pts+1lf', '3pts+1lf', 'unsportsmanlike-2pts+1lf', 'unsportsmanlike-3pts+1lf', 'unsportsmanlike-committed-2pts+1lf', 'unsportsmanlike-committed-3pts+1lf'].includes(specialCase);
 }
 
+const isDefensiveShotFoulDrawn = (action: Pick<Draft, 'context' | 'actionType' | 'shotType' | 'shotResult' | 'foulOutcome'>) =>
+  action.context === 'defense' && action.actionType === 'tir' &&
+  (action.shotType === '2PTS' || action.shotType === '3PTS') &&
+  action.shotResult === 'missed' && action.foulOutcome === 'rebound-foul-drawn';
+
+const reboundContext = (action: Draft): Ctx =>
+  isDefensiveShotFoulDrawn(action) && action.ftAttempts > 0 ? 'attaque' : action.context;
+
 function ptsOf(a: Draft) {
+  if (isDefensiveShotFoulDrawn(a)) return a.ftMade || 0;
   if (a.actionType === 'faute-technique' && a.foulOutcome === 'technical-for') return a.ftMade || 0;
   // Une antisportive provoquée donne sa réparation à notre équipe, quel que soit
   // le contexte depuis lequel elle a été saisie (attaque ou défense).
@@ -521,7 +530,9 @@ function describe(a: StatA, find: (id: string | null) => Player | undefined) {
         c: made ? 'b-neutral' : 'b-def',
         t: made
           ? `Panier adverse (${a.shotType === '3PTS' ? 3 : a.shotType === 'LF' ? 1 : 2})`
-          : 'Tir adverse manqué',
+          : isDefensiveShotFoulDrawn(a) && a.ftAttempts > 0
+            ? `Tir adverse manqué · faute provoquée · ${a.ftMade}/${a.ftAttempts} LF pour nous`
+            : 'Tir adverse manqué',
       };
     }
 
@@ -647,7 +658,13 @@ function computeBox(actions: StatA[], roster: Player[]) {
     // Faute provoquée au rebond.
     if (a.foulOutcome === "rebound-foul-drawn" && a.reboundFoulPlayerId) {
       const drawnBy = ens(a.reboundFoulPlayerId);
-      if (drawnBy) drawnBy.fd++;
+      if (drawnBy) {
+        drawnBy.fd++;
+        if (isDefensiveShotFoulDrawn(a)) {
+          drawnBy.fta += a.ftAttempts || 0;
+          drawnBy.ftm += a.ftMade || 0;
+        }
+      }
     }
 
     if (a.actionType === "tir" && L && a.context !== "defense") {
@@ -3837,7 +3854,7 @@ export default function PriseStatsProPage() {
       next = a.context === 'defense' ? 'defense' : 'attaque';
     }
     else if (a.reboundType === 'touche-pour') { next = 'attaque'; inbound = true; }
-    else if (a.reboundType) next = reboundNext(a.context, a.reboundType);
+    else if (a.reboundType) next = reboundNext(reboundContext(a), a.reboundType);
     // Faute au rebond après un tir manqué.
     // La faute reste une conséquence du tir afin de conserver le tir raté dans
     // l'action codée, mais elle décide explicitement de la possession suivante.
@@ -3848,8 +3865,9 @@ export default function PriseStatsProPage() {
     }
     else if (a.foulOutcome === 'rebound-foul-drawn') {
       // Attaque + faute provoquée -> reste Attaque
-      // Défense + faute provoquée -> Attaque
-      next = 'attaque';
+      // Après les LF pour nous, un dernier lancer marqué donne la balle à l’adversaire.
+      if (isDefensiveShotFoulDrawn(a) && a.ftAttempts > 0) next = 'defense';
+      else { next = 'attaque'; inbound = isDefensiveShotFoulDrawn(a); }
     }
     // Une faute offensive donne la balle à l’adversaire, y compris via « Touche ».
     else if (a.actionType === 'faute-commise' && a.context === 'attaque') next = 'defense';
@@ -3860,11 +3878,11 @@ export default function PriseStatsProPage() {
     // Live collectif : RO / touche conservée = nouvelle ATTAQUE mais même POSSESSION.
     const samePossession = codingMode === 'live' && (
       (a.context === 'attaque' && (a.reboundType === 'off' || a.reboundType === 'touche-pour')) ||
-      (a.context === 'defense' && (a.reboundType === 'off' || a.reboundType === 'touche-contre')) ||
+      (a.context === 'defense' && !isDefensiveShotFoulDrawn(a) && (a.reboundType === 'off' || a.reboundType === 'touche-contre')) ||
       (a.context === next && (
         a.foulOutcome === 'touche' ||
         a.foulOutcome === 'rebound-foul-committed' ||
-        a.foulOutcome === 'rebound-foul-drawn' ||
+        (a.foulOutcome === 'rebound-foul-drawn' && !isDefensiveShotFoulDrawn(a)) ||
         a.specialCase === 'unsportsmanlike' ||
         a.specialCase === 'unsportsmanlike-2pts+1lf' ||
         a.specialCase === 'unsportsmanlike-3pts+1lf' ||
@@ -3913,6 +3931,11 @@ export default function PriseStatsProPage() {
     const anyMade = d.ftMade > 0;
     const lastMiss = d.ftResults[d.ftResults.length - 1] === 'miss';
     const isAndOne = isAndOneBasket(d.specialCase);
+    if (isDefensiveShotFoulDrawn(d)) {
+      if (lastMiss && workflowOn('rebound')) { setDraft(d); setStage('rebound'); }
+      else commit(d);
+      return;
+    }
 
     if (d.specialCase === 'unsportsmanlike' || d.specialCase === 'unsportsmanlike-2pts+1lf' || d.specialCase === 'unsportsmanlike-3pts+1lf' || d.specialCase === 'unsportsmanlike-committed' || d.specialCase === 'unsportsmanlike-committed-2pts+1lf' || d.specialCase === 'unsportsmanlike-committed-3pts+1lf') {
       commit({ ...d, shotResult: d.specialCase.includes('pts+1lf') ? 'made' : (anyMade ? 'made' : 'missed') });
@@ -4418,7 +4441,7 @@ export default function PriseStatsProPage() {
       return;
     }
 
-    if (isMyRebound(d.context, id)) setDraft(d);
+    if (isMyRebound(reboundContext(d), id)) setDraft(d);
     else commit(d);
   };
   const reboundFoulPick = (kind: 'committed' | 'drawn') => {
@@ -4428,13 +4451,23 @@ export default function PriseStatsProPage() {
       reboundType: '',
       reboundPlayerId: null,
       reboundFoulPlayerId: null,
+      ...(isDefensiveShotFoulDrawn(draft) ? { ftAttempts: 0, ftMade: 0, ftResults: [] } : {}),
       foulOutcome: kind === 'committed'
         ? 'rebound-foul-committed'
         : 'rebound-foul-drawn',
     });
     setStage('rebound-foul-player');
   };
-  const reboundFoulPlayerPick = (id: string) => commit({ ...draft, reboundFoulPlayerId: id });
+  const reboundFoulPlayerPick = (id: string) => {
+    const next = { ...draft, reboundFoulPlayerId: id };
+    if (isDefensiveShotFoulDrawn(next)) { setDraft(next); setStage('rebound-foul-repair'); }
+    else commit(next);
+  };
+  const reboundFoulRepair = (attempts: 0 | 1 | 2 | 3) => {
+    const next = { ...draft, ftAttempts: attempts, ftMade: 0, ftResults: [], reboundType: '', reboundPlayerId: null };
+    if (!attempts) commit(next);
+    else { setDraft(next); setStage('ft'); }
+  };
   const rebWho = (id: string) => commit({ ...draft, reboundPlayerId: id });
   const passer = (id: string) => {
     // Filet de sécurité : le marqueur ne peut jamais être crédité de sa propre PD.
@@ -4496,6 +4529,7 @@ export default function PriseStatsProPage() {
     }
     if (a.foulOutcome === 'rebound-foul-committed' || a.foulOutcome === 'rebound-foul-drawn') {
       steps.push({ stage: 'rebound-foul-player', label: 'Joueur sur la faute', detail: 'Modifier le joueur concerné' });
+      if (isDefensiveShotFoulDrawn(a)) steps.push({ stage: 'rebound-foul-repair', label: 'Réparation', detail: 'Touche ou lancers francs pour nous' });
     }
     return steps.filter((step, index, all) => all.findIndex((x) => x.stage === step.stage) === index);
   };
@@ -7868,6 +7902,20 @@ export default function PriseStatsProPage() {
         // moteur (isMyRebound/reboundNext) — jamais modifiés. Seuls les LIBELLÉS sont
         // configurables via livestat_coding_buttons (catégorie 'rebound') : la config
         // par équipe écrase le label par key, sinon on garde les libellés par défaut.
+        if (isDefensiveShotFoulDrawn(draft) && draft.ftAttempts > 0) {
+          return <>{head('Conséquence du dernier lancer franc', 'Qui récupère après le lancer raté ?')}
+            <div className="grid c2">
+              <button className="chip" onClick={() => rebPick('off')}>Rebond offensif pour nous</button>
+              <button className="chip" onClick={() => rebPick('def')}>Rebond défensif adverse</button>
+              <button className="chip" onClick={() => rebPick('touche-pour')}>Touche pour nous</button>
+              <button className="chip" onClick={() => rebPick('touche-contre')}>Touche adverse</button>
+            </div>
+            {draft.reboundType === 'off' && <><div className="sublbl">Qui prend le rebond ?</div>
+              {players3(draft.reboundPlayerId, rebWho)}
+              <button type="button" className="chip" onClick={() => commit({ ...draft, reboundPlayerId: null })}>Équipe</button>
+            </>}
+          </>;
+        }
         const rebDefaults: Record<string, string> = { 'off': 'Rebond offensif', 'def': 'Rebond défensif', 'touche-pour': 'Touche / sortie pour moi', 'touche-contre': 'Touche / sortie contre moi' };
         const rebCfg = codingButtonsFor('rebound');
         const rebLabelOf = (id: string) => rebCfg.find((c) => c.key === id)?.label ?? rebDefaults[id];
@@ -7881,6 +7929,14 @@ export default function PriseStatsProPage() {
           {draft.reboundType && isMyRebound(draft.context, draft.reboundType) && <><div className="sublbl">Qui prend le rebond ?</div>{players3(draft.reboundPlayerId, rebWho)}<button type="button" className="chip" style={{ marginTop: 8 }} onClick={() => commit({ ...draft, reboundPlayerId: null })}>Équipe</button></>}
         </>;
       }
+      case 'rebound-foul-repair':
+        return <>{head('Réparation', 'Faute provoquée sur le tir adverse raté')}
+          <div className="foulOutcomeGrid">
+            <button type="button" className="chip foulTouch" onClick={() => reboundFoulRepair(0)}>Touche pour nous</button>
+            {([1, 2, 3] as const).map(number => <button type="button" key={number} className="chip" onClick={() => reboundFoulRepair(number)}>
+              {number} {number === 1 ? 'lancer franc' : 'lancers francs'} pour nous
+            </button>)}
+          </div></>;
       case 'rebound-foul-player': {
         const committed = draft.foulOutcome === 'rebound-foul-committed';
         return <>
@@ -8152,12 +8208,12 @@ function BoxView({ actions, roster, teamId, minutesByPlayer = {}, onChangeMinute
     const attack = actions.filter((a) => a.context !== 'defense');
     switch (kind) {
       case 'all': return uniqActions(attack);
-      case 'pts': return uniqActions(attack.filter((a) => ptsOf(a) > 0));
+      case 'pts': return uniqActions(actions.filter((a) => ptsOf(a) > 0));
       case '2pts': return attack.filter((a) => a.actionType === 'tir' && a.shotType === '2PTS');
       case '3pts': return attack.filter((a) => a.actionType === 'tir' && a.shotType === '3PTS');
-      case 'lf': return attack.filter((a) => a.shotType === 'LF' || (a.ftAttempts || 0) > 0);
-      case 'oreb': return attack.filter((a) => a.reboundType === 'off');
-      case 'dreb': return actions.filter((a) => a.context === 'defense' && a.reboundType === 'def');
+      case 'lf': return actions.filter((a) => (a.context !== 'defense' || isDefensiveShotFoulDrawn(a)) && (a.shotType === 'LF' || (a.ftAttempts || 0) > 0));
+      case 'oreb': return actions.filter((a) => reboundContext(a) === 'attaque' && a.reboundType === 'off');
+      case 'dreb': return actions.filter((a) => reboundContext(a) === 'defense' && a.reboundType === 'def');
       case 'reb': return uniqActions([...teamBoxClips('oreb'), ...teamBoxClips('dreb')]);
       case 'ast': return attack.filter((a) => a.assist === true || a.actionType === 'passe-decisive');
       case 'stl': return actions.filter((a) => a.context === 'defense' && (a.actionType === 'interception' || a.actionType === 'perte-adverse'));
@@ -8175,9 +8231,9 @@ function BoxView({ actions, roster, teamId, minutesByPlayer = {}, onChangeMinute
       case 'pts': return uniqActions(defense.filter((a) => themPtsOf(a) > 0));
       case '2pts': return defense.filter((a) => a.actionType === 'tir' && a.shotType === '2PTS');
       case '3pts': return defense.filter((a) => a.actionType === 'tir' && a.shotType === '3PTS');
-      case 'lf': return defense.filter((a) => a.shotType === 'LF' || (a.ftAttempts || 0) > 0);
-      case 'oreb': return defense.filter((a) => a.reboundType === 'off');
-      case 'dreb': return actions.filter((a) => a.context === 'attaque' && a.reboundType === 'def');
+      case 'lf': return defense.filter((a) => !isDefensiveShotFoulDrawn(a) && (a.shotType === 'LF' || (a.ftAttempts || 0) > 0));
+      case 'oreb': return defense.filter((a) => reboundContext(a) === 'defense' && a.reboundType === 'off');
+      case 'dreb': return actions.filter((a) => reboundContext(a) === 'attaque' && a.reboundType === 'def');
       case 'reb': return uniqActions([...opponentBoxClips('oreb'), ...opponentBoxClips('dreb')]);
       case 'tov': return defense.filter((a) => a.actionType === 'perte-adverse');
       case 'pf': return defense.filter((a) => a.actionType === 'faute-provoquee');
