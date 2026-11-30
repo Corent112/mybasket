@@ -99,3 +99,36 @@ export async function readLnbPlayerStats(sourceUrl: string, personId?: number, r
   cache.set(key, { value, expires: Date.now() + 300000 });
   return value;
 }
+
+const teamLogCache = new Map<string, { expires: number; rows: Promise<Record<string, unknown>[]> }>();
+export function readLnbTeamGameRows(stats: Awaited<ReturnType<typeof readLnbPlayerStats>>, sourceUrl: string, refresh: boolean) {
+  const cached = teamLogCache.get(sourceUrl);
+  if (!refresh && cached && cached.expires > Date.now()) return cached.rows;
+  const rows = (async () => {
+    const players = stats.players.filter((player: any) => Number(player.s_games) > 0);
+    const token = await getCredentials();
+    const team = Number(new URL(sourceUrl).searchParams.get("tid"));
+    const batches: Record<string, unknown>[] = [];
+    for (let start = 0; start < players.length; start += 6) {
+      const logs = await Promise.all(players.slice(start, start + 6).map(async (player: any) => {
+        const detail = await request("person/getPersonSeasonAll", token, {
+          competition_external_id: stats.competitionExternalId, team_external_id: team,
+          person_external_id: player.person.external_id, format: "average",
+        }).catch(() => null);
+        if (!Array.isArray(detail?.general_game_log)) return [];
+        return detail.general_game_log.filter((game: any) => game.match_status === "COMPLETE" && Number(game.external_id) > 0)
+          .map((game: any) => ({
+            match_id: String(game.external_id), player_id: String(player.person.external_id),
+            pts: game.pts, p2m: game.two_p, p2a: game.two_pa, p3m: game.three_p, p3a: game.three_pa,
+            ftm: game.ft, fta: game.fta, off_reb: game.or, def_reb: game.dr,
+            turnovers: game.to ?? game.tov, ast: game.ast,
+          }));
+      }));
+      batches.push(...logs.flat());
+    }
+    return batches;
+  })().catch(() => []);
+  if (teamLogCache.size >= 100) teamLogCache.clear();
+  teamLogCache.set(sourceUrl, { expires: Date.now() + 300000, rows });
+  return rows;
+}

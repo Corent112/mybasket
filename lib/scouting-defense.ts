@@ -13,7 +13,22 @@ export function nextCloseOut(color?: CloseOutColor) {
 
 export const defensiveInk = "#087a9c";
 export type CourtPoint = { x: number; y: number };
-export type DefenseArrow = { from: CourtPoint; to: CourtPoint };
+export const defenseColors = [defensiveInk, "#c12647", "#247443", "#6332a2", "#202020", "#ffffff"] as const;
+export const defenseTools = [["arrow", "Flèche"], ["dash", "Flèche pointillée"], ["line", "Trait"], ["screen", "Barre"], ["defender", "Défenseur"]] as const;
+export type DefenseArrow = { from: CourtPoint; to: CourtPoint; color?: string; kind?: typeof defenseTools[number][0]; defender?: number };
+
+export function defenseSegments(from: CourtPoint, to: CourtPoint, kind: DefenseArrow["kind"], headSize: number) {
+  if (kind === "defender") return [];
+  const shaft = [from, to] as const;
+  if (kind === "line") return [shaft];
+  if (kind === "screen") {
+    const direction = Math.atan2(to.y - from.y, to.x - from.x) + Math.PI / 2;
+    const dx = Math.cos(direction) * headSize * .65, dy = Math.sin(direction) * headSize * .65;
+    return [shaft, [{ x: to.x - dx, y: to.y - dy }, { x: to.x + dx, y: to.y + dy }] as const];
+  }
+  const [left, right] = defensiveArrowHead(from, to, headSize);
+  return [shaft, [left, to] as const, [to, right] as const];
+}
 export type PhaseDefense = { arrows: DefenseArrow[]; includeInPdf?: boolean };
 export type ScoutingDefense = Record<string, Record<number, PhaseDefense>>;
 

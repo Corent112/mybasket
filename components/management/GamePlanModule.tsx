@@ -48,7 +48,7 @@ import { compactPlayerMetrics, shotSplit, codedPlayerStats, officialPlayerStats,
 import { scoutingHighlights, highlightColors } from "@/lib/scouting-highlights";
 import { scoutingProfileIcon, scoutingProfileLabel } from "@/lib/scouting-profiles";
 import { scoutingColors } from "@/lib/scouting-colors";
-import { closeOutColors, defensiveArrowHead, defensiveInk } from "@/lib/scouting-defense";
+import { closeOutColors, defenseSegments, defensiveInk } from "@/lib/scouting-defense";
 import { courtDiagramLayout, drawCourtDiagram, scoutingCourtsPerRow } from "@/lib/pdf-court-diagrams";
 import GamePlanScoutingBoard, { scoutingPlayerNoteFields, type ScoutBoardValue } from "./GamePlanScoutingBoard";
 
@@ -138,6 +138,7 @@ type Scouting = {
   comparisonTeamId?: string;
   comparisonPeriod?: ScoutBoardValue["comparisonPeriod"];
   hiddenPdfTeamStats?: ScoutBoardValue["hiddenPdfTeamStats"];
+  printPossessionReport?: boolean;
   hiddenPdfTeamSections?: ScoutBoardValue["hiddenPdfTeamSections"];
   offense?: string;
   defense?: string;
@@ -2190,7 +2191,7 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
     if (gp.scouting.scoutTeamId || hasScoutData(gp)) {
       const db = createClient();
       const [official, coded, fixtures] = scoutTeam ? await Promise.all([
-        scoutTeam.competitionSource === "lnb" ? loadLnbTeamStatistics(scoutTeam.id).catch(() => null) : null,
+        scoutTeam.competitionSource === "lnb" ? loadLnbTeamStatistics(scoutTeam.id, false, true).catch(() => null) : null,
         loadMatchAnalysis(db, scoutTeam.id).catch(() => ({ matches: [], rows: [], actions: [] })),
         loadOfficialTeamMatches(db, scoutTeam.id).catch(() => []),
       ]) : [null, { matches: [], rows: [], actions: [] }, []] as const;
@@ -2267,10 +2268,10 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
       const comparisonTeam = gp.scouting.compareOwnTeam && gp.scouting.comparisonTeamId
         ? (await readTeams()).find(item => item.id === gp.scouting.comparisonTeamId && !isScoutTeam(item)) : undefined;
       const comparison = comparisonTeam ? await loadScoutingComparison(db, comparisonTeam) : null;
-      const opponentReport = scoutingComparisonStats(coded, uniqueMatches, period, gp.date, autoStats);
+      const opponentReport = scoutingComparisonStats(coded, uniqueMatches, period, gp.date, autoStats, official);
       const myStats = comparison && scoutingTeamStats(comparison.data, comparison.fixtures, comparison.official);
       const myReport = comparison && myStats ? scoutingComparisonStats(comparison.data,
-        myStats.uniqueMatches, period, gp.date, myStats.autoStats) : null;
+        myStats.uniqueMatches, period, gp.date, myStats.autoStats, comparison.official) : null;
       const comparisonMetrics = scoutingReportMetrics.filter(([key]) => !gp.scouting.hiddenPdfTeamStats?.includes(key));
       if (comparisonMetrics.length) {
         const opponentName = scoutTeam?.name || "Adversaire";
@@ -2295,6 +2296,21 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
         coverage(opponentName, opponentReport);
         if (comparisonTeam && myReport) coverage(comparisonTeam.name || "Mon équipe", myReport);
         y += 3;
+      }
+
+      if (gp.scouting.printPossessionReport) {
+        const reports = [{ name: scoutTeam?.name || "Adversaire", report: opponentReport },
+          ...(comparisonTeam && myReport ? [{ name: comparisonTeam.name, report: myReport }] : [])];
+        for (const { name, report } of reports) {
+          for (let start = 0; start < report.gameReport.length; start += 16) {
+            summaryTable(`Possessions · ${name}${start ? " (suite)" : ""}`,
+              ["Date", "Adversaire", "Score", "Poss.", "Source", "ORtg", "DRtg"],
+              report.gameReport.slice(start, start + 16).map(game => [game.date, game.opponent, `${game.us}–${game.them}`,
+                scoutingComparisonValue(game.possessions, ""), game.possessions == null ? "—" : game.extrapolated ? "Saison" : "Feuille",
+                scoutingComparisonValue(game.ortg, ""), scoutingComparisonValue(game.drtg, "")]),
+              [.14, .28, .11, .10, .13, .12, .12].map(fraction => tableWidth * fraction));
+          }
+        }
       }
 
       const includedTeamMetrics = teamMetrics.filter(([key]) => !gp.scouting.hiddenPdfTeamStats?.includes(key));
@@ -2492,15 +2508,23 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
               const defense = gp.scouting.defenseBySystem?.[system.id]?.[start + column];
               if (image && defense?.includeInPdf !== false && defense?.arrows.length) {
                 doc.saveGraphicsState();
-                doc.setDrawColor(defensiveInk);
                 doc.setLineWidth(.65);
-                for (const arrow of defense.arrows) {
+                for (const mark of defense.arrows) {
                   const scale = (p: { x: number; y: number }) => ({ x: x + p.x * width / 100, y: y + p.y * height / 100 });
-                  const from = scale(arrow.from), to = scale(arrow.to);
-                  const [left, right] = defensiveArrowHead(from, to, Math.min(2.6, width / 12));
-                  doc.line(from.x, from.y, to.x, to.y);
-                  doc.line(left.x, left.y, to.x, to.y);
-                  doc.line(right.x, right.y, to.x, to.y);
+                  const from = scale(mark.from), to = scale(mark.to);
+                  doc.setDrawColor(mark.color ?? defensiveInk);
+                  if (mark.kind === "defender") {
+                    doc.setFillColor(255, 255, 255);
+                    doc.circle(to.x, to.y, width * .031, "FD");
+                    doc.setFontSize(Math.max(4, width * .13));
+                    doc.setTextColor(...black);
+                    doc.text(String(mark.defender ?? 1), to.x, to.y, { align: "center", baseline: "middle" });
+                    continue;
+                  }
+                  defenseSegments(from, to, mark.kind, Math.min(2.6, width / 12)).forEach(([a, b], index) => {
+                    doc.setLineDashPattern(mark.kind === "dash" && index === 0 ? [1.3, .8] : [], 0);
+                    doc.line(a.x, a.y, b.x, b.y);
+                  });
                 }
                 doc.restoreGraphicsState();
               }
