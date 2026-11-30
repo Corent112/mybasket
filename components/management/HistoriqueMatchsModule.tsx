@@ -608,7 +608,8 @@ export default function HistoriqueMatchsModule() {
     setTeams(teamOptions);
 
     if (teamOptions.length > 0) {
-      setTeamId((prev) => prev || teamOptions[0].id);
+      const requestedTeam = new URLSearchParams(window.location.search).get("teamId");
+      setTeamId(prev => prev || teamOptions.find(option => option.id === requestedTeam)?.id || teamOptions[0].id);
     }
 
     setLoading(false);
@@ -627,7 +628,12 @@ export default function HistoriqueMatchsModule() {
     // Protection visuelle contre les anciens doublons : si une rencontre possède
     // à la fois un brouillon 0-0 et un match terminé, on affiche le match terminé.
     // Les nouveaux matchs sont aussi protégés à la création dans ensureLiveMatch().
-    const byFixture = new Map<string, MatchRow>();
+    const byFixture = new Map<string, MatchRow[]>();
+    const priority = (match: MatchRow) =>
+      Number(match.source !== "external" && Boolean(match.coding_mode)) * 1000 +
+      Number(match.project_status === "completed") * 100 +
+      Number(Boolean(match.finalized_at)) * 10 +
+      Number(Boolean(safeNumber(match.us_score) || safeNumber(match.them_score)));
     for (const match of rows) {
       const key = [
         String(match.team_id || ""),
@@ -635,23 +641,16 @@ export default function HistoriqueMatchsModule() {
         String(match.opponent || "").trim().toLocaleLowerCase("fr"),
         match.home === false ? "away" : "home",
       ].join("|");
-      const previous = byFixture.get(key);
-      if (!previous) {
-        byFixture.set(key, match);
-        continue;
-      }
-
-      const score = (m: MatchRow) =>
-        (m.project_status === "completed" ? 1000 : 0) +
-        (m.finalized_at ? 100 : 0) +
-        (safeNumber(m.us_score) !== 0 || safeNumber(m.them_score) !== 0 ? 10 : 0);
-
-      if (score(match) > score(previous)) byFixture.set(key, match);
+      const versions = byFixture.get(key) ?? [];
+      versions.push(match);
+      byFixture.set(key, versions);
     }
-
-    return Array.from(byFixture.values()).sort((a, b) =>
-      String(b.match_date || "").localeCompare(String(a.match_date || "")),
-    );
+    return [...byFixture.values()].map(versions => {
+      const [match, ...alternatives] = versions.sort((a, b) => priority(b) - priority(a)
+        || String(b.finalized_at ?? "").localeCompare(String(a.finalized_at ?? ""))
+        || b.id.localeCompare(a.id));
+      return { match, alternatives };
+    }).sort((a, b) => String(b.match.match_date || "").localeCompare(String(a.match.match_date || "")));
   }, [matches, teamId]);
 
   const openSheet = async (match: MatchRow) => {
@@ -1227,7 +1226,7 @@ export default function HistoriqueMatchsModule() {
 
       {!loading && visibleMatches.length > 0 && (
         <div className="cards">
-          {visibleMatches.map((match) => {
+          {visibleMatches.map(({ match, alternatives }) => {
             const us = safeNumber(match.us_score);
             const them = safeNumber(match.them_score);
             const matchTeamName = match.team_id ? teamNames[match.team_id] || "Équipe" : "Équipe";
@@ -1243,6 +1242,7 @@ export default function HistoriqueMatchsModule() {
                   <span className="coding-mode">
                     {match.source==="external"?"Feuille importée":CODING_MODES.find((mode) => mode.id === match.coding_mode)?.label ?? "Mode non renseigné"}
                   </span>
+                  {match.project_status === "completed" && <span className="coding-mode">Terminé</span>}
                   {matchCompetitionLabel(match.match_type,match.match_category)&&<span className="coding-mode competition-mode">{matchCompetitionLabel(match.match_type,match.match_category)}</span>}
                 </div>
 
@@ -1267,6 +1267,15 @@ export default function HistoriqueMatchsModule() {
                   >
                     ▶ Reprendre
                   </button>}
+                  {alternatives.some(version => version.source !== "external") && <details>
+                    <summary>Autres découpages</summary>
+                    {alternatives.filter(version => version.source !== "external").map(version => (
+                      <p key={version.id}><a href={`/management/live?project=${encodeURIComponent(version.id)}&mode=resume`}>
+                        {CODING_MODES.find(mode => mode.id === version.coding_mode)?.label ?? "Mode non renseigné"}
+                        {version.finalized_at ? ` · ${new Date(version.finalized_at).toLocaleString("fr-FR")}` : ""}
+                      </a></p>
+                    ))}
+                  </details>}
 
                   <button type="button" onClick={() => openSheet(match)}>
                     Boxscore complet

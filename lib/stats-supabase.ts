@@ -107,6 +107,7 @@ export type SaveLiveMatchPayload = {
   perQ: PerQuarter;
   lines: LivePlayerLine[];
   actions?: LiveMatchAction[];
+  projectState?: LiveProjectState;
 };
 
 export type SaveLiveMatchResponse =
@@ -836,7 +837,7 @@ export async function finalizeLiveMatch(args: {
     if (!user) return { ok: false, error: "Utilisateur non connecté" };
 
     // 1) Finaliser match_stats
-    const { error: matchError } = await supabase
+    const { data: finalized, error: matchError } = await supabase
       .from("match_stats")
       .update({
         us_score: safeNumber(payload.us),
@@ -848,14 +849,19 @@ export async function finalizeLiveMatch(args: {
         status: "finished",
         // AJOUT · seule la finalisation rend le match officiel.
         project_status: "completed",
+        ...(payload.projectState ? { project_state: payload.projectState } : {}),
         finalized_at: new Date().toISOString(),
         opponent: payload.opponent || "Adversaire",
         match_date: payload.date,
         home: payload.home ?? true,
         match_category: payload.matchCategory ?? "friendly",
       })
-      .eq("id", matchId);
+      .eq("id", matchId)
+      .select("id")
+      .maybeSingle();
     if (matchError) return {ok:false,error:supabaseErrorMessage(matchError)};
+
+    if (!finalized) return { ok: false, error: "Le match est inaccessible en écriture." };
 
     // 2) Upsert final du boxscore joueurs
     const rows = payload.lines
@@ -952,6 +958,7 @@ export async function saveLiveMatch(
         // AJOUT · ce chemin n'est utilisé que par « Terminer » (filet si aucun
         // match live n'a pu être créé) : le match est donc directement officiel.
         project_status: "completed",
+        ...(payload.projectState ? { project_state: payload.projectState } : {}),
         finalized_at: new Date().toISOString(),
       })
       .select("id")
