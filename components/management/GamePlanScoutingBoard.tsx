@@ -18,7 +18,7 @@ import { useLnbTeamStatistics } from "@/lib/lnb-statistics-client";
 import { SCOUTING_SHOT_COURT, scoutingPlayerShotZones, scoutingShotsByPlayer, scoutingShotPercentage, scoutingShotZoneColors, type ScoutingShotZoneColor } from "@/lib/scouting-player-shots";
 import { COURT_H, COURT_W } from "@/lib/shot-chart-zones";
 import { compactPlayerMetrics, shotSplit, codedPlayerStats, officialPlayerStats, scoutingTeamStats, scoutingTeamForm, teamMetrics } from "@/lib/scouting-report-stats";
-import { loadScoutingComparison, scoutingComparisonStats, scoutingComparisonValue, scoutingReportMetrics, type ScoutPeriod } from "@/lib/scouting-comparison";
+import { loadScoutingComparison, scoutingComparisonStats, scoutingComparisonValue, scoutingLeagueBenchmark, scoutingReportMetrics, type ScoutPeriod } from "@/lib/scouting-comparison";
 import { scoutingColors } from "@/lib/scouting-colors";
 import { SCOUTING_COURTS_PER_ROW, scoutingCourtsPerRow, type ScoutingCourtsPerRow } from "@/lib/pdf-court-diagrams";
 import type { CSSProperties } from "react";
@@ -90,6 +90,8 @@ export type ScoutBoardValue = {
   summaryColors?: Record<string, ScoutEmphasis>;
   teamStatColors?: ScoutCard["statColors"];
   printCompetitionRanks?: boolean;
+  printLeagueAverage?: boolean;
+  printLeagueGap?: boolean;
   compareOwnTeam?: boolean;
   comparisonTeamId?: string;
   comparisonPeriod?: ScoutPeriod;
@@ -237,6 +239,8 @@ function ScoutingContent({
   const ownStats = comparisonData && scoutingTeamStats(comparisonData.data, comparisonData.fixtures, comparisonData.official);
   const ownReport = comparisonData && ownStats ? scoutingComparisonStats(comparisonData.data,
     ownStats.uniqueMatches, period, date, ownStats.autoStats, comparisonData.official) : null;
+  const showLeagueAverage = Boolean(value.printLeagueAverage);
+  const showLeagueGap = Boolean(value.printLeagueGap);
   const showRanks = Boolean(value.printCompetitionRanks);
   const liveStats = useMemo(() => codedPlayerStats(data), [data]);
   const importCount = players.filter(player => liveStats.has(player.id)).length;
@@ -407,12 +411,12 @@ function ScoutingContent({
                   <div className={styles.header}>
                     <h3>Statistiques de l’équipe</h3>
                   </div>
+                  <div className={styles.leagueLayout}>
+                  <div className={styles.leagueMain}>
                   <div className={styles.comparisonControls}>
                     <label>Période <select value={period} onChange={event => onChange({ comparisonPeriod: event.target.value as ScoutPeriod })}>
                       <option value="season">Saison</option><option value="last5">5 derniers matchs</option>
                     </select></label>
-                    <label><input type="checkbox" checked={value.printCompetitionRanks ?? false}
-                      onChange={event => onChange({ printCompetitionRanks: event.target.checked })} /> Rang championnat (saison)</label>
                     <label><input type="checkbox" checked={value.compareOwnTeam ?? false}
                       onChange={event => onChange({ compareOwnTeam: event.target.checked, comparisonTeamId: value.comparisonTeamId ?? myTeam?.id })} /> Comparer avec mon équipe</label>
                     {value.compareOwnTeam && <label>Mon équipe <select value={comparisonId ?? ""} onChange={event => onChange({ comparisonTeamId: event.target.value })}>
@@ -421,11 +425,14 @@ function ScoutingContent({
                     </select></label>}
                   </div>
                   <div className={`${styles.scroll} ${styles.reportTable}`}><table>
-                    <thead><tr><th>Indicateur</th><th>{team.name || "Adversaire"}</th>{showRanks && <th>Rang LNB · saison</th>}{comparisonTeam && <th>{comparisonTeam.name || "Mon équipe"}</th>}{comparisonTeam && showRanks && <th>Rang LNB · saison</th>}</tr></thead>
+                    <thead><tr><th>Indicateur</th><th>{team.name || "Adversaire"}</th>{showLeagueAverage && <th>Moy. LNB · saison</th>}{showLeagueGap && <th>Écart LNB · saison</th>}{showRanks && <th>Rang LNB · saison</th>}{comparisonTeam && <th>{comparisonTeam.name || "Mon équipe"}</th>}{comparisonTeam && showRanks && <th>Rang LNB · saison</th>}</tr></thead>
                     <tbody>{scoutingReportMetrics.map(([key, title, advanced]) => {
                       const rank = official?.teamRanks?.[key];
+                      const benchmark = scoutingLeagueBenchmark(official, key);
                       return <tr key={key} className={advanced ? styles.advancedRow : undefined}><th>{title}</th>
                         <td>{summaryMark(`compare:${period}:opponent:${key}`, title, scoutingComparisonValue(opponentReport.values[key], key))}</td>
+                        {showLeagueAverage && <td>{benchmark.average}</td>}
+                        {showLeagueGap && <td>{benchmark.gap}</td>}
                         {showRanks && <td>{rank === 1 ? <> <Crown size={12} aria-hidden="true" /> 1er</> : rank ? `${rank}e` : "—"}</td>}
                         {comparisonTeam && <td>{summaryMark(`compare:${period}:${comparisonId}:${key}`, title, scoutingComparisonValue(ownReport?.values[key], key))}</td>}
                         {comparisonTeam && showRanks && <td>{comparisonData?.official?.teamRanks?.[key] === 1
@@ -437,8 +444,17 @@ function ScoutingContent({
                   <p className={styles.note}>{team.name} · {opponentReport.games} matchs · {opponentReport.possessionGames} avec possessions estimées ({opponentReport.extrapolated} extrapolés) · {opponentReport.reboundGames} pour %OR
                     {comparisonTeam && <><br />{comparisonTeam.name} · {ownReport ? `${ownReport.games} matchs · ${ownReport.possessionGames} avec possessions estimées (${ownReport.extrapolated} extrapolés) · ${ownReport.reboundGames} pour %OR` : "Chargement des données…"}</>}
                   </p>
-                  <details className={styles.reportOptions}>
-                    <summary>Choisir les statistiques à inclure dans le scouting PDF</summary>
+                  {(showLeagueAverage || showLeagueGap) && <p className={styles.note}>Référence LNB de saison. L’écart utilise la valeur officielle de saison de l’adversaire et la moyenne des équipes du même championnat.</p>}
+                  </div>
+                  <aside className={styles.leagueChoices} aria-label="Choix du rapport PDF">
+                    <h4>Choix du rapport PDF</h4>
+                    <div className={styles.pdfStatsChoices}>
+                      <label><input type="checkbox" checked={showLeagueAverage} onChange={event => onChange({ printLeagueAverage: event.target.checked })} /> Moyenne du championnat</label>
+                      <label><input type="checkbox" checked={showLeagueGap} onChange={event => onChange({ printLeagueGap: event.target.checked })} /> Écart au championnat</label>
+                      <label><input type="checkbox" checked={showRanks} onChange={event => onChange({ printCompetitionRanks: event.target.checked })} /> Rang championnat</label>
+                    </div>
+                  <details className={styles.reportOptions} open>
+                    <summary>Statistiques et sections</summary>
                     <div className={styles.pdfStatsChoices}>
                       {scoutingReportMetrics.filter(([key]) => !teamMetrics.some(([metric]) => metric === String(key))).map(([key, title]) => <label key={key}><input type="checkbox"
                         checked={!value.hiddenPdfTeamStats?.includes(key)}
@@ -451,6 +467,8 @@ function ScoutingContent({
                         onChange={event => onChange({ hiddenPdfTeamSections: toggleHidden(value.hiddenPdfTeamSections, key, event.target.checked) })} /> {title}</label>)}
                     </div>
                   </details>
+                  </aside>
+                  </div>
                   <details className={styles.reportOptions}>
                     <summary>Rapport des possessions match par match</summary>
                     <label className={styles.possessionExport}><input type="checkbox" checked={value.printPossessionReport ?? false}
