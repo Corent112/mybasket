@@ -3829,13 +3829,17 @@ export default function PriseStatsProPage() {
       return;
     }
 
+    const defensiveUnsportsmanlike =
+      a.specialCase === 'unsportsmanlike-committed' ||
+      a.specialCase === 'unsportsmanlike-committed-2pts+1lf' ||
+      a.specialCase === 'unsportsmanlike-committed-3pts+1lf';
     let next: Ctx, inbound = false;
     if (a.specialCase === 'unsportsmanlike' || a.specialCase === 'unsportsmanlike-2pts+1lf' || a.specialCase === 'unsportsmanlike-3pts+1lf') {
       // Faute antisportive provoquée : réparation pour nous + possession pour nous.
       next = 'attaque';
       inbound = true;
     }
-    else if (a.specialCase === 'unsportsmanlike-committed' || a.specialCase === 'unsportsmanlike-committed-2pts+1lf' || a.specialCase === 'unsportsmanlike-committed-3pts+1lf') {
+    else if (defensiveUnsportsmanlike) {
       // Faute antisportive commise : réparation adverse + possession adverse.
       next = 'defense';
       inbound = false;
@@ -3915,7 +3919,9 @@ export default function PriseStatsProPage() {
       (a.ftResults?.length || 0) > 0 &&
       a.ftResults[a.ftResults.length - 1] === 'made';
 
-    if (codingMode === 'live-individual') {
+    if (defensiveUnsportsmanlike && a.context === 'defense') {
+      setStage('temps');
+    } else if (codingMode === 'live-individual') {
       setStage(next === 'attaque' ? 'player' : 'result');
     } else if (defensiveFtFinishedMade) {
       setStage('systeme');
