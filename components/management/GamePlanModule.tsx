@@ -43,7 +43,7 @@ import { loadLnbTeamStatistics } from "@/lib/lnb-statistics-client";
 import { fillLnbIdentity } from "@/lib/lnb-statistics-model";
 import { SCOUTING_SHOT_COURT, scoutingPlayerShotZones, scoutingShotsByPlayer, scoutingShotPercentage, scoutingShotZoneColors } from "@/lib/scouting-player-shots";
 import { COURT_H, COURT_W } from "@/lib/shot-chart-zones";
-import { loadScoutingComparison, scoutingComparisonStats, scoutingComparisonValue, scoutingReportMetrics } from "@/lib/scouting-comparison";
+import { loadScoutingComparison, scoutingComparisonStats, scoutingComparisonValue, scoutingLeagueBenchmark, scoutingReportMetrics } from "@/lib/scouting-comparison";
 import { compactPlayerMetrics, shotSplit, codedPlayerStats, officialPlayerStats, scoutingTeamStats, scoutingTeamForm, teamMetrics, formatScoutingStat } from "@/lib/scouting-report-stats";
 import { scoutingHighlights, highlightColors } from "@/lib/scouting-highlights";
 import { scoutingProfileIcon, scoutingProfileLabel } from "@/lib/scouting-profiles";
@@ -134,6 +134,8 @@ type Scouting = {
   summaryColors?: ScoutBoardValue["summaryColors"];
   teamStatColors?: ScoutBoardValue["teamStatColors"];
   printCompetitionRanks?: boolean;
+  printLeagueAverage?: boolean;
+  printLeagueGap?: boolean;
   compareOwnTeam?: boolean;
   comparisonTeamId?: string;
   comparisonPeriod?: ScoutBoardValue["comparisonPeriod"];
@@ -2275,27 +2277,39 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
       const comparisonMetrics = scoutingReportMetrics.filter(([key]) => !gp.scouting.hiddenPdfTeamStats?.includes(key));
       if (comparisonMetrics.length) {
         const opponentName = scoutTeam?.name || "Adversaire";
-        const columns = ["Indicateur", opponentName, ...(showRanks ? ["Rang LNB · saison"] : []),
+        const leagueColumns = [gp.scouting.printLeagueAverage ? "Moy. LNB · saison" : "", gp.scouting.printLeagueGap ? "Écart LNB · saison" : ""].filter(Boolean);
+        const opponentRankColumn = 2 + leagueColumns.length;
+        const ownValueColumn = opponentRankColumn + Number(showRanks);
+        const columns = ["Indicateur", opponentName, ...leagueColumns, ...(showRanks ? ["Rang LNB · saison"] : []),
           ...(comparisonTeam ? [comparisonTeam.name || "Mon équipe", ...(showRanks ? ["Rang LNB · saison"] : [])] : [])];
-        const widths = [tableWidth * .45, ...columns.slice(1).map(() => tableWidth * .55 / (columns.length - 1))];
+        const labelShare = columns.length > 5 ? .34 : .40;
+        const widths = [tableWidth * labelShare, ...columns.slice(1).map(() => tableWidth * (1 - labelShare) / (columns.length - 1))];
         ensure(29 + comparisonMetrics.length * 8);
         summaryTable(period === "last5" ? "Statistiques collectives · 5 derniers matchs" : "Statistiques collectives · saison",
           columns, comparisonMetrics.map(([key, label]) => {
             const rank = official?.teamRanks?.[key];
             const ownRank = comparison?.official?.teamRanks?.[key];
+            const benchmark = scoutingLeagueBenchmark(official, key);
             return [label, scoutingComparisonValue(opponentReport.values[key], key),
+              ...(gp.scouting.printLeagueAverage ? [benchmark.average] : []),
+              ...(gp.scouting.printLeagueGap ? [benchmark.gap] : []),
               ...(showRanks ? [rank === 1 ? "1er" : rank ? `${rank}e` : "—"] : []),
               ...(comparisonTeam ? [scoutingComparisonValue(myReport?.values[key], key), ...(showRanks ? [ownRank === 1 ? "1er" : ownRank ? `${ownRank}e` : "—"] : [])] : [])];
           }), widths, (index, column) => column === 1 ? `compare:${period}:opponent:${comparisonMetrics[index][0]}`
-            : comparisonTeam && column === (showRanks ? 3 : 2) ? `compare:${period}:${comparisonTeam.id}:${comparisonMetrics[index][0]}` : "",
+            : comparisonTeam && column === ownValueColumn ? `compare:${period}:${comparisonTeam.id}:${comparisonMetrics[index][0]}` : "",
           (index, column) => showRanks && (
-            (column === 2 && official?.teamRanks?.[comparisonMetrics[index][0]] === 1)
-            || (column === 4 && comparison?.official?.teamRanks?.[comparisonMetrics[index][0]] === 1)));
+            (column === opponentRankColumn && official?.teamRanks?.[comparisonMetrics[index][0]] === 1)
+            || (column === ownValueColumn + 1 && comparison?.official?.teamRanks?.[comparisonMetrics[index][0]] === 1)));
         const coverage = (name: string, report: typeof opponentReport) => {
           doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...muted);
           doc.text(`${name} · ${report.games} matchs · ${report.possessionGames} avec possessions estimées (${report.extrapolated} extrapolés) · ${report.reboundGames} pour %OR`, M, y);
           y += 4;
         };
+        if (leagueColumns.length) {
+          doc.setFontSize(7); doc.setTextColor(...muted);
+          doc.text("Référence et écart LNB calculés sur les statistiques officielles de saison.", M, y);
+          y += 4;
+        }
         coverage(opponentName, opponentReport);
         if (comparisonTeam && myReport) coverage(comparisonTeam.name || "Mon équipe", myReport);
         y += 3;

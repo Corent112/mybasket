@@ -377,3 +377,15 @@
 .trendNumbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-block: 6px; }
 .trendNumbers span { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
 .trendNumbers b { color: #6b1a2c; }
+
+.leagueLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 24%); align-items: start; gap: 16px; }
+.leagueMain, .leagueChoices { min-width: 0; }
+.leagueChoices { background: #fbf7f8; border: 1px solid #eadfe4; border-radius: 12px; padding: 12px; }
+.leagueChoices h4 { margin: 0; color: #6b1a2c; }
+.leagueChoices .pdfStatsChoices { display: grid; grid-template-columns: minmax(0, 1fr); }
+.leagueChoices .reportOptions { margin-top: 0; background: #fff; }
+.leagueChoices .reportOptions .pdfStatsChoices label { padding: 5px; }
+@media (max-width: 900px) {
+  .leagueLayout { grid-template-columns: minmax(0, 1fr); }
+  .leagueChoices .pdfStatsChoices { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
+}

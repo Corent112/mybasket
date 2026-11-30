@@ -210,3 +210,13 @@ export function scoutingComparisonValue(value: string | number | null | undefine
   if (typeof value === "string") return value;
   return `${value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}${["orb", "tov", "efg", "ts", "ftr"].includes(key) ? " %" : ""}`;
 }
+
+export function scoutingLeagueBenchmark(official: DataRow | null | undefined, key: string) {
+  const mean = official?.leagueAverages?.[key];
+  const value = official?.leagueTeamValues?.[key];
+  const average = typeof mean === "number" ? scoutingComparisonValue(mean, key) : "—";
+  if (typeof mean !== "number" || typeof value !== "number") return { average, gap: "—" };
+  const rounded = Math.round((value - mean) * 10) / 10 || 0;
+  const formatted = rounded.toLocaleString("fr-FR", { maximumFractionDigits: 1, signDisplay: "exceptZero" });
+  return { average, gap: ["orb", "tov", "efg", "ts", "ftr"].includes(key) ? formatted + " pt" : formatted };
+}

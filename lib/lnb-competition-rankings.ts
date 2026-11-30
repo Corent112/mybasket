@@ -23,13 +23,15 @@ export type PlayerCompetitionRank = {
 };
 
 export function lnbCompetitionRankings(teamId: number, standings: DataRow[], totals: DataRow[], averages: DataRow[]) {
+  const leagueAverages: Record<string, number> = {};
+  const leagueTeamValues: Record<string, number> = {};
   const teamRanks: Record<string, number> = {};
   const playerTopFive: PlayerCompetitionRank[] = [];
   const playedTeams = new Map(standings
     .filter(row => Number(row.team?.external_id) > 0 && Number(row.s_games) > 0)
     .map(row => [Number(row.team.external_id), row]));
   const games = numeric(playedTeams.get(teamId)?.s_games);
-  if (playedTeams.size < 2 || !games) return { teamRanks, playerTopFive, playerRankingsAvailable: false };
+  if (playedTeams.size < 2 || !games) return { teamRanks, leagueAverages, leagueTeamValues, playerTopFive, playerRankingsAvailable: false };
 
   const teams = [...playedTeams].map(([id, row]) => {
     const official = {
@@ -50,6 +52,8 @@ export function lnbCompetitionRankings(teamId: number, standings: DataRow[], tot
   for (const metric of [...teamMetrics.map(([key]) => key), ...advanced]) {
     const value = target.stats[metric];
     if (value == null || teams.some(team => team.stats[metric] == null)) continue;
+    leagueTeamValues[metric] = value;
+    leagueAverages[metric] = teams.reduce((sum, team) => sum + team.stats[metric]!, 0) / teams.length;
     teamRanks[metric] = 1 + teams.filter(team => lowerIsBetter.has(metric)
       ? team.stats[metric]! < value
       : team.stats[metric]! > value).length;
@@ -66,7 +70,7 @@ export function lnbCompetitionRankings(teamId: number, standings: DataRow[], tot
     byPlayer.set(id, byTeam);
     representedTeams.add(club);
   }
-  if (representedTeams.size !== playedTeams.size) return { teamRanks, playerTopFive, playerRankingsAvailable: false };
+  if (representedTeams.size !== playedTeams.size) return { teamRanks, leagueAverages, leagueTeamValues, playerTopFive, playerRankingsAvailable: false };
   const players = [...byPlayer].map(([id, byTeam]) => {
     const stints = [...byTeam.values()].map(row => ({ games: Number(row.s_games), stats: officialPlayerStats(row) }));
     const games = stints.reduce((sum, stint) => sum + stint.games, 0);
@@ -90,5 +94,5 @@ export function lnbCompetitionRankings(teamId: number, standings: DataRow[], tot
     }
   }
   playerTopFive.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name, "fr"));
-  return { teamRanks, playerTopFive, playerRankingsAvailable: true };
+  return { teamRanks, leagueAverages, leagueTeamValues, playerTopFive, playerRankingsAvailable: true };
 }
