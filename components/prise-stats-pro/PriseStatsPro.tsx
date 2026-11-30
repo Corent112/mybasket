@@ -4720,7 +4720,7 @@ export default function PriseStatsProPage() {
       flash(
         "Impossible d’enregistrer : choisis une vraie équipe Supabase avant de terminer le match."
       );
-      setScreen('setup');
+      setScreen('box');
       return;
     }
 
@@ -4791,6 +4791,7 @@ export default function PriseStatsProPage() {
         perQ,
         lines,
         actions,
+        projectState: buildProjectState(),
         home,
         matchCategory: matchType === 'league' ? 'championship' : matchType,
       } as any;
@@ -4802,13 +4803,15 @@ export default function PriseStatsProPage() {
       const activeMatchId = liveMatchIdRef.current;
       const activeTeamForWrite = liveTeamIdRef.current || realTeamId;
 
+      if (projectSaveRef.current) window.clearTimeout(projectSaveRef.current);
+      await projectWriteRef.current;
       const res = activeMatchId && !activeMatchId.startsWith('local_')
         ? await finalizeLiveMatch({ matchId: activeMatchId, teamId: activeTeamForWrite, payload })
         : await saveLiveMatch(payload);
 
       console.log('SAVE RESULT =', res);
 
-      if (res.ok) {
+      if (res.ok && !String(res.matchId).startsWith('local_')) {
         if (
           pendingDriveFile &&
           !String(res.matchId).startsWith('local_')
@@ -4826,10 +4829,12 @@ export default function PriseStatsProPage() {
         }
 
         flash('Match enregistré ✓');
-        setLiveMatch(null, null);
+        setLiveMatch(String(res.matchId), activeTeamForWrite);
+        setProjectSaveNotice({ failed: false, message: 'Match terminé et enregistré dans l’historique.' });
         setScreen('box');
       } else {
-        console.error('finalize/saveLiveMatch a renvoyé une erreur:', res.error);
+        console.error('finalize/saveLiveMatch a renvoyé une erreur:', res.ok ? res.warning : res.error);
+        setProjectSaveNotice({ failed: true, message: 'Le match reste ouvert. L’historique n’a pas confirmé sa sauvegarde.' });
         flash('Enregistrement échoué — utilise ⬇ CSV / JSON pour exporter');
         setScreen('box');
       }
