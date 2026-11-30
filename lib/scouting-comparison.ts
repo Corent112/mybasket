@@ -19,6 +19,12 @@ export const scoutingReportMetrics = [
   ["tov", "%BP · Ballons perdus par possession", true],
 ] as const;
 export type ScoutPeriod = "season" | "last5";
+type PerformanceObservation = {
+  win: boolean;
+  for: number;
+  against: number;
+  [metric: string]: boolean | number | null;
+};
 type ScoutData = { matches: readonly DataRow[]; rows: readonly DataRow[]; actions: readonly DataRow[] };
 const day = (match: DataRow) => String(match.match_date ?? match.date ?? "").slice(0, 10);
 
@@ -72,7 +78,7 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
   let offRebounds = 0, availableRebounds = 0, reboundGames = 0;
   let efgMade = 0, efgAttempts = 0, tsPoints = 0, tsAttempts = 0, freeThrowsMade = 0, freeThrowAttemptsBasis = 0;
   const games = [];
-  const observations: { stl: number | null; blk: number | null; pf: number | null; fpf: number | null; two: number | null; three: number | null; free: number | null; reb: number | null; ast: number | null; assistShare: number | null; offReb: number | null; defReb: number | null; lostBalls: number | null; win: boolean; pace: number | null; tov: number | null; efg: number | null; orb: number | null; for: number; against: number; ftr: number | null }[] = [];
+  const observations: PerformanceObservation[] = [];
   for (const match of group) {
     const us = score(match, "us")!, them = score(match, "them")!;
     const candidates = allCoded.filter(item => day(item) === day(match) && score(item, "us") === us && score(item, "them") === them);
@@ -129,7 +135,17 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
       const made = box.p2m != null && box.p3m != null ? box.p2m + box.p3m : null;
       const detailedStat = (key: string) => sumKnown(rows.filter(row => row.present !== false), key)
         ?? (hasOfficialBox ? sumKnown(published, key) : null);
-      observations.push({ stl: detailedStat("stl"), blk: detailedStat("blk"), pf: detailedStat("pf"), fpf: detailedStat("fpf"), win: us > them, pace: measured ? estimate : null, tov, efg, orb, ftr,
+      observations.push({
+        threeAttempts: box.p3a, threeMade: box.p3m, threeShare: ratio(box.p3a, attempts, 100),
+        freeAttempts: box.fta, twoAttempts: box.p2a, twoMade: box.p2m,
+        ts: attempts != null && box.fta != null ? ratio(us, 2 * (attempts + .44 * box.fta), 100) : null,
+        ortg: measured ? ratio(us, estimate, 100) : null, drtg: measured ? ratio(them, estimate, 100) : null,
+        oppThree: ratio(opponent.p3m, opponent.p3a, 100), oppThreeAttempts: opponent.p3a,
+        oppEfg: opponent.p2m != null && opponent.p3m != null && opponent.p2a != null && opponent.p3a != null
+          ? ratio(opponent.p2m + 1.5 * opponent.p3m, opponent.p2a + opponent.p3a, 100) : null,
+        drb: box.def_reb != null && opponent.off_reb != null
+          ? ratio(box.def_reb, box.def_reb + opponent.off_reb, 100) : null,
+        astTo: ratio(box.ast, box.turnovers), stl: detailedStat("stl"), blk: detailedStat("blk"), pf: detailedStat("pf"), fpf: detailedStat("fpf"), win: us > them, pace: measured ? estimate : null, tov, efg, orb, ftr,
         two: ratio(box.p2m, box.p2a, 100), three: ratio(box.p3m, box.p3a, 100), free: ratio(box.ftm, box.fta, 100),
         reb: box.off_reb != null && box.def_reb != null ? box.off_reb + box.def_reb : null,
         ast: box.ast, assistShare: ratio(box.ast, made, 100), offReb: box.off_reb, defReb: box.def_reb,
@@ -144,55 +160,95 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
     ts: fga != null && seasonStats.fta != null ? ratio(ratio(pf, group.length), 2 * (fga + .44 * seasonStats.fta), 100) : null,
     ftr: ratio(seasonStats.ftm ?? null, fga, 100),
   } : { efg: ratio(efgMade, efgAttempts, 100), ts: ratio(tsPoints, tsAttempts, 100), ftr: ratio(freeThrowsMade, freeThrowAttemptsBasis, 100) };
+  const metricContext: Record<string, readonly [string, string, string][]> = {
+    three: [["threeAttempts", "tirs à 3 points tentés", ""], ["threeMade", "paniers à 3 points", ""]],
+    threeMade: [["threeAttempts", "tirs à 3 points tentés", ""], ["three", "adresse à 3 points", " %"]],
+    threeShare: [["threeAttempts", "tirs à 3 points tentés", ""], ["three", "adresse à 3 points", " %"]],
+    threeAttempts: [["three", "adresse à 3 points", " %"], ["threeMade", "paniers à 3 points", ""]],
+    efg: [["two", "adresse à 2 points", " %"], ["three", "adresse à 3 points", " %"], ["threeAttempts", "tirs à 3 points tentés", ""]],
+    ts: [["three", "adresse à 3 points", " %"], ["freeAttempts", "lancers francs tentés", ""]],
+    two: [["twoAttempts", "tirs à 2 points tentés", ""], ["twoMade", "paniers à 2 points", ""]],
+    free: [["freeAttempts", "lancers francs tentés", ""]],
+    pace: [["ortg", "ORtg", ""], ["drtg", "DRtg", ""]],
+    ortg: [["pace", "possessions", ""]],
+    drtg: [["pace", "possessions", ""]],
+    oppThree: [["oppThreeAttempts", "tirs à 3 points adverses tentés", ""]],
+  };
   const insights = ([
     ["ast", "Passes décisives / match", 2, ""], ["assistShare", "Paniers sur passe décisive", 5, " %"],
     ["offReb", "Rebonds offensifs / match", 2, ""], ["defReb", "Rebonds défensifs / match", 2, ""],
     ["reb", "Rebonds totaux / match", 3, ""], ["two", "Adresse à 2 points", 5, " %"], ["three", "Adresse à 3 points", 5, " %"], ["free", "Adresse aux lancers francs", 7, " %"],
     ["stl", "Interceptions / match", 2, ""], ["blk", "Contres / match", 1, ""], ["pf", "Fautes commises / match", 3, ""], ["fpf", "Fautes provoquées / match", 3, ""],
     ["lostBalls", "Ballons perdus / match", 2, ""],
-    ["pace", "Possessions", 4, ""], ["tov", "TOV % · Ballons perdus par action utilisée", 3, " %"],
+    ["pace", "Possessions estimées / match", 4, ""],
+    ["ortg", "ORtg · Points marqués / 100 possessions", 8, ""], ["drtg", "DRtg · Points encaissés / 100 possessions", 8, ""],
+    ["threeAttempts", "Tirs à 3 points tentés / match", 4, ""], ["threeMade", "Paniers à 3 points / match", 2, ""],
+    ["threeShare", "Part des tirs pris à 3 points", 6, " %"], ["freeAttempts", "Lancers francs tentés / match", 4, ""],
+    ["ts", "Adresse réelle (TS %)", 5, " %"], ["oppThree", "Adresse adverse à 3 points", 6, " %"],
+    ["oppEfg", "Adresse effective adverse", 6, " %"], ["drb", "Rebonds défensifs disponibles captés", 5, " %"],
+    ["astTo", "Passes décisives par ballon perdu", .3, ""], ["tov", "TOV % · Ballons perdus par action utilisée", 3, " %"],
     ["efg", "Adresse effective (eFG %)", 5, " %"], ["orb", "Rebonds offensifs (%OR)", 5, " %"],
     ["ftr", "Lancers francs réussis par tir tenté", 5, " %"],
     ["for", "Points marqués", 6, ""], ["against", "Points encaissés", 6, ""],
   ] as const).flatMap(([key, label, threshold, unit]) => {
-    const sample = observations.filter(row => row[key] != null);
-    const wins = sample.filter(row => row.win), losses = sample.filter(row => !row.win);
-    if (wins.length < 2 || losses.length < 2 || sample.length < 5) return [];
-    const average = (rows: typeof sample) => rows.reduce((sum, row) => sum + row[key]!, 0) / rows.length;
-    const won = average(wins), lost = average(losses);
+    const sample = observations.filter(row => typeof row[key] === "number");
+    const wonGames = sample.filter(row => row.win), lostGames = sample.filter(row => !row.win);
+    if (wonGames.length < 2 || lostGames.length < 2 || sample.length < 5) return [];
+    const average = (rows: PerformanceObservation[], metric = key as string) =>
+      rows.reduce((sum, row) => sum + Number(row[metric]), 0) / rows.length;
+    const won = average(wonGames), lost = average(lostGames);
+    const delta = won - lost;
     const mean = average(sample);
-    const deviation = Math.sqrt(sample.reduce((sum, row) => sum + (row[key]! - mean) ** 2, 0) / sample.length);
-    const correlation = deviation > 0 ? (won - lost) / deviation * Math.sqrt(wins.length * losses.length) / sample.length : 0;
-    if (Math.abs(won - lost) < threshold || Math.abs(correlation) < 0.55) return [];
+    const deviation = Math.sqrt(sample.reduce((sum, row) => sum + (Number(row[key]) - mean) ** 2, 0) / sample.length);
+    const correlation = deviation > 0 ? delta / deviation * Math.sqrt(wonGames.length * lostGames.length) / sample.length : 0;
+    if (Math.abs(delta) < threshold || Math.abs(correlation) < .50) return [];
     const pivot = (won + lost) / 2;
-    const direction = Math.sign(won - lost);
-    return [{ key, label, wins: wins.length, losses: losses.length,
+    const direction = Math.sign(delta);
+    const winsRecurring = wonGames.filter(row => (Number(row[key]) - pivot) * direction > 0).length;
+    const lossesRecurring = lostGames.filter(row => (Number(row[key]) - pivot) * direction < 0).length;
+    const consistency = (winsRecurring / wonGames.length + lossesRecurring / lostGames.length) / 2;
+    if (consistency < .68 || winsRecurring < 2 || lossesRecurring < 2) return [];
+    const coverage = Math.min(wonGames.length / wins, lostGames.length / losses);
+    if (coverage < .40) return [];
+    const context = (metricContext[key] ?? []).flatMap(([metric, name, suffix]) => {
+      const commonWins = wonGames.filter(row => typeof row[metric] === "number");
+      const commonLosses = lostGames.filter(row => typeof row[metric] === "number");
+      return commonWins.length === wonGames.length && commonLosses.length === lostGames.length
+        ? [`${name} : ${scoutingComparisonValue(average(commonWins, metric), "")}${suffix} contre ${scoutingComparisonValue(average(commonLosses, metric), "")}${suffix}`] : [];
+    });
+    const deltaUnit = unit ? " points de %" : key === "pace" ? " possessions" : key === "ast" ? " passes"
+      : ["offReb", "defReb", "reb"].includes(key) ? " rebonds" : key === "lostBalls" ? " ballons"
+      : key === "stl" ? " interceptions" : key === "blk" ? " contres" : ["pf", "fpf"].includes(key) ? " fautes"
+      : key === "threeMade" ? " paniers" : key === "threeAttempts" ? " tirs" : key === "freeAttempts" ? " lancers"
+      : key === "astTo" ? "" : " points";
+    return [{ key, label, wins: wonGames.length, losses: lostGames.length, winsRecurring, lossesRecurring, context,
       verified: key !== "for" && key !== "against",
-      winsRecurring: wins.filter(row => (row[key]! - pivot) * direction > 0).length,
-      lossesRecurring: losses.filter(row => (row[key]! - pivot) * direction < 0).length,
-      delta: (won - lost).toLocaleString("fr-FR", { maximumFractionDigits: 2, signDisplay: "always" }),
-      deltaUnit: unit ? " points de %" : key === "pace" ? " possessions" : key === "ast" ? " passes" : key === "offReb" || key === "defReb" || key === "reb" ? " rebonds" : key === "lostBalls" ? " ballons" : key === "stl" ? " interceptions" : key === "blk" ? " contres" : key === "pf" || key === "fpf" ? " fautes" : " points",
-      threshold: pivot, strength: Math.abs(correlation),
-      pivot: scoutingComparisonValue(pivot, "") + unit,
-      higherInWins: direction > 0,
-      wonValue: won, lostValue: lost,
-      won: scoutingComparisonValue(won, "") + unit, lost: scoutingComparisonValue(lost, "") + unit }];
+      delta: delta.toLocaleString("fr-FR", { maximumFractionDigits: 1, signDisplay: "always" }),
+      deltaUnit, threshold: pivot,
+      strength: Math.abs(correlation) * consistency * Math.sqrt(coverage) * Math.min(2, Math.abs(delta) / threshold)
+        * (["ortg", "drtg", "threeShare"].includes(key) ? .70 : 1) * Math.min(1, Math.sqrt(Math.min(wonGames.length, lostGames.length) / 4)),
+      pivot: scoutingComparisonValue(pivot, "") + unit, higherInWins: direction > 0,
+      wonValue: won, lostValue: lost, won: scoutingComparisonValue(won, "") + unit, lost: scoutingComparisonValue(lost, "") + unit }];
   });
-  const factorGroups = [["assistShare", "ast"], ["tov", "lostBalls"], ["orb", "offReb", "defReb", "reb"], ["efg", "two", "three"], ["ftr", "free"], ["stl", "blk"], ["pf", "fpf"], ["pace"]];
+  const factorGroups = [
+    ["assistShare", "ast", "astTo"], ["tov", "lostBalls"], ["orb", "offReb", "defReb", "reb", "drb"],
+    ["three", "threeMade", "threeAttempts", "threeShare", "two", "efg", "ts"],
+    ["ftr", "free", "freeAttempts"], ["stl", "blk"], ["pf", "fpf"], ["pace"], ["ortg", "drtg"], ["oppEfg", "oppThree"],
+  ];
   const factors = factorGroups
     .flatMap(keys => {
-      const best = insights.filter(insight => keys.includes(insight.key)).sort((a, b) => b.strength - a.strength)[0];
+      const best = insights.filter(insight => keys.includes(insight.key)).sort((a, b) => Math.abs(b.strength - a.strength) > 1e-6 ? b.strength - a.strength : keys.indexOf(a.key) - keys.indexOf(b.key))[0];
       return best ? [best] : [];
     });
   const combinations = factors.flatMap((first, index) => factors.slice(index + 1).flatMap(second => {
-    const sample = observations.filter(row => row[first.key] != null && row[second.key] != null);
+    const sample = observations.filter(row => typeof row[first.key] === "number" && typeof row[second.key] === "number");
     const both = sample.filter(row => [first, second].every(factor =>
-      (row[factor.key]! - factor.threshold) * (factor.higherInWins ? 1 : -1) > 0));
+      (Number(row[factor.key]) - factor.threshold) * (factor.higherInWins ? 1 : -1) > 0));
     const wins = sample.filter(row => row.win).length;
     const losses = sample.length - wins;
     const bothWins = both.filter(row => row.win).length;
     const bothLosses = both.length - bothWins;
-    if (wins < 2 || losses < 2 || bothWins < 2 || bothWins / wins - bothLosses / losses < .3) return [];
+    if (wins < 2 || losses < 2 || sample.length < 6 || bothWins < 2 || bothWins / wins - bothLosses / losses < .4) return [];
     return [{ first, second, wins, losses, bothWins, bothLosses, gap: bothWins / wins - bothLosses / losses }];
   })).sort((a, b) => b.gap - a.gap).slice(0, 2);
   return {
