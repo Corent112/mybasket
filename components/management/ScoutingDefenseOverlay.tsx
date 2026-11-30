@@ -5,8 +5,8 @@ import { defenseSegments, defenseColors, defenseTools, defensiveInk, isScoutingP
 
 import { drawingActionStrokeRatio } from "@/lib/drawing-action-style";
 
-export default function ScoutingDefenseOverlay({ src, title, value, onChange }: {
-  src: string; title: string; value?: PhaseDefense; onChange: (value: PhaseDefense) => void;
+export default function ScoutingDefenseOverlay({ src, title, value, onChange, previewOnly }: {
+  previewOnly?: boolean; src: string; title: string; value?: PhaseDefense; onChange: (value: PhaseDefense) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [color, setColor] = useState<string>(defensiveInk);
@@ -101,7 +101,7 @@ export default function ScoutingDefenseOverlay({ src, title, value, onChange }: 
         <button type="button" onClick={() => { onChange({ ...value, arrows: working }); setEditing(false); }}>Insérer dans le scouting</button>
         <button type="button" onClick={() => setEditing(false)}>Annuler</button>
       </> : <>
-        <button type="button" onClick={() => { setHistory({ working: value?.arrows ?? [], undone: [] }); setEditing(true); }}>Ouvrir l’éditeur défensif</button>
+        {!previewOnly && <button type="button" onClick={() => { setHistory({ working: value?.arrows ?? [], undone: [] }); setEditing(true); }}>Ouvrir l’éditeur défensif</button>}
         {arrows.length > 0 && <label><input type="checkbox" checked={value?.includeInPdf !== false}
           onChange={event => onChange({ arrows, includeInPdf: event.target.checked })} /> Inclure la réponse dans le PDF</label>}
       </>}

@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { resolveSystemDrawingPreview } from "@/lib/system-drawing-preview";
+import type { ScoutingDrawing, ScoutingDrawingInput } from "@/lib/scouting-drawing-transfer";
 import ScoutingDefenseOverlay from "./ScoutingDefenseOverlay";
 import { closeOutColors, nextCloseOut, type CloseOutColor, type ScoutingDefense } from "@/lib/scouting-defense";
 import { Crown } from "lucide-react";
@@ -104,6 +106,8 @@ export type ScoutBoardValue = {
   printPlayerIds?: string[];
   playNotes?: Record<string, string>;
   defenseBySystem?: ScoutingDefense;
+  editedPlayDrawings?: Record<string, Record<number, ScoutingDrawing>>;
+  approvedAiNotes?: string[];
   topPlaysCourtsPerRow?: ScoutingCourtsPerRow;
   highlightSide?: ScoutingSide;
   highlightMatchIds?: string[];
@@ -153,6 +157,8 @@ type ScoutingProps = {
   date?: string;
   systems: DataRow[];
   onAddSystem: () => void;
+  onRemoveSystem: (id: string) => void;
+  onInsertDrawing: (id: string, index: number, drawing: ScoutingDrawing) => boolean;
 };
 export default function ScoutingBoard(props: ScoutingProps) {
   return <ScoutingContent key={props.value.scoutTeamId || "none"} {...props} />;
@@ -166,7 +172,50 @@ function ScoutingContent({
   date,
   systems,
   onAddSystem,
+  onRemoveSystem,
+  onInsertDrawing,
 }: ScoutingProps) {
+  const [drawingNotice, setDrawingNotice] = useState("");
+  const drawingWindows = useRef(new Map<string, { popup: Window; input: ScoutingDrawingInput; playId: string; phase: number }>());
+  const insertDrawingRef = useRef(onInsertDrawing);
+  insertDrawingRef.current = onInsertDrawing;
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const transfer = drawingWindows.current.get(event.data?.id);
+      if (!transfer || event.source !== transfer.popup) return;
+      if (event.data.type === "mybasket:scouting-drawing:ready") {
+        transfer.popup.postMessage({ type: "mybasket:scouting-drawing:input", id: event.data.id, input: transfer.input }, window.location.origin);
+      } else if (event.data.type === "mybasket:scouting-drawing:result") {
+        const result = event.data.result as ScoutingDrawing;
+        if (!result?.image || !Array.isArray(result.schema?.phases)) return;
+        const accepted = insertDrawingRef.current(transfer.playId, transfer.phase, result);
+        setDrawingNotice(accepted ? "Schéma inséré dans le scouting." : "Ce play a été retiré du scouting.");
+        transfer.popup.postMessage({ type: "mybasket:scouting-drawing:ack", id: event.data.id, accepted }, window.location.origin);
+        if (accepted) drawingWindows.current.delete(event.data.id);
+      }
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, []);
+
+  function openScoutingDrawing(system: DataRow, index: number, image: string) {
+    for (const [id, entry] of drawingWindows.current) {
+      if (entry.popup.closed) drawingWindows.current.delete(id);
+    }
+    const result = value.editedPlayDrawings?.[system.id]?.[index];
+    const source = resolveSystemDrawingPreview(system as Parameters<typeof resolveSystemDrawingPreview>[0], index).schema;
+    const phaseIndex = source?.phases?.length === 1 ? 0 : index;
+    const input = { title: `${system.title} · phase ${index + 1}`, image,
+      schema: result?.schema ?? (source?.phases?.[phaseIndex] ? { ...source, current: phaseIndex } : undefined),
+      background: result?.background };
+    const id = crypto.randomUUID();
+    const popup = window.open(`/plaquette?type=systeme&scoutingEditor=${id}`, `scouting-${id}`, "popup,width=1350,height=900");
+    if (!popup) { setDrawingNotice("Autorise les fenêtres contextuelles pour ouvrir l’outil Dessin."); return; }
+    drawingWindows.current.set(id, { popup, input, playId: system.id, phase: index });
+    setDrawingNotice("");
+  }
+
   const team = scoutTeams.find((t) => t.id === value.scoutTeamId);
   const [profilePicker, setProfilePicker] = useState<{ id: string; slot: "profile" | "profile2" } | null>(null);
   const [shotMapError, setShotMapError] = useState("");
@@ -357,6 +406,8 @@ function ScoutingContent({
               printPlayerIds: undefined,
               playNotes: {},
               defenseBySystem: {},
+              editedPlayDrawings: {},
+              approvedAiNotes: [],
               highlightSide: undefined,
               highlightMatchIds: undefined,
               highlightNotes: "",
@@ -491,6 +542,11 @@ function ScoutingContent({
               </div>
               <section className={styles.card}>
                 <h3>Assistant IA · Ce qui change en victoire</h3>
+                {Boolean(value.approvedAiNotes?.length) && <details><summary>Propositions validées ({value.approvedAiNotes!.length})</summary>
+                  <ul>{value.approvedAiNotes!.map(note => <li key={note}>{note} <button type="button" onClick={() => onChange({
+                    approvedAiNotes: value.approvedAiNotes?.filter(item => item !== note),
+                  })}>Retirer</button></li>)}</ul>
+                </details>}
                 <div className={styles.trendGrid}>
                   {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => {
                     const signals = report.insights.filter(signal => signal.verified);
@@ -501,6 +557,8 @@ function ScoutingContent({
                       <p className={styles.note}>{report.winLoss.wins} V · {report.winLoss.losses} D</p>
                       {highlights.map(signal => {
                         const scale = Math.max(signal.wonValue, signal.lostValue, 1);
+                        const proposal = `${name} · ${signal.label} : ${signal.won} en victoire (${signal.wins} matchs) et ${signal.lost} en défaite (${signal.losses} matchs).`;
+                        const approved = value.approvedAiNotes?.includes(proposal);
                         return <figure key={signal.key} className={styles.signalFigure}>
                           <figcaption><strong>{signal.label}</strong><span>{signal.delta}{signal.deltaUnit}</span></figcaption>
                           {([["Victoires", signal.won, signal.wonValue, signal.wins], ["Défaites", signal.lost, signal.lostValue, signal.losses]] as const).map(([label, value, amount, games]) => (
@@ -510,6 +568,10 @@ function ScoutingContent({
                               <b>{value}</b>
                             </div>
                           ))}
+                          <button type="button" onClick={() => onChange({ approvedAiNotes: approved
+                            ? value.approvedAiNotes?.filter(note => note !== proposal) : [...(value.approvedAiNotes ?? []), proposal] })}>
+                            {approved ? "Retirer du rapport" : "Valider pour le rapport"}
+                          </button>
                         </figure>;
                       })}
                       {!highlights.length && <p className={styles.note}>Aucun écart net sur les matchs disponibles.</p>}
@@ -951,10 +1013,15 @@ function ScoutingContent({
                   {SCOUTING_COURTS_PER_ROW.map(count => <option key={count} value={count}>{count}</option>)}
                 </select>
               </label>
+              {drawingNotice && <p role="status">{drawingNotice}</p>}
               <div className={styles.plays}>
                 {systems.map((s) => (
                   <article key={s.id}>
-                    <h4>{s.title}</h4>
+                    <div className={styles.header}><h4>{s.title}</h4>
+                      <button type="button" onClick={() => {
+                        if (window.confirm(`Retirer « ${s.title} » de ce scouting ?`)) onRemoveSystem(s.id);
+                      }}>Retirer ce play</button>
+                    </div>
                     <label>Notre réponse à ce système
                       <textarea value={value.playNotes?.[s.id] || ""} onChange={event => onChange({
                         playNotes: { ...value.playNotes, [s.id]: event.target.value },
@@ -962,13 +1029,19 @@ function ScoutingContent({
                     </label>
                     {(s.schemaImages?.length ? s.schemaImages : [s.schemaImage])
                       .filter(Boolean)
-                      .map((src: string, i: number) => (
-                        <ScoutingDefenseOverlay key={`${i}:${src}`} src={src} title={`${s.title} · phase ${i + 1}`}
-                          value={value.defenseBySystem?.[s.id]?.[i]}
-                          onChange={phase => onChange({
-                            defenseBySystem: { ...value.defenseBySystem, [s.id]: { ...value.defenseBySystem?.[s.id], [i]: phase } },
-                          })} />
-                      ))}
+                      .map((src: string, i: number) => {
+                        const drawing = value.editedPlayDrawings?.[s.id]?.[i];
+                        return <div key={i}>
+                          <ScoutingDefenseOverlay src={drawing?.image || src} title={`${s.title} · phase ${i + 1}`}
+                            previewOnly value={value.defenseBySystem?.[s.id]?.[i]}
+                            onChange={phase => onChange({
+                              defenseBySystem: { ...value.defenseBySystem, [s.id]: { ...value.defenseBySystem?.[s.id], [i]: phase } },
+                            })} />
+                          {drawing && <label className={styles.possessionExport}><input type="checkbox" checked={drawing.includeInPdf !== false}
+                            onChange={event => onInsertDrawing(s.id, i, { ...drawing, includeInPdf: event.target.checked })} /> Inclure ce dessin dans le PDF</label>}
+                          <button type="button" onClick={() => openScoutingDrawing(s, i, src)}>Ouvrir dans Dessin ↗</button>
+                        </div>;
+                      })}
                   </article>
                 ))}
               </div>

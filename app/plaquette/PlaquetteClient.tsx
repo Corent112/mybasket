@@ -35,6 +35,7 @@ import { getExercise, updateExercise } from "@/lib/exercises";
 import { getSystem, updateSystem } from "@/lib/systems";
 import { uploadSchemaImage } from "@/lib/supabase/upload-schema";
 import ContentNavigator from "@/components/content-navigator/ContentNavigator";
+import type { ScoutingDrawingInput, ScoutingDrawing } from "@/lib/scouting-drawing-transfer";
 import { getPlaquetteTransfer, setPlaquetteTransfer, removePlaquetteTransfer } from "@/lib/plaquette-transfer";
 import { listPrivatePlaybooks, listPlaybookSeries, listPersonalSystemTags, ensureDefaultPersonalSystemTags, createPlaybookSeries, createPersonalSystemTag, savePendingPlaybookSelection, clearPendingPlaybookSelection, type PlaybookSeries, type PersonalSystemTag } from '@/lib/playbook-series';
 import { createPlaybook, type Playbook } from '@/lib/playbook';
@@ -361,6 +362,12 @@ const resetPlaquette = () => {
   setPast([]);
   setFuture([]);
 };
+  const [scoutingEditor, setScoutingEditor] = useState(false);
+  const [scoutingReady, setScoutingReady] = useState(false);
+  const [scoutingSaving, setScoutingSaving] = useState(false);
+  const scoutingTransferId = useRef("");
+  const scoutingBackground = useRef<HTMLImageElement | null>(null);
+  const scoutingBackgroundUrl = useRef<string | undefined>(undefined);
   const [phases, setPhases] = useState<Phase[]>([emptyPhase()]);
   const [current, setCurrent] = useState(0);
   const [activeOptionId, setActiveOptionId] = useState<string | null>(null);
@@ -702,6 +709,7 @@ useEffect(() => {
     const loadToken = ++drawingLoadTokenRef.current;
     try {
       const params = new URLSearchParams(window.location.search);
+      if (params.has("scoutingEditor")) return;
       const explicitExerciseReturn=params.get("return")==="exercise";
       const explicitSystemReturn=params.get("return")==="systeme";
       setExoInsertMode(explicitExerciseReturn||explicitSystemReturn||!!drawingSessionStorage.getItem(RETURN_KEY));
@@ -884,6 +892,7 @@ useEffect(() => {
 
 
   const openSaveModal = () => {
+    if (scoutingEditor) { void insertScoutingDrawing(); return; }
     if (!librarySchemaImage) setSaveOpen(true);
   };
   const [terrainPanelOpen, setTerrainPanelOpen] = useState(true);
@@ -2682,6 +2691,12 @@ const currentRef = useRef(current);
     const canvas = canvasRef.current; if (!canvas) return;
     const ctx = canvas.getContext('2d'); if (!ctx) return;
     drawBackground(ctx, canvas);
+    const background = scoutingBackground.current;
+    if (background) {
+      const fit = Math.min(canvas.width / background.naturalWidth, canvas.height / background.naturalHeight);
+      const width = background.naturalWidth * fit, height = background.naturalHeight * fit;
+      ctx.drawImage(background, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+    }
     const ph = phasesRef.current[currentRef.current]; if (!ph) return;
     const anim = animPosRef.current;
 
@@ -4205,6 +4220,82 @@ const captureAllPhaseImages = async () => {
   }
 };
 
+useEffect(() => {
+  const id = new URLSearchParams(window.location.search).get("scoutingEditor");
+  if (!id || !window.opener) return;
+  setScoutingEditor(true);
+  scoutingTransferId.current = id;
+  let alive = true;
+  const receive = async (event: MessageEvent) => {
+    if (event.origin !== window.location.origin || event.source !== window.opener || event.data?.id !== id) return;
+    if (event.data.type === "mybasket:scouting-drawing:ack") {
+      setScoutingSaving(false);
+      if (event.data.accepted) window.close();
+      else showHint("Le play n’est plus disponible dans le scouting ouvert.");
+      return;
+    }
+    if (event.data.type !== "mybasket:scouting-drawing:input") return;
+    const input = event.data.input as ScoutingDrawingInput;
+    const schema = input.schema;
+    const sourcePhases = Array.isArray(schema?.phases) ? schema.phases as Phase[] : [];
+    const sourceIndex = typeof schema?.current === "number" ? schema.current : 0;
+    const phase = sourcePhases[sourceIndex];
+    const background = input.background || (!phase ? input.image : "");
+    const court = schema?.courtType === "full" ? "full" : "half";
+    if (background) {
+      try {
+        const image = new Image();
+        image.crossOrigin = "anonymous";
+        image.src = background;
+        await image.decode();
+        if (!alive) return;
+        scoutingBackground.current = image;
+        scoutingBackgroundUrl.current = background;
+      } catch {
+        showHint("Impossible de charger le schéma d’origine.");
+        return;
+      }
+    }
+    if (!alive) return;
+    const courtType = !phase && scoutingBackground.current && scoutingBackground.current.naturalHeight > scoutingBackground.current.naturalWidth ? "full" : court;
+    const loaded: Phase[] = [phase ? structuredClone(phase) : emptyPhase()];
+    setTitle(input.title);
+    setCourtType(courtType); courtRef.current = courtType;
+    if (schema?.courtStyle) applyCourtStyle(schema.courtStyle as Parameters<typeof applyCourtStyle>[0]);
+    if (schema?.courtBranding) applyCourtBranding(schema.courtBranding as Parameters<typeof applyCourtBranding>[0]);
+    phasesRef.current = loaded; currentRef.current = 0;
+    setPhases(loaded); setCurrent(0); setSelection([]); setPast([]); setFuture([]);
+    setScoutingReady(true);
+  };
+  window.addEventListener("message", receive);
+  window.opener.postMessage({ type: "mybasket:scouting-drawing:ready", id }, window.location.origin);
+  return () => { alive = false; window.removeEventListener("message", receive); };
+  // This mode loads a single transfer for the lifetime of the window.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, []);
+
+const insertScoutingDrawing = async () => {
+  if (!scoutingReady || scoutingSaving || !window.opener || window.opener.closed) {
+    showHint("Garde le scouting ouvert pour y insérer le dessin.");
+    return;
+  }
+  setScoutingSaving(true);
+  try {
+    const images = await captureAllPhaseImages();
+    const phaseIndex = currentRef.current;
+    const image = await uploadSchemaImage(images[phaseIndex], "exercices/scouting-drawings");
+    const result: ScoutingDrawing = { image, background: scoutingBackgroundUrl.current, schema: {
+      phases: [structuredClone(phasesRef.current[phaseIndex])], current: 0, courtType: courtRef.current,
+      courtStyle: courtStyleRef.current, courtBranding: courtBrandingRef.current,
+    } };
+    window.opener.postMessage({ type: "mybasket:scouting-drawing:result", id: scoutingTransferId.current, result }, window.location.origin);
+    window.setTimeout(() => setScoutingSaving(false), 5000);
+  } catch {
+    setScoutingSaving(false);
+    showHint("Impossible d’insérer le dessin. Réessaie avant de fermer cette fenêtre.");
+  }
+};
+
 const uploadPhaseImages = async (images: string[], folder: string) => {
   const urls: string[] = [];
   // Each phase has its own file. Keep the saved order while limiting simultaneous uploads.
@@ -4280,6 +4371,7 @@ useEffect(() => {
 
   const loadFromTransfer = async () => {
     const params = new URLSearchParams(window.location.search);
+    if (params.has("scoutingEditor")) return;
     const explicitExerciseReturn = params.get("return") === "exercise";
     const explicitSystemReturn = params.get("return") === "systeme";
     const hasReturnPath = !!drawingSessionStorage.getItem(RETURN_KEY);
@@ -5520,9 +5612,9 @@ const exportJson = () => {
         )}
       </div>
 
-      <div className="ed-save" id="edSaveBtn" onClick={openSaveModal}>
-        {saveMsg ? '✓ Sauvegardé' : '💾 Enregistrer'}
-      </div>
+      {scoutingEditor ? <button type="button" className="ed-save" disabled={!scoutingReady || scoutingSaving}
+        onClick={() => void insertScoutingDrawing()}>{scoutingSaving ? "Insertion…" : "Insérer dans le scouting"}</button>
+        : <div className="ed-save" id="edSaveBtn" onClick={openSaveModal}>{saveMsg ? '✓ Sauvegardé' : '💾 Enregistrer'}</div>}
     </div>
   </div>
 
