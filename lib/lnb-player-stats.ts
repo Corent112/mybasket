@@ -122,6 +122,7 @@ export function readLnbTeamGameRows(stats: Awaited<ReturnType<typeof readLnbPlay
             pts: game.pts, p2m: game.two_p, p2a: game.two_pa, p3m: game.three_p, p3a: game.three_pa,
             ftm: game.ft, fta: game.fta, off_reb: game.or, def_reb: game.dr,
             turnovers: game.to ?? game.tov, ast: game.ast,
+            stl: game.stl, blk: game.blk, pf: game.pf, fpf: game.fpf,
           }));
       }));
       batches.push(...logs.flat());
