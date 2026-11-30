@@ -25,6 +25,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import type { AiExerciseImport } from '@/lib/import/types';
+import { drawingActionStrokeRatio } from "@/lib/drawing-action-style";
 import { addDrawingOption, drawingOptions, drawingPath, drawingPlaybackGroups, drawingRecordingSegments, removeDrawingOption, type DrawingOptionPhase } from '@/lib/drawing-options';
 import { machineBallCount, machineReserves, collectorForBasket, drawShootingMachine } from '@/lib/drawing-shooting-machine';
 import { createClient } from '@/lib/supabase/client';
@@ -1955,7 +1956,7 @@ const currentRef = useRef(current);
   };
 
   const drawLine = (ctx: CanvasRenderingContext2D, canvas: HTMLCanvasElement, l: Line) => {
-    const w = Math.max(2, cs(canvas) * 0.0035);
+    const w = Math.max(2, cs(canvas) * drawingActionStrokeRatio);
     const actionColor = l.color || '#0F0F12';
     ctx.lineWidth = w; ctx.strokeStyle = actionColor; ctx.fillStyle = actionColor; ctx.setLineDash([]);
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -2619,7 +2620,7 @@ const currentRef = useRef(current);
     layerCtx.save();
     layerCtx.globalCompositeOperation = 'destination-out';
 
-    const baseWidth = Math.max(2, cs(canvas) * 0.0035);
+    const baseWidth = Math.max(2, cs(canvas) * drawingActionStrokeRatio);
     // Largeur assez importante pour supprimer aussi l'ondulation du dribble et
     // éviter qu'un morceau du trait reste visible sous le cercle du joueur.
     const eraseWidth = baseWidth * 9;

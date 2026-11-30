@@ -14,11 +14,19 @@ export function nextCloseOut(color?: CloseOutColor) {
 export const defensiveInk = "#087a9c";
 export type CourtPoint = { x: number; y: number };
 export const defenseColors = [defensiveInk, "#c12647", "#247443", "#6332a2", "#202020", "#ffffff"] as const;
-export const defenseTools = [["arrow", "Flèche"], ["dash", "Flèche pointillée"], ["line", "Trait"], ["screen", "Barre"], ["defender", "Défenseur"]] as const;
-export type DefenseArrow = { from: CourtPoint; to: CourtPoint; color?: string; kind?: typeof defenseTools[number][0]; defender?: number };
+export const defenseTools = [["arrow", "Flèche"], ["dash", "Flèche pointillée"], ["line", "Trait"], ["screen", "Barre"], ["defender", "Défenseur"], ["attacker", "Attaquant"]] as const;
+export type DefenseArrow = { from: CourtPoint; to: CourtPoint; color?: string; kind?: typeof defenseTools[number][0]; defender?: number; playerNumber?: number };
+
+export function isScoutingPlayer(kind: DefenseArrow["kind"]) {
+  return kind === "defender" || kind === "attacker";
+}
+
+export function scoutingPlayerLabel(mark: DefenseArrow) {
+  return String(mark.playerNumber ?? mark.defender ?? 1);
+}
 
 export function defenseSegments(from: CourtPoint, to: CourtPoint, kind: DefenseArrow["kind"], headSize: number) {
-  if (kind === "defender") return [];
+  if (isScoutingPlayer(kind)) return [];
   const shaft = [from, to] as const;
   if (kind === "line") return [shaft];
   if (kind === "screen") {
