@@ -1,5 +1,5 @@
 import { boxOf, indicators, opponentBoxOf, ratio, type DataRow } from "./analytics/matches";
-import { score, type ScoutingStats } from "./scouting-report-stats";
+import { score, scoutingSeasonRates, type ScoutingStats } from "./scouting-report-stats";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadMatchAnalysis, loadOfficialTeamMatches } from "./analytics/load-matches";
 import { loadLnbTeamStatistics } from "./lnb-statistics-client";
@@ -69,10 +69,7 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
     if (us > them) wins++; else if (us < them) losses++; else draws++;
   }
   const seasonTov = seasonStats?.to;
-  const seasonPace = seasonStats && [seasonStats.p2a, seasonStats.p3a, seasonStats.fta, seasonStats.off, seasonTov]
-    .every(value => value != null)
-    ? seasonStats.p2a! + seasonStats.p3a! + 0.44 * seasonStats.fta! - seasonStats.off! + seasonTov!
-    : null;
+  const seasonPace = seasonStats ? scoutingSeasonRates(seasonStats, null).pace : null;
   let possessions = 0, codedFor = 0, codedAgainst = 0, turnovers = 0, possessionGames = 0, extrapolated = 0;
   let offRebounds = 0, availableRebounds = 0, reboundGames = 0;
   let efgMade = 0, efgAttempts = 0, tsPoints = 0, tsAttempts = 0, freeThrowsMade = 0, freeThrowAttemptsBasis = 0;
@@ -154,13 +151,26 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
     const deviation = Math.sqrt(sample.reduce((sum, row) => sum + (row[key]! - mean) ** 2, 0) / sample.length);
     const correlation = deviation > 0 ? (won - lost) / deviation * Math.sqrt(wins.length * losses.length) / sample.length : 0;
     if (Math.abs(won - lost) < threshold || Math.abs(correlation) < 0.55) return [];
+    const pivot = (won + lost) / 2;
+    const direction = Math.sign(won - lost);
     return [{ key, label, wins: wins.length, losses: losses.length,
       verified: key !== "for" && key !== "against",
-      winsRecurring: wins.filter(row => (row[key]! - lost) * Math.sign(won - lost) > 0).length,
+      winsRecurring: wins.filter(row => (row[key]! - pivot) * direction > 0).length,
+      lossesRecurring: losses.filter(row => (row[key]! - pivot) * direction < 0).length,
+      delta: (won - lost).toLocaleString("fr-FR", { maximumFractionDigits: 2, signDisplay: "always" }),
+      deltaUnit: unit ? " points de %" : key === "pace" ? " possessions" : " points",
+      pivot: scoutingComparisonValue(pivot, "") + unit,
+      higherInWins: direction > 0,
       won: scoutingComparisonValue(won, "") + unit, lost: scoutingComparisonValue(lost, "") + unit }];
   });
   return {
-    winLoss: { wins, losses }, gameReport: games,
+    winLoss: {
+      wins, losses,
+      winsFor: ratio(observations.filter(row => row.win).reduce((sum, row) => sum + row.for, 0), wins),
+      winsAgainst: ratio(observations.filter(row => row.win).reduce((sum, row) => sum + row.against, 0), wins),
+      lossesFor: ratio(observations.filter(row => !row.win).reduce((sum, row) => sum + row.for, 0), losses),
+      lossesAgainst: ratio(observations.filter(row => !row.win).reduce((sum, row) => sum + row.against, 0), losses),
+    }, gameReport: games,
     games: group.length, possessionGames, reboundGames, extrapolated, insights,
     values: {
       record: group.length ? `${wins} V · ${losses} D${draws ? ` · ${draws} N` : ""}` : null,

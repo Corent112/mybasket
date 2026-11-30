@@ -1,5 +1,5 @@
 import { numeric, ratio, type DataRow } from "@/lib/analytics/matches";
-import { officialPlayerStats, scoutingTeamStats, teamMetrics } from "@/lib/scouting-report-stats";
+import { officialPlayerStats, scoutingTeamStats, scoutingSeasonRates, teamMetrics } from "@/lib/scouting-report-stats";
 
 const playerMetrics = [
   ["PTS", "Points", "pts/match"],
@@ -37,18 +37,17 @@ export function lnbCompetitionRankings(teamId: number, standings: DataRow[], tot
       players: totals.filter(player => Number(player.team?.external_id) === id).map(seasonTotals => ({ seasonTotals })),
     };
     const { autoStats } = scoutingTeamStats({ matches: [], rows: [] }, [], official);
-    return {
-      id,
-      stats: {
-        ...autoStats,
-        pointsFor: ratio(numeric(row.s_points), official.gamesPlayed),
-        pointsAgainst: ratio(numeric(row.s_points_against), official.gamesPlayed),
-      } as Record<string, number | null>,
-    };
+    const stats = { ...autoStats, pointsFor: ratio(numeric(row.s_points), official.gamesPlayed),
+      pointsAgainst: ratio(numeric(row.s_points_against), official.gamesPlayed) };
+    return { id, stats: { ...stats, ...scoutingSeasonRates(stats, official.gamesPlayed) } as Record<string, number | null> };
+
   });
   const target = teams.find(team => team.id === teamId)!;
-  const lowerIsBetter = new Set(["pointsAgainst", "to", "pf"]);
-  for (const [metric] of teamMetrics) {
+  const rank = numeric(playedTeams.get(teamId)?.rank);
+  if (rank != null && rank > 0) teamRanks.record = rank;
+  const lowerIsBetter = new Set(["pointsAgainst", "to", "pf", "drtg", "tov"]);
+  const advanced = ["pace", "ortg", "drtg", "net", "tov", "efg", "ts", "ftr"];
+  for (const metric of [...teamMetrics.map(([key]) => key), ...advanced]) {
     const value = target.stats[metric];
     if (value == null || teams.some(team => team.stats[metric] == null)) continue;
     teamRanks[metric] = 1 + teams.filter(team => lowerIsBetter.has(metric)
