@@ -8419,14 +8419,6 @@ function BoxView({ actions, roster, teamId, minutesByPlayer = {}, onChangeMinute
               <td><button type="button" className="boxStatBtn" onClick={(e) => { stopCell(e); openTeamBoxClips('opponent', 'pf', 'Fautes'); }}>{oppPf}</button></td><td>—</td><td>—</td>
             </tr>
             {box.length === 0 && teamOnlyStl === 0 && <tr><td className="l" colSpan={16}>Aucune stat pour le moment.</td></tr>}
-            {(box.length > 0 || teamOnlyStl > 0) && (
-              <tr className="tot">
-                <td className="l">TOTAL ÉQUIPE</td><td>{tot.pts || 0}</td>
-                <td>{tot.p2m || 0}/{tot.p2a || 0}</td><td>{tot.p3m || 0}/{tot.p3a || 0}</td><td>{tot.ftm || 0}/{tot.fta || 0}</td>
-                <td>{tot.offReb || 0}</td><td>{tot.defReb || 0}</td><td>{(tot.offReb || 0) + (tot.defReb || 0)}</td>
-                <td>{tot.ast || 0}</td><td>{(tot.stl || 0) + teamOnlyStl}</td><td>{tot.blk || 0}</td><td>{tot.to || 0}</td><td>{tot.fd || 0}</td><td>{tot.pf || 0}</td><td><b>{teamEval + teamOnlyStl}</b></td><td>—</td>
-              </tr>
-            )}
           </tbody>
         </table>
       )}
