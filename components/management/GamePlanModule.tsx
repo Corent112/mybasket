@@ -151,6 +151,8 @@ type Scouting = {
   printPlayerIds?: string[];
   playNotes?: ScoutBoardValue["playNotes"];
   defenseBySystem?: ScoutBoardValue["defenseBySystem"];
+  editedPlayDrawings?: ScoutBoardValue["editedPlayDrawings"];
+  approvedAiNotes?: ScoutBoardValue["approvedAiNotes"];
   topPlaysCourtsPerRow?: ScoutBoardValue["topPlaysCourtsPerRow"];
   highlightSide?: ScoutBoardValue["highlightSide"];
   highlightMatchIds?: string[];
@@ -1475,6 +1477,30 @@ export default function GamePlanModule() {
               date={gp.date}
               systems={gp.librarySystems.filter((system) => sysSection(system) === "scout")}
               onAddSystem={() => openAddSystem("scout")}
+              onRemoveSystem={id => {
+                dirtyRef.current = true;
+                setGp(current => {
+                  const playNotes = { ...current.scouting.playNotes };
+                  const defenseBySystem = { ...current.scouting.defenseBySystem };
+                  const editedPlayDrawings = { ...current.scouting.editedPlayDrawings };
+                  delete playNotes[id]; delete defenseBySystem[id]; delete editedPlayDrawings[id];
+                  return { ...current, librarySystems: current.librarySystems.filter(play => play.id !== id),
+                    scouting: { ...current.scouting, playNotes, defenseBySystem, editedPlayDrawings } };
+                });
+              }}
+              onInsertDrawing={(id, index, drawing) => {
+                if (!gpRef.current.librarySystems.some(play => play.id === id && sysSection(play) === "scout")) return false;
+                dirtyRef.current = true;
+                setGp(current => {
+                  if (!current.librarySystems.some(play => play.id === id && sysSection(play) === "scout")) return current;
+                  const edited = current.scouting.editedPlayDrawings;
+                  const drawingsForPlay = edited?.[id];
+                  const entry = { ...drawing, includeInPdf: drawing.includeInPdf ?? drawingsForPlay?.[index]?.includeInPdf };
+                  return { ...current, scouting: { ...current.scouting,
+                    editedPlayDrawings: { ...edited, [id]: { ...drawingsForPlay, [index]: entry } } } };
+                });
+                return true;
+              }}
             />
           )}
 
@@ -2416,6 +2442,7 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
         y += 4;
       }
       box("Ce qu’on retient des temps forts", gp.scouting.highlightNotes || "");
+      if (gp.scouting.approvedAiNotes?.length) box("Observations validées par le coach", gp.scouting.approvedAiNotes.join("\n"));
 
       const depthIds = Array.from({ length: 5 }, (_, i) => [...new Set(gp.scouting.depthChart?.[String(i + 1)] || [])]
         .map(id => scoutPlayers.find(player => player.id === id)).filter(Boolean).slice(0, 3));
@@ -2520,7 +2547,8 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
               systemHeading(`${system.title} (suite)`);
             }
             for (const [column, src] of row.entries()) {
-              const image = src ? await imageToDataUrl(src) : null;
+              const edited = gp.scouting.editedPlayDrawings?.[system.id]?.[start + column];
+              const image = src ? await imageToDataUrl((edited?.includeInPdf !== false && edited?.image) || src) : null;
               const x = M + column * (width + gap);
               drawCourtDiagram(doc, image, x, y, layout, start + column + 1);
               const defense = gp.scouting.defenseBySystem?.[system.id]?.[start + column];
