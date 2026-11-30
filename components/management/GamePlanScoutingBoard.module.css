@@ -339,7 +339,6 @@
 .root .comparisonControls select { width: auto; padding: 5px 8px; }
 .possessionExport { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .trendGroup + .trendGroup { margin-top: 14px; }
-.trendList { padding-inline-start: 20px; display: grid; gap: 8px; }
 
 .comparisonControls {
   background: #f8f3f5;
@@ -372,20 +371,15 @@
 }
 .trendGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 12px; }
 .trendGrid .trendGroup { margin: 0; min-width: 0; background: #fbf7f8; padding: 12px; border: 1px solid #eadfe4; border-radius: 12px; }
-.trendGroup .trendList { margin: 10px 0; padding: 0; list-style: none; }
-.trendMetric { background: #fff; border: 1px solid #eee2e7; border-radius: 8px; padding: 9px; overflow-wrap: anywhere; }
-.trendNumbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-block: 6px; }
-.trendNumbers span { display: grid; gap: 2px; font-variant-numeric: tabular-nums; }
-.trendNumbers b { color: #6b1a2c; }
-
-.leagueLayout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 24%); align-items: start; gap: 16px; }
-.leagueMain, .leagueChoices { min-width: 0; }
-.leagueChoices { background: #fbf7f8; border: 1px solid #eadfe4; border-radius: 12px; padding: 12px; }
-.leagueChoices h4 { margin: 0; color: #6b1a2c; }
-.leagueChoices .pdfStatsChoices { display: grid; grid-template-columns: minmax(0, 1fr); }
-.leagueChoices .reportOptions { margin-top: 0; background: #fff; }
-.leagueChoices .reportOptions .pdfStatsChoices label { padding: 5px; }
-@media (max-width: 900px) {
-  .leagueLayout { grid-template-columns: minmax(0, 1fr); }
-  .leagueChoices .pdfStatsChoices { grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); }
+.root .includeStatCol { min-width: 0; width: 40px; text-align: center; }
+.root .includeStatCol input, .root .statLabelChoice input {
+  width: 1rem; height: 1rem; padding: 0; margin: 0; flex: 0 0 1rem; accent-color: #6b1a2c;
 }
+.statLabelChoice { display: inline-flex; align-items: center; gap: 7px; }
+.signalFigure { margin: 12px 0; }
+.signalFigure figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 9px; color: #6b1a2c; margin-bottom: 5px; }
+.signalBar { display: grid; grid-template-columns: minmax(65px, auto) minmax(20px, 1fr) minmax(42px, auto); align-items: center; gap: 7px; margin-block: 4px; }
+.signalBar b { text-align: right; font-variant-numeric: tabular-nums; }
+.signalTrack { display: block; height: 6px; background: #eee4e8; border-radius: 9px; overflow: hidden; }
+.signalTrack > span { display: block; height: 100%; background: #ae7c97; }
+.signalTrack > span[data-win="true"] { background: #6b1a2c; }

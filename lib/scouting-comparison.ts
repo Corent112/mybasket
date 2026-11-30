@@ -1,4 +1,4 @@
-import { boxOf, indicators, opponentBoxOf, ratio, type DataRow } from "./analytics/matches";
+import { boxOf, indicators, opponentBoxOf, ratio, sumKnown, type DataRow } from "./analytics/matches";
 import { score, scoutingSeasonRates, type ScoutingStats } from "./scouting-report-stats";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadMatchAnalysis, loadOfficialTeamMatches } from "./analytics/load-matches";
@@ -72,7 +72,7 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
   let offRebounds = 0, availableRebounds = 0, reboundGames = 0;
   let efgMade = 0, efgAttempts = 0, tsPoints = 0, tsAttempts = 0, freeThrowsMade = 0, freeThrowAttemptsBasis = 0;
   const games = [];
-  const observations: { ast: number | null; assistShare: number | null; offReb: number | null; defReb: number | null; lostBalls: number | null; win: boolean; pace: number | null; tov: number | null; efg: number | null; orb: number | null; for: number; against: number; ftr: number | null }[] = [];
+  const observations: { stl: number | null; blk: number | null; pf: number | null; fpf: number | null; two: number | null; three: number | null; free: number | null; reb: number | null; ast: number | null; assistShare: number | null; offReb: number | null; defReb: number | null; lostBalls: number | null; win: boolean; pace: number | null; tov: number | null; efg: number | null; orb: number | null; for: number; against: number; ftr: number | null }[] = [];
   for (const match of group) {
     const us = score(match, "us")!, them = score(match, "them")!;
     const candidates = allCoded.filter(item => day(item) === day(match) && score(item, "us") === us && score(item, "them") === them);
@@ -82,7 +82,8 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
     const published = officialId ? [...(lnbRows.get(officialId)?.values() ?? [])] : [];
     const officialBox = boxOf(published);
     const localBox = boxOf(rows);
-    const box = officialBox.pts === us && published.length
+    const hasOfficialBox = officialBox.pts === us && published.length > 0;
+    const box = hasOfficialBox
       ? Object.fromEntries(Object.entries(officialBox).map(([key, value]) => [key, localBox[key as keyof typeof localBox] ?? value])) as typeof localBox
       : localBox;
     const opponent = opponentBoxOf(coded ?? match, coded ? matchActions.get(String(coded.id)) ?? [] : []);
@@ -126,7 +127,11 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
       ? ratio(box.turnovers, attempts + .44 * box.fta + box.turnovers, 100) : null;
     if (us !== them) {
       const made = box.p2m != null && box.p3m != null ? box.p2m + box.p3m : null;
-      observations.push({ win: us > them, pace: measured ? estimate : null, tov, efg, orb, ftr,
+      const detailedStat = (key: string) => sumKnown(rows.filter(row => row.present !== false), key)
+        ?? (hasOfficialBox ? sumKnown(published, key) : null);
+      observations.push({ stl: detailedStat("stl"), blk: detailedStat("blk"), pf: detailedStat("pf"), fpf: detailedStat("fpf"), win: us > them, pace: measured ? estimate : null, tov, efg, orb, ftr,
+        two: ratio(box.p2m, box.p2a, 100), three: ratio(box.p3m, box.p3a, 100), free: ratio(box.ftm, box.fta, 100),
+        reb: box.off_reb != null && box.def_reb != null ? box.off_reb + box.def_reb : null,
         ast: box.ast, assistShare: ratio(box.ast, made, 100), offReb: box.off_reb, defReb: box.def_reb,
         lostBalls: box.turnovers, for: us, against: them });
     }
@@ -142,6 +147,8 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
   const insights = ([
     ["ast", "Passes décisives / match", 2, ""], ["assistShare", "Paniers sur passe décisive", 5, " %"],
     ["offReb", "Rebonds offensifs / match", 2, ""], ["defReb", "Rebonds défensifs / match", 2, ""],
+    ["reb", "Rebonds totaux / match", 3, ""], ["two", "Adresse à 2 points", 5, " %"], ["three", "Adresse à 3 points", 5, " %"], ["free", "Adresse aux lancers francs", 7, " %"],
+    ["stl", "Interceptions / match", 2, ""], ["blk", "Contres / match", 1, ""], ["pf", "Fautes commises / match", 3, ""], ["fpf", "Fautes provoquées / match", 3, ""],
     ["lostBalls", "Ballons perdus / match", 2, ""],
     ["pace", "Possessions", 4, ""], ["tov", "TOV % · Ballons perdus par action utilisée", 3, " %"],
     ["efg", "Adresse effective (eFG %)", 5, " %"], ["orb", "Rebonds offensifs (%OR)", 5, " %"],
@@ -164,13 +171,15 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
       winsRecurring: wins.filter(row => (row[key]! - pivot) * direction > 0).length,
       lossesRecurring: losses.filter(row => (row[key]! - pivot) * direction < 0).length,
       delta: (won - lost).toLocaleString("fr-FR", { maximumFractionDigits: 2, signDisplay: "always" }),
-      deltaUnit: unit ? " points de %" : key === "pace" ? " possessions" : key === "ast" ? " passes" : key === "offReb" || key === "defReb" ? " rebonds" : key === "lostBalls" ? " ballons" : " points",
+      deltaUnit: unit ? " points de %" : key === "pace" ? " possessions" : key === "ast" ? " passes" : key === "offReb" || key === "defReb" || key === "reb" ? " rebonds" : key === "lostBalls" ? " ballons" : key === "stl" ? " interceptions" : key === "blk" ? " contres" : key === "pf" || key === "fpf" ? " fautes" : " points",
       threshold: pivot, strength: Math.abs(correlation),
       pivot: scoutingComparisonValue(pivot, "") + unit,
       higherInWins: direction > 0,
+      wonValue: won, lostValue: lost,
       won: scoutingComparisonValue(won, "") + unit, lost: scoutingComparisonValue(lost, "") + unit }];
   });
-  const factors = [["assistShare", "ast"], ["tov", "lostBalls"], ["orb", "offReb", "defReb"], ["efg"], ["ftr"]]
+  const factorGroups = [["assistShare", "ast"], ["tov", "lostBalls"], ["orb", "offReb", "defReb", "reb"], ["efg", "two", "three"], ["ftr", "free"], ["stl", "blk"], ["pf", "fpf"], ["pace"]];
+  const factors = factorGroups
     .flatMap(keys => {
       const best = insights.filter(insight => keys.includes(insight.key)).sort((a, b) => b.strength - a.strength)[0];
       return best ? [best] : [];
@@ -194,7 +203,7 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
       lossesFor: ratio(observations.filter(row => !row.win).reduce((sum, row) => sum + row.for, 0), losses),
       lossesAgainst: ratio(observations.filter(row => !row.win).reduce((sum, row) => sum + row.against, 0), losses),
     }, gameReport: games,
-    games: group.length, possessionGames, reboundGames, extrapolated, insights, combinations,
+    games: group.length, possessionGames, reboundGames, extrapolated, insights: [...factors, ...insights.filter(insight => !insight.verified)].sort((a, b) => b.strength - a.strength), combinations,
     values: {
       record: group.length ? `${wins} V · ${losses} D${draws ? ` · ${draws} N` : ""}` : null,
       pointsFor: ratio(pf, group.length), pointsAgainst: ratio(pa, group.length),

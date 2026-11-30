@@ -48,7 +48,8 @@ import { compactPlayerMetrics, shotSplit, codedPlayerStats, officialPlayerStats,
 import { scoutingHighlights, highlightColors } from "@/lib/scouting-highlights";
 import { scoutingProfileIcon, scoutingProfileLabel } from "@/lib/scouting-profiles";
 import { scoutingColors } from "@/lib/scouting-colors";
-import { closeOutColors, defenseSegments, defensiveInk } from "@/lib/scouting-defense";
+import { drawingActionStrokeRatio } from "@/lib/drawing-action-style";
+import { closeOutColors, defenseSegments, defensiveInk, isScoutingPlayer, scoutingPlayerLabel } from "@/lib/scouting-defense";
 import { courtDiagramLayout, drawCourtDiagram, scoutingCourtsPerRow } from "@/lib/pdf-court-diagrams";
 import GamePlanScoutingBoard, { scoutingPlayerNoteFields, type ScoutBoardValue } from "./GamePlanScoutingBoard";
 
@@ -2525,21 +2526,32 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
               const defense = gp.scouting.defenseBySystem?.[system.id]?.[start + column];
               if (image && defense?.includeInPdf !== false && defense?.arrows.length) {
                 doc.saveGraphicsState();
-                doc.setLineWidth(.65);
+                doc.setLineWidth(width * drawingActionStrokeRatio);
                 for (const mark of defense.arrows) {
                   const scale = (p: { x: number; y: number }) => ({ x: x + p.x * width / 100, y: y + p.y * height / 100 });
                   const from = scale(mark.from), to = scale(mark.to);
                   doc.setDrawColor(mark.color ?? defensiveInk);
-                  if (mark.kind === "defender") {
-                    doc.setFillColor(255, 255, 255);
-                    doc.circle(to.x, to.y, width * .031, "FD");
-                    doc.setFontSize(Math.max(4, width * .13));
-                    doc.setTextColor(...black);
-                    doc.text(String(mark.defender ?? 1), to.x, to.y, { align: "center", baseline: "middle" });
+                  if (isScoutingPlayer(mark.kind)) {
+                    const ink = mark.color ?? defensiveInk;
+                    const radius = width * .0225;
+                    const attacker = mark.kind === "attacker";
+                    doc.setLineDashPattern([], 0);
+                    if (!attacker) {
+                      for (const direction of [-1, 1]) {
+                        doc.lines([[direction * radius, radius * .35], [direction * radius * .8, -radius * 1.15]],
+                          to.x + direction * radius * .5, to.y, [1, 1], "S");
+                      }
+                    }
+                    doc.setFillColor(attacker ? ink : "#ffffff");
+                    if (attacker) doc.setDrawColor("#222222");
+                    doc.circle(to.x, to.y, radius, "FD");
+                    doc.setFontSize(Math.max(3.5, width * .09));
+                    doc.setTextColor(attacker && ink !== "#ffffff" ? "#ffffff" : "#222222");
+                    doc.text(scoutingPlayerLabel(mark), to.x, to.y, { align: "center", baseline: "middle" });
                     continue;
                   }
-                  defenseSegments(from, to, mark.kind, Math.min(2.6, width / 12)).forEach(([a, b], index) => {
-                    doc.setLineDashPattern(mark.kind === "dash" && index === 0 ? [1.3, .8] : [], 0);
+                  defenseSegments(from, to, mark.kind, width * .022).forEach(([a, b], index) => {
+                    doc.setLineDashPattern(mark.kind === "dash" && index === 0 ? [width * .015, width * .009] : [], 0);
                     doc.line(a.x, a.y, b.x, b.y);
                   });
                 }

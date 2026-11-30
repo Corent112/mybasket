@@ -269,6 +269,9 @@ function ScoutingContent({
   const playerTopFive: PlayerCompetitionRank[] = official?.playerTopFive ?? [];
   const toggleHidden = (hidden: string[] | undefined, key: string, shown: boolean) =>
     shown ? (hidden || []).filter(item => item !== key) : [...new Set([...(hidden || []), key])];
+  const statCheckbox = (key: string, title: string) => <input type="checkbox" aria-label={`Inclure ${title} dans le PDF`}
+    checked={!value.hiddenPdfTeamStats?.includes(key)}
+    onChange={event => onChange({ hiddenPdfTeamStats: toggleHidden(value.hiddenPdfTeamStats, key, event.target.checked) })} />;
   const summaryMark = (key: string, label: string, text: string) => {
     const color = value.summaryColors?.[key];
     return <button type="button" className={styles.statMark} data-color={color}
@@ -279,7 +282,7 @@ function ScoutingContent({
   const statField = (key: string, title: string) => (
     <div className={styles.teamStatField} key={key}>
       <div className={styles.rankedStatLabel}>
-        <label htmlFor={`scout-stat-${key}`}>{title}</label>
+        <span className={styles.statLabelChoice}>{statCheckbox(key, title)}<label htmlFor={`scout-stat-${key}`}>{title}</label></span>
         {official?.teamRanks?.[key] && <span className={styles.rankBadge} title="Rang sur les statistiques officielles LNB">
           {official.teamRanks[key] === 1 && <Crown size={12} aria-hidden="true" />}
           {official.teamRanks[key]}{official.teamRanks[key] === 1 ? "er" : "e"}
@@ -411,8 +414,6 @@ function ScoutingContent({
                   <div className={styles.header}>
                     <h3>Statistiques de l’équipe</h3>
                   </div>
-                  <div className={styles.leagueLayout}>
-                  <div className={styles.leagueMain}>
                   <div className={styles.comparisonControls}>
                     <label>Période <select value={period} onChange={event => onChange({ comparisonPeriod: event.target.value as ScoutPeriod })}>
                       <option value="season">Saison</option><option value="last5">5 derniers matchs</option>
@@ -423,13 +424,16 @@ function ScoutingContent({
                       <option value="">Choisir mon équipe</option>
                       {myTeams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select></label>}
+                      <label><input type="checkbox" checked={showLeagueAverage} onChange={event => onChange({ printLeagueAverage: event.target.checked })} /> Moyenne du championnat</label>
+                      <label><input type="checkbox" checked={showLeagueGap} onChange={event => onChange({ printLeagueGap: event.target.checked })} /> Écart au championnat</label>
+                      <label><input type="checkbox" checked={showRanks} onChange={event => onChange({ printCompetitionRanks: event.target.checked })} /> Rang championnat</label>
                   </div>
                   <div className={`${styles.scroll} ${styles.reportTable}`}><table>
-                    <thead><tr><th>Indicateur</th><th>{team.name || "Adversaire"}</th>{showLeagueAverage && <th>Moy. LNB · saison</th>}{showLeagueGap && <th>Écart LNB · saison</th>}{showRanks && <th>Rang LNB · saison</th>}{comparisonTeam && <th>{comparisonTeam.name || "Mon équipe"}</th>}{comparisonTeam && showRanks && <th>Rang LNB · saison</th>}</tr></thead>
+                    <thead><tr><th scope="col" className={styles.includeStatCol}>PDF</th><th>Indicateur</th><th>{team.name || "Adversaire"}</th>{showLeagueAverage && <th>Moy. LNB · saison</th>}{showLeagueGap && <th>Écart LNB · saison</th>}{showRanks && <th>Rang LNB · saison</th>}{comparisonTeam && <th>{comparisonTeam.name || "Mon équipe"}</th>}{comparisonTeam && showRanks && <th>Rang LNB · saison</th>}</tr></thead>
                     <tbody>{scoutingReportMetrics.map(([key, title, advanced]) => {
                       const rank = official?.teamRanks?.[key];
                       const benchmark = scoutingLeagueBenchmark(official, key);
-                      return <tr key={key} className={advanced ? styles.advancedRow : undefined}><th>{title}</th>
+                      return <tr key={key} className={advanced ? styles.advancedRow : undefined}><td className={styles.includeStatCol}>{statCheckbox(key, title)}</td><th scope="row">{title}</th>
                         <td>{summaryMark(`compare:${period}:opponent:${key}`, title, scoutingComparisonValue(opponentReport.values[key], key))}</td>
                         {showLeagueAverage && <td>{benchmark.average}</td>}
                         {showLeagueGap && <td>{benchmark.gap}</td>}
@@ -445,30 +449,14 @@ function ScoutingContent({
                     {comparisonTeam && <><br />{comparisonTeam.name} · {ownReport ? `${ownReport.games} matchs · ${ownReport.possessionGames} avec possessions estimées (${ownReport.extrapolated} extrapolés) · ${ownReport.reboundGames} pour %OR` : "Chargement des données…"}</>}
                   </p>
                   {(showLeagueAverage || showLeagueGap) && <p className={styles.note}>Référence LNB de saison. L’écart utilise la valeur officielle de saison de l’adversaire et la moyenne des équipes du même championnat.</p>}
-                  </div>
-                  <aside className={styles.leagueChoices} aria-label="Choix du rapport PDF">
-                    <h4>Choix du rapport PDF</h4>
+                  <details className={styles.reportOptions}>
+                    <summary>Autres sections du PDF</summary>
                     <div className={styles.pdfStatsChoices}>
-                      <label><input type="checkbox" checked={showLeagueAverage} onChange={event => onChange({ printLeagueAverage: event.target.checked })} /> Moyenne du championnat</label>
-                      <label><input type="checkbox" checked={showLeagueGap} onChange={event => onChange({ printLeagueGap: event.target.checked })} /> Écart au championnat</label>
-                      <label><input type="checkbox" checked={showRanks} onChange={event => onChange({ printCompetitionRanks: event.target.checked })} /> Rang championnat</label>
-                    </div>
-                  <details className={styles.reportOptions} open>
-                    <summary>Statistiques et sections</summary>
-                    <div className={styles.pdfStatsChoices}>
-                      {scoutingReportMetrics.filter(([key]) => !teamMetrics.some(([metric]) => metric === String(key))).map(([key, title]) => <label key={key}><input type="checkbox"
-                        checked={!value.hiddenPdfTeamStats?.includes(key)}
-                        onChange={event => onChange({ hiddenPdfTeamStats: toggleHidden(value.hiddenPdfTeamStats, key, event.target.checked) })} /> {title}</label>)}
-                      {teamMetrics.map(([key, title]) => <label key={key}><input type="checkbox"
-                        checked={!value.hiddenPdfTeamStats?.includes(key)}
-                        onChange={event => onChange({ hiddenPdfTeamStats: toggleHidden(value.hiddenPdfTeamStats, key, event.target.checked) })} /> {title}</label>)}
                       {([["ranking", "Classement général"], ["shotChart", "Répartition des tirs"], ["points", "Points par match"], ["form", "Forme du moment"], ["highlights", "Chiffres des temps forts"]] as const).map(([key, title]) => <label key={key}><input type="checkbox"
                         checked={!value.hiddenPdfTeamSections?.includes(key)}
                         onChange={event => onChange({ hiddenPdfTeamSections: toggleHidden(value.hiddenPdfTeamSections, key, event.target.checked) })} /> {title}</label>)}
                     </div>
                   </details>
-                  </aside>
-                  </div>
                   <details className={styles.reportOptions}>
                     <summary>Rapport des possessions match par match</summary>
                     <label className={styles.possessionExport}><input type="checkbox" checked={value.printPossessionReport ?? false}
@@ -502,34 +490,34 @@ function ScoutingContent({
                 </section>
               </div>
               <section className={styles.card}>
-                <h3>Assistant IA · Tendances victoires / défaites</h3>
+                <h3>Assistant IA · Ce qui change en victoire</h3>
                 <div className={styles.trendGrid}>
-                {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => (
-                  <div key={name} className={styles.trendGroup}>
-                    <strong>{name}</strong>
-                    <p className={styles.note}>{report.winLoss.wins} victoires · {report.winLoss.losses} défaites
-                      {report.winLoss.wins > 0 && report.winLoss.losses > 0 && <> · Marqués / encaissés en victoire {fmt(report.winLoss.winsFor)} / {fmt(report.winLoss.winsAgainst)} · En défaite {fmt(report.winLoss.lossesFor)} / {fmt(report.winLoss.lossesAgainst)}</>}
-                    </p>
-                    {report.combinations.length > 0 && <ul className={styles.trendList}>
-                      {report.combinations.map(({ first, second, wins, losses, bothWins, bothLosses }) => (
-                        <li key={`${first.key}:${second.key}`}><strong>Facteurs observés ensemble</strong> · {first.label} {first.higherInWins ? "au-dessus de" : "sous"} {first.pivot} et {second.label} {second.higherInWins ? "au-dessus de" : "sous"} {second.pivot} dans {bothWins}/{wins} victoires et {bothLosses}/{losses} défaites avec les deux mesures disponibles.</li>
-                      ))}
-                    </ul>}
-                    {report.insights.length ? <ul className={styles.trendList}>{report.insights.map(insight => (
-                      <li key={insight.key} className={styles.trendMetric}>
-                        <strong>{insight.label}</strong>
-                        <div className={styles.trendNumbers}>
-                          <span><small>Victoires · {insight.wins}</small><b>{insight.won}</b></span>
-                          <span><small>Défaites · {insight.losses}</small><b>{insight.lost}</b></span>
-                          <span><small>Écart V − D</small><b>{insight.delta}{insight.deltaUnit}</b></span>
-                        </div>
-                        <small>Seuil {insight.pivot} · {insight.winsRecurring}/{insight.wins} victoires {insight.higherInWins ? "au-dessus" : "en dessous"} · {insight.lossesRecurring}/{insight.losses} défaites {insight.higherInWins ? "en dessous" : "au-dessus"}.</small>
-                      </li>
-                    ))}</ul> : <p className={styles.note}>Aucun écart marqué sur les données disponibles pour cette période.</p>}
-                  </div>
-                ))}
+                  {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => {
+                    const signals = report.insights.filter(signal => signal.verified);
+                    const highlights = (signals.length ? signals : report.insights).slice(0, 2);
+                    const combination = report.combinations[0];
+                    return <div key={name} className={styles.trendGroup}>
+                      <strong>{name}</strong>
+                      <p className={styles.note}>{report.winLoss.wins} V · {report.winLoss.losses} D</p>
+                      {highlights.map(signal => {
+                        const scale = Math.max(signal.wonValue, signal.lostValue, 1);
+                        return <figure key={signal.key} className={styles.signalFigure}>
+                          <figcaption><strong>{signal.label}</strong><span>{signal.delta}{signal.deltaUnit}</span></figcaption>
+                          {([["Victoires", signal.won, signal.wonValue, signal.wins], ["Défaites", signal.lost, signal.lostValue, signal.losses]] as const).map(([label, value, amount, games]) => (
+                            <div key={label} className={styles.signalBar} title={`${games} matchs détaillés ou résultats disponibles`}>
+                              <small>{label} <span>({games})</span></small>
+                              <span className={styles.signalTrack}><span data-win={label === "Victoires"} style={{ width: `${100 * amount / scale}%` }} /></span>
+                              <b>{value}</b>
+                            </div>
+                          ))}
+                        </figure>;
+                      })}
+                      {!highlights.length && <p className={styles.note}>Aucun écart net sur les matchs disponibles.</p>}
+                      {!signals.length && highlights.length > 0 && <p className={styles.note}>Le score ressort. Les feuilles disponibles donnent peu d’indices sur les facteurs de jeu.</p>}
+                      {combination && <p className={styles.note}><strong>Souvent ensemble</strong> · {combination.first.label} {combination.first.higherInWins ? "au-dessus" : "sous"} {combination.first.pivot} et {combination.second.label} {combination.second.higherInWins ? "au-dessus" : "sous"} {combination.second.pivot} dans {combination.bothWins}/{combination.wins} victoires et {combination.bothLosses}/{combination.losses} défaites.</p>}
+                    </div>;
+                  })}
                 </div>
-                <p className={styles.note}>Les scores officiels permettent de comparer les points marqués et encaissés. Les facteurs de jeu utilisent les feuilles détaillées et excluent les valeurs extrapolées. Les rangs avancés LNB utilisent les moyennes de saison pour toutes les équipes. Les écarts victoires/défaites orientent la revue vidéo.</p>
               </section>
               <div className={styles.grid}>
                 {[
