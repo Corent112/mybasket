@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { readLnbPlayerStats, resolveLnbPlayer, normalizeLnbName } from "@/lib/lnb-player-stats";
+import { readLnbTeamGameRows, readLnbPlayerStats, resolveLnbPlayer, normalizeLnbName } from "@/lib/lnb-player-stats";
 import { lnbIdentity } from "@/lib/lnb-statistics-model";
 import { createHash } from "node:crypto";
 export const maxDuration = 60;
@@ -143,7 +143,8 @@ export async function GET(request: Request) {
       if (savedSeason && personId === undefined && !refresh) return savedSeason;
       throw error;
     });
-    return Response.json({ ...stats, connected: true, canEdit, isScout, matches, localPlayers: localPlayers.map(p => ({ id: p.id, name: `${p.first_name || p.metadata?.firstName || ""} ${p.last_name || p.metadata?.lastName || ""}`.trim() })), players: stats.players.map((row: any) => ({ ...row, playerId: resolveLnbPlayer(row.person, localPlayers, links) })) });
+    const gameRows = teamId && !personId && params.get("teamGames") === "1" ? await readLnbTeamGameRows(stats, sourceUrl, refresh) : undefined;
+    return Response.json({ ...stats, gameRows, connected: true, canEdit, isScout, matches, localPlayers: localPlayers.map(p => ({ id: p.id, name: `${p.first_name || p.metadata?.firstName || ""} ${p.last_name || p.metadata?.lastName || ""}`.trim() })), players: stats.players.map((row: any) => ({ ...row, playerId: resolveLnbPlayer(row.person, localPlayers, links) })) });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Statistiques LNB indisponibles." }, { status: 502 });
   }

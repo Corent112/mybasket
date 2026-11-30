@@ -105,7 +105,6 @@ const PROFILE_OPTIONS: ScoutProfileOption[] = [
   { key: "Shooter", label: "Shooter", image: "/scouting-profiles/shooter.png" },
   { key: "Slasher", label: "Slasher", image: "/scouting-profiles/slasher.png" },
   { key: "Pnr handler", label: "PNR Handler" },
-  { key: "Driver", label: "Driver" },
   { key: "All around", label: "All Around" },
   { key: "Physique", label: "Physique" },
   { key: "Stretch big", label: "Stretch Big" },

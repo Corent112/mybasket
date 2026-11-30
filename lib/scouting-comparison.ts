@@ -9,9 +9,14 @@ export const scoutingReportMetrics = [
   ["pointsFor", "Points marqués / match", false],
   ["pointsAgainst", "Points encaissés / match", false],
   ["pace", "Possessions estimées / match", true],
+  ["extrapolatedPossessions", "Possessions extrapolées · total", true],
+  ["totalPossessions", "Total des possessions estimées", true],
   ["ortg", "ORtg · Points marqués / 100 possessions", true],
   ["drtg", "DRtg · Points encaissés / 100 possessions", true],
   ["net", "Net Rating · Différentiel / 100 possessions", true],
+  ["efg", "eFG % · Adresse effective", true],
+  ["ts", "TS % · Adresse réelle", true],
+  ["ftr", "LF réussis / tirs tentés", true],
   ["orb", "%OR · Rebonds offensifs disponibles", true],
   ["tov", "%BP · Ballons perdus par possession", true],
 ] as const;
@@ -23,12 +28,12 @@ export async function loadScoutingComparison(db: SupabaseClient, team: { id: str
   const [data, fixtures, official] = await Promise.all([
     loadMatchAnalysis(db, team.id).catch(() => ({ matches: [], rows: [], actions: [] })),
     loadOfficialTeamMatches(db, team.id).catch(() => []),
-    team.competitionSource === "lnb" ? loadLnbTeamStatistics(team.id).catch(() => null) : null,
+    team.competitionSource === "lnb" ? loadLnbTeamStatistics(team.id, false, true).catch(() => null) : null,
   ]);
   return { data, fixtures, official };
 }
 
-export function scoutingComparisonStats(data: ScoutData, results: readonly DataRow[], period: ScoutPeriod, date?: string, seasonStats?: ScoutingStats) {
+export function scoutingComparisonStats(data: ScoutData, results: readonly DataRow[], period: ScoutPeriod, date?: string, seasonStats?: ScoutingStats, official?: DataRow | null) {
   const reference = /^\d{4}-\d{2}-\d{2}$/.test(date ?? "") ? date! : new Date().toISOString().slice(0, 10);
   const year = Number(reference.slice(0, 4)) - (Number(reference.slice(5, 7)) < 7 ? 1 : 0);
   const start = `${year}-07-01`;
@@ -39,6 +44,13 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
   const group = selected(results);
   const allCoded = data.matches.filter(match => day(match) >= start && day(match) <= reference);
   const matchRows = new Map<string, DataRow[]>();
+  const lnbRows = new Map<string, Map<string, DataRow>>();
+  for (const row of (Array.isArray(official?.gameRows) ? official.gameRows : [])) {
+    const id = String(row.match_id);
+    const players = lnbRows.get(id) ?? new Map<string, DataRow>();
+    players.set(String(row.player_id), row);
+    lnbRows.set(id, players);
+  }
   const matchActions = new Map<string, DataRow[]>();
   for (const row of data.rows) {
     const id = String(row.match_id), rows = matchRows.get(id) ?? [];
@@ -63,13 +75,21 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
     : null;
   let possessions = 0, codedFor = 0, codedAgainst = 0, turnovers = 0, possessionGames = 0, extrapolated = 0;
   let offRebounds = 0, availableRebounds = 0, reboundGames = 0;
-  const observations: { win: boolean; pace: number; tov: number; efg: number | null; orb: number | null }[] = [];
+  let efgMade = 0, efgAttempts = 0, tsPoints = 0, tsAttempts = 0, freeThrowsMade = 0, freeThrowAttemptsBasis = 0;
+  const games = [];
+  const observations: { win: boolean; pace: number | null; tov: number | null; efg: number | null; orb: number | null; for: number; against: number; ftr: number | null }[] = [];
   for (const match of group) {
     const us = score(match, "us")!, them = score(match, "them")!;
     const candidates = allCoded.filter(item => day(item) === day(match) && score(item, "us") === us && score(item, "them") === them);
     const coded = candidates.find(item => item.id === match.id) ?? (candidates.length === 1 ? candidates[0] : undefined);
     const rows = coded ? matchRows.get(String(coded.id)) ?? [] : [];
-    const box = boxOf(rows.filter(row => row.present !== false));
+    const officialId = match.source_match_key?.match(/^lnb:[^:]+:[^:]+:(\d+)$/)?.[1];
+    const published = officialId ? [...(lnbRows.get(officialId)?.values() ?? [])] : [];
+    const officialBox = boxOf(published);
+    const localBox = boxOf(rows);
+    const box = officialBox.pts === us && published.length
+      ? Object.fromEntries(Object.entries(officialBox).map(([key, value]) => [key, localBox[key as keyof typeof localBox] ?? value])) as typeof localBox
+      : localBox;
     const opponent = opponentBoxOf(coded ?? match, coded ? matchActions.get(String(coded.id)) ?? [] : []);
     const estimate = indicators(box, opponent).possessions;
     const measured = estimate != null && estimate > 0 && box.turnovers != null;
@@ -90,19 +110,44 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
       availableRebounds += box.off_reb! + opponent.def_reb!;
       reboundGames++;
     }
-    if (measured && us !== them) {
-      observations.push({ win: us > them, pace: estimate, tov: 100 * box.turnovers! / estimate,
-        efg: box.p2m != null && box.p3m != null && box.p2a != null && box.p3a != null
-          ? ratio(box.p2m + 1.5 * box.p3m, box.p2a + box.p3a, 100) : null, orb });
+    const attempts = box.p2a != null && box.p3a != null ? box.p2a + box.p3a : null;
+    const efg = box.p2m != null && box.p3m != null ? ratio(box.p2m + 1.5 * box.p3m, attempts, 100) : null;
+    const ftr = ratio(box.ftm, attempts, 100);
+    if (attempts != null) {
+      if (box.p2m != null && box.p3m != null) {
+        efgMade += box.p2m + 1.5 * box.p3m;
+        efgAttempts += attempts;
+      }
+      if (box.fta != null) {
+        tsPoints += us;
+        tsAttempts += 2 * (attempts + .44 * box.fta);
+      }
+      if (box.ftm != null) {
+        freeThrowsMade += box.ftm;
+        freeThrowAttemptsBasis += attempts;
+      }
     }
+    const tov = box.turnovers != null && attempts != null && box.fta != null
+      ? ratio(box.turnovers, attempts + .44 * box.fta + box.turnovers, 100) : null;
+    if (us !== them) observations.push({ win: us > them, pace: measured ? estimate : null, tov, efg, orb, ftr, for: us, against: them });
+    games.push({ date: day(match), opponent: String(match.opponent ?? match.opponent_name ?? ""), us, them,
+      possessions: matchPace, extrapolated: !measured && matchPace != null, ortg: ratio(us, matchPace, 100), drtg: ratio(them, matchPace, 100) });
   }
+  const fga = seasonStats?.p2a != null && seasonStats.p3a != null ? seasonStats.p2a + seasonStats.p3a : null;
+  const shotTotals = period === "season" && seasonStats ? {
+    efg: seasonStats.p2m != null && seasonStats.p3m != null ? ratio(seasonStats.p2m + 1.5 * seasonStats.p3m, fga, 100) : null,
+    ts: fga != null && seasonStats.fta != null ? ratio(ratio(pf, group.length), 2 * (fga + .44 * seasonStats.fta), 100) : null,
+    ftr: ratio(seasonStats.ftm ?? null, fga, 100),
+  } : { efg: ratio(efgMade, efgAttempts, 100), ts: ratio(tsPoints, tsAttempts, 100), ftr: ratio(freeThrowsMade, freeThrowAttemptsBasis, 100) };
   const insights = ([
-    ["pace", "Possessions", 4, ""], ["tov", "Ballons perdus par possession", 3, " %"],
+    ["pace", "Possessions", 4, ""], ["tov", "TOV % · Ballons perdus par action utilisée", 3, " %"],
     ["efg", "Adresse effective (eFG %)", 5, " %"], ["orb", "Rebonds offensifs (%OR)", 5, " %"],
+    ["ftr", "Lancers francs réussis par tir tenté", 5, " %"],
+    ["for", "Points marqués", 6, ""], ["against", "Points encaissés", 6, ""],
   ] as const).flatMap(([key, label, threshold, unit]) => {
     const sample = observations.filter(row => row[key] != null);
     const wins = sample.filter(row => row.win), losses = sample.filter(row => !row.win);
-    if (wins.length < 3 || losses.length < 3 || sample.length < 8) return [];
+    if (wins.length < 2 || losses.length < 2 || sample.length < 5) return [];
     const average = (rows: typeof sample) => rows.reduce((sum, row) => sum + row[key]!, 0) / rows.length;
     const won = average(wins), lost = average(losses);
     const mean = average(sample);
@@ -110,14 +155,17 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
     const correlation = deviation > 0 ? (won - lost) / deviation * Math.sqrt(wins.length * losses.length) / sample.length : 0;
     if (Math.abs(won - lost) < threshold || Math.abs(correlation) < 0.55) return [];
     return [{ key, label, wins: wins.length, losses: losses.length,
+      verified: key !== "for" && key !== "against",
+      winsRecurring: wins.filter(row => (row[key]! - lost) * Math.sign(won - lost) > 0).length,
       won: scoutingComparisonValue(won, "") + unit, lost: scoutingComparisonValue(lost, "") + unit }];
   });
   return {
+    winLoss: { wins, losses }, gameReport: games,
     games: group.length, possessionGames, reboundGames, extrapolated, insights,
     values: {
       record: group.length ? `${wins} V · ${losses} D${draws ? ` · ${draws} N` : ""}` : null,
       pointsFor: ratio(pf, group.length), pointsAgainst: ratio(pa, group.length),
-      pace: ratio(possessions, possessionGames), net: ratio(codedFor - codedAgainst, possessions, 100),
+      ...shotTotals, extrapolatedPossessions: extrapolated && seasonPace != null ? seasonPace * extrapolated : possessionGames ? 0 : null, totalPossessions: possessionGames ? possessions : null, pace: ratio(possessions, possessionGames), net: ratio(codedFor - codedAgainst, possessions, 100),
       ortg: ratio(codedFor, possessions, 100), drtg: ratio(codedAgainst, possessions, 100),
       orb: ratio(offRebounds, availableRebounds, 100), tov: ratio(turnovers, possessions, 100),
     },
@@ -127,5 +175,5 @@ export function scoutingComparisonStats(data: ScoutData, results: readonly DataR
 export function scoutingComparisonValue(value: string | number | null | undefined, key: string) {
   if (value == null) return "—";
   if (typeof value === "string") return value;
-  return `${value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}${key === "orb" || key === "tov" ? " %" : ""}`;
+  return `${value.toLocaleString("fr-FR", { maximumFractionDigits: 1 })}${["orb", "tov", "efg", "ts", "ftr"].includes(key) ? " %" : ""}`;
 }

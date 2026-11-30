@@ -94,6 +94,7 @@ export type ScoutBoardValue = {
   comparisonTeamId?: string;
   comparisonPeriod?: ScoutPeriod;
   hiddenPdfTeamStats?: string[];
+  printPossessionReport?: boolean;
   hiddenPdfTeamSections?: string[];
   depthChart?: Record<string, string[]>;
   importantStats?: ScoutStat[];
@@ -177,7 +178,7 @@ function ScoutingContent({
   });
   const shotsByPlayer = useMemo(() => scoutingShotsByPlayer(data.actions), [data.actions]);
   const { data: official, loading: officialLoading, error: officialError } =
-    useLnbTeamStatistics(team?.id || "", team?.competitionSource === "lnb");
+    useLnbTeamStatistics(team?.id || "", team?.competitionSource === "lnb", 0, true);
   const [fixtures, setFixtures] = useState<DataRow[]>([]);
   const [loading, setLoading] = useState(Boolean(team));
   const [errors, setErrors] = useState<string[]>([]);
@@ -231,11 +232,11 @@ function ScoutingContent({
       .then(source => { if (active) setComparison({ id: comparisonId, source }); });
     return () => { active = false; };
   }, [comparisonId, comparisonSource]);
-  const opponentReport = scoutingComparisonStats(data, uniqueMatches, period, date, autoStats);
+  const opponentReport = scoutingComparisonStats(data, uniqueMatches, period, date, autoStats, official);
   const comparisonData = comparison && comparison.id === comparisonId ? comparison.source : null;
   const ownStats = comparisonData && scoutingTeamStats(comparisonData.data, comparisonData.fixtures, comparisonData.official);
   const ownReport = comparisonData && ownStats ? scoutingComparisonStats(comparisonData.data,
-    ownStats.uniqueMatches, period, date, ownStats.autoStats) : null;
+    ownStats.uniqueMatches, period, date, ownStats.autoStats, comparisonData.official) : null;
   const showRanks = Boolean(value.printCompetitionRanks);
   const liveStats = useMemo(() => codedPlayerStats(data), [data]);
   const importCount = players.filter(player => liveStats.has(player.id)).length;
@@ -357,6 +358,7 @@ function ScoutingContent({
               summaryColors: {},
               hiddenPdfTeamStats: [],
               hiddenPdfTeamSections: [],
+              printPossessionReport: false,
             })
           }
         >
@@ -405,7 +407,7 @@ function ScoutingContent({
                   <div className={styles.header}>
                     <h3>Statistiques de l’équipe</h3>
                   </div>
-                  <div className={styles.pdfStatsChoices}>
+                  <div className={styles.comparisonControls}>
                     <label>Période <select value={period} onChange={event => onChange({ comparisonPeriod: event.target.value as ScoutPeriod })}>
                       <option value="season">Saison</option><option value="last5">5 derniers matchs</option>
                     </select></label>
@@ -429,7 +431,7 @@ function ScoutingContent({
                       </tr>;
                     })}</tbody>
                   </table></div>
-                  <p className={styles.note}>{team.name} · {opponentReport.games} matchs · {opponentReport.possessionGames} avec possessions estimées · {opponentReport.reboundGames} pour %OR
+                  <p className={styles.note}>{team.name} · {opponentReport.games} matchs · {opponentReport.possessionGames} avec possessions estimées ({opponentReport.extrapolated} extrapolés) · {opponentReport.reboundGames} pour %OR
                     {comparisonTeam && <><br />{comparisonTeam.name} · {ownReport ? `${ownReport.games} matchs · ${ownReport.possessionGames} avec possessions estimées (${ownReport.extrapolated} extrapolés) · ${ownReport.reboundGames} pour %OR` : "Chargement des données…"}</>}
                   </p>
                   <details>
@@ -445,6 +447,23 @@ function ScoutingContent({
                         checked={!value.hiddenPdfTeamSections?.includes(key)}
                         onChange={event => onChange({ hiddenPdfTeamSections: toggleHidden(value.hiddenPdfTeamSections, key, event.target.checked) })} /> {title}</label>)}
                     </div>
+                  </details>
+                  <details>
+                    <summary>Rapport des possessions match par match</summary>
+                    <label><input type="checkbox" checked={value.printPossessionReport ?? false}
+                      onChange={event => onChange({ printPossessionReport: event.target.checked })} /> Inclure ce rapport dans le PDF</label>
+                    {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => (
+                      <div key={name} className={styles.scroll}>
+                        <h4>{name}</h4>
+                        <table><thead><tr>{["Date", "Adversaire", "Score", "Possessions", "Source", "ORtg", "DRtg"].map(label => <th key={label}>{label}</th>)}</tr></thead>
+                          <tbody>{report.gameReport.map((game, index) => <tr key={index}>
+                            <td>{game.date.split("-").reverse().join("/")}</td><th>{game.opponent || "—"}</th><td>{game.us}–{game.them}</td>
+                            <td>{fmt(game.possessions)}</td><td>{game.possessions == null ? "Données insuffisantes" : game.extrapolated ? "Moyenne saison" : "Feuille de match"}</td>
+                            <td>{fmt(game.ortg)}</td><td>{fmt(game.drtg)}</td>
+                          </tr>)}</tbody></table>
+                      </div>
+                    ))}
+                    <p className={styles.note}>Possessions estimées = tirs tentés + ballons perdus + 0,44 × lancers francs tentés − rebonds offensifs.</p>
                   </details>
                   <details><summary>Statistiques détaillées</summary>
                   {official?.ranking && <p><strong>{official.ranking}e</strong> · {official.competition}</p>}
@@ -467,11 +486,11 @@ function ScoutingContent({
                   <div key={name}>
                     <strong>{name}</strong>
                     {report.insights.length ? <ul>{report.insights.map(insight => (
-                      <li key={insight.key}>{insight.label} · {insight.won} en victoire ({insight.wins} matchs), {insight.lost} en défaite ({insight.losses} matchs).</li>
-                    ))}</ul> : <p className={styles.note}>Aucun écart marqué avec suffisamment de matchs détaillés sur cette période.</p>}
+                      <li key={insight.key}>{insight.label}{insight.verified ? "" : " (scores)"} · {insight.won} en victoire ({insight.wins} matchs), {insight.lost} en défaite ({insight.losses} matchs). Écart dans le même sens lors de {insight.winsRecurring}/{insight.wins} victoires.</li>
+                    ))}</ul> : <p className={styles.note}>Aucun écart marqué sur les données disponibles pour cette période.</p>}
                   </div>
                 ))}
-                <p className={styles.note}>Comparaison descriptive à partir des feuilles de match détaillées. Les valeurs extrapolées sont exclues.</p>
+                <p className={styles.note}>Les scores officiels permettent de comparer les points marqués et encaissés. Les facteurs de jeu utilisent les feuilles détaillées et excluent les valeurs extrapolées. Ces écarts orientent la revue vidéo.</p>
               </section>
               <div className={styles.grid}>
                 {[
