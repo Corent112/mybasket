@@ -1368,15 +1368,20 @@ export async function saveProjectState(args: {
     if (args.playbookId !== undefined) patch.playbook_id = args.playbookId;
     if (args.systemMapping !== undefined) patch.system_mapping = args.systemMapping ?? {};
 
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("match_stats")
       .update(patch)
-      .eq("id", args.matchId);
+      .eq("id", args.matchId)
+      .select("id")
+      .maybeSingle()
+      .abortSignal(AbortSignal.timeout(12000));
 
     if (error) {
       logSupabaseError("saveProjectState (non bloquant)", error);
       return { ok: false, error: error.message };
     }
+
+    if (!data) return { ok: false, error: "Le match est inaccessible en écriture." };
 
     // AJOUT · miroir de la synchro vidéo dans les colonnes dédiées de match_stats.
     // Écriture SÉPARÉE et non bloquante : si les colonnes n'existent pas encore
@@ -1386,7 +1391,8 @@ export async function saveProjectState(args: {
       const { error: syncErr } = await supabase
         .from("match_stats")
         .update(syncToColumns(args.videoSync))
-        .eq("id", args.matchId);
+        .eq("id", args.matchId)
+        .abortSignal(AbortSignal.timeout(5000));
       if (syncErr) logSupabaseError("saveProjectState: colonnes video_sync (non bloquant)", syncErr);
     }
     return { ok: true };

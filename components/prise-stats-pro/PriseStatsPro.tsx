@@ -1923,42 +1923,53 @@ export default function PriseStatsProPage() {
     return () => window.clearTimeout(timer);
   }, [opponent, date, home, matchType]);
 
+  const projectWriteRef = useRef<Promise<Awaited<ReturnType<typeof saveProjectState>>> | null>(null);
+  const [projectSaveNotice, setProjectSaveNotice] = useState<{ message: string; failed: boolean } | null>(null);
+
   const persistProjectState = () => {
-    if (sharedFollowerRef.current) return;
     const matchId = liveMatchIdRef.current;
-    if (!matchId) return;
-    saveProjectState({
+    if (!matchId || sharedFollowerRef.current) return;
+    const args = {
       matchId,
       state: buildProjectState(),
-      playbookId: playbookId || null,        // AJOUT §8
-      systemMapping,                          // AJOUT §8
-      videoSync: videoSyncRef.current,        // AJOUT · miroir colonnes video_sync_*
-    }).catch(() => {});
+      playbookId: playbookId || null,
+      systemMapping,
+      videoSync: videoSyncRef.current,
+    };
+    const previous = projectWriteRef.current;
+    const write = previous ? previous.then(() => saveProjectState(args)) : saveProjectState(args);
+    projectWriteRef.current = write;
+    void write.finally(() => {
+      if (projectWriteRef.current === write) projectWriteRef.current = null;
+    });
+    return write;
   };
 
-  const saveProjectNow = async (closeAfter = false) => {
+  const saveProjectNow = async (closeAfter = false, minutesOnly = false) => {
     if (sharedFollowerRef.current) { flash('Marqueurs conservés séparément · le projet est piloté par LiveStats individuel'); if (closeAfter) { setSharedLive(null); sharedLiveRef.current = null; setLiveMatch(null,null); setScreen('setup'); } return; }
+    if (projectBusy) return;
     const matchId = liveMatchIdRef.current;
     if (!matchId || matchId.startsWith('local_')) {
-      flash('Projet non sauvegardable : connexion Supabase requise');
+      setProjectSaveNotice({ failed: true, message: 'Ce projet est local. Télécharge une copie pour conserver ta saisie.' });
       return;
     }
-    if (projectBusy) return;
+    setProjectSaveNotice({ failed: false, message: 'Enregistrement en cours…' });
     setProjectBusy(true);
     try {
+      if (projectSaveRef.current) window.clearTimeout(projectSaveRef.current);
       pauseVideo();
       setRunning(false);
       const currentVideoTime = hasVideoLoaded() ? getCurrentVideoTime() : lastProjectVideoTimeRef.current;
       if (currentVideoTime != null) lastProjectVideoTimeRef.current = currentVideoTime;
-      const res = await saveProjectState({
-        matchId,
-        state: buildProjectState(),
-        playbookId: playbookId || null,
-        systemMapping,
-        videoSync: videoSyncRef.current,
-      });
-      if (!res.ok) { flash('Sauvegarde du projet impossible'); return; }
-      flash(closeAfter ? 'Projet enregistré et fermé ✓' : 'Projet enregistré ✓');
+      const result = await persistProjectState();
+      if (!result?.ok) {
+        const reason = result?.error === 'Le match est inaccessible en écriture.' ? result.error : 'Le serveur n’a pas confirmé la sauvegarde.';
+        setProjectSaveNotice({ failed: true, message: reason + ' Tes modifications restent ouvertes.' });
+        return;
+      }
+      const message = minutesOnly ? 'Temps de jeu enregistrés ✓' : closeAfter ? 'Projet enregistré et fermé ✓' : 'Projet enregistré ✓';
+      setProjectSaveNotice(closeAfter ? null : { failed: false, message });
+      flash(message);
       if (closeAfter) {
         const tid = liveTeamIdRef.current || activeTeamId || teamId;
         setLiveMatch(null, null);
@@ -1986,6 +1997,7 @@ export default function PriseStatsProPage() {
   };
 
   const resumeProject = async (matchId: string, mode: 'resume' | 'analysis' | 'montage' | 'sync' | 'associate' = 'resume') => {
+    setProjectSaveNotice(null);
     setProjectBusy(true);
     try {
       const res = await loadProject(matchId);
@@ -5764,10 +5776,14 @@ export default function PriseStatsProPage() {
         <span className="foulbox themf">Fautes adv. <b>{themTeamFouls}</b></span>
       </div>}
 
+      {projectSaveNotice && <div role={projectSaveNotice.failed ? "alert" : "status"} style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <span>{projectSaveNotice.message}</span>
+        {projectSaveNotice.failed && <button type="button" className="ghost on" onClick={exportMatchJSON}>Télécharger une copie .mybasket</button>}
+      </div>}
       {screen === 'box' ? (
         <>
           <VideoReselectBanner />
-          <BoxView actions={actions} roster={roster} teamId={activeTeamId || teamId} minutesByPlayer={minutesByPlayer} onChangeMinutes={(playerId, seconds) => setMinutesByPlayer((current) => ({ ...current, [playerId]: Math.max(0, Math.round(seconds)) }))} onSaveMinutes={() => { void persistProjectStateRef.current(); flash('Temps de jeu enregistrés ✓'); }} videoProvider={videoProvider} videoUrl={videoUrl} sync={videoSync} oppRoster={oppRoster} onAddToMontage={addToMontage} onSendSelection={sendSelectedToMontage} onSaveNote={(id, note) => setClipEdit(id, { note })} onTrim={(id, cs, ce) => setClipEdit(id, { trimStart: cs, trimEnd: ce })} getEdit={(id) => getClipEdit(id)} initialTab={initialBoxTab} />
+          <BoxView actions={actions} roster={roster} teamId={activeTeamId || teamId} minutesByPlayer={minutesByPlayer} onChangeMinutes={(playerId, seconds) => setMinutesByPlayer((current) => ({ ...current, [playerId]: Math.max(0, Math.round(seconds)) }))} onSaveMinutes={() => { void saveProjectNow(false, true); }} savingMinutes={projectBusy} videoProvider={videoProvider} videoUrl={videoUrl} sync={videoSync} oppRoster={oppRoster} onAddToMontage={addToMontage} onSendSelection={sendSelectedToMontage} onSaveNote={(id, note) => setClipEdit(id, { note })} onTrim={(id, cs, ce) => setClipEdit(id, { trimStart: cs, trimEnd: ce })} getEdit={(id) => getClipEdit(id)} initialTab={initialBoxTab} />
         </>
       ) : (
         <>
@@ -7887,7 +7903,7 @@ export default function PriseStatsProPage() {
 }
 
 /* ============================ Box-score ============================ */
-function BoxView({ actions, roster, teamId, minutesByPlayer = {}, onChangeMinutes, onSaveMinutes, videoProvider = 'none', videoUrl = '', sync = NATIVE_SYNC, oppRoster = [], onAddToMontage, onSendSelection, onSaveNote, onTrim, getEdit, initialTab }: { actions: StatA[]; roster: Player[]; teamId?: string; minutesByPlayer?: Record<string, number>; onChangeMinutes?: (playerId: string, seconds: number) => void; onSaveMinutes?: () => void; videoProvider?: string; videoUrl?: string; sync?: VideoSyncState; oppRoster?: { id: string; num: string; name: string }[]; onAddToMontage?: (a: StatA) => void; onSendSelection?: (rows: StatA[]) => Promise<string>; onSaveNote?: (id: string, note: string) => void; onTrim?: (id: string, cs: number, ce: number) => void; getEdit?: (id: string) => { note?: string; trimStart?: number | null; trimEnd?: number | null } | undefined; initialTab?: 'box' | 'team' | null }) {
+function BoxView({ actions, roster, teamId, minutesByPlayer = {}, onChangeMinutes, onSaveMinutes, savingMinutes, videoProvider = 'none', videoUrl = '', sync = NATIVE_SYNC, oppRoster = [], onAddToMontage, onSendSelection, onSaveNote, onTrim, getEdit, initialTab }: { actions: StatA[]; roster: Player[]; teamId?: string; minutesByPlayer?: Record<string, number>; onChangeMinutes?: (playerId: string, seconds: number) => void; onSaveMinutes?: () => void; savingMinutes?: boolean; videoProvider?: string; videoUrl?: string; sync?: VideoSyncState; oppRoster?: { id: string; num: string; name: string }[]; onAddToMontage?: (a: StatA) => void; onSendSelection?: (rows: StatA[]) => Promise<string>; onSaveNote?: (id: string, note: string) => void; onTrim?: (id: string, cs: number, ce: number) => void; getEdit?: (id: string) => { note?: string; trimStart?: number | null; trimEnd?: number | null } | undefined; initialTab?: 'box' | 'team' | null }) {
   const tags = useLivestatTags(teamId);
   // AJOUT §12 · find reconnaît aussi les joueurs adverses (préfixe opp_).
   const find = (id: string | null) => roster.find((p) => p.id === id)
@@ -8291,7 +8307,7 @@ function BoxView({ actions, roster, teamId, minutesByPlayer = {}, onChangeMinute
       )}
 
       {/* ===== Boxscore joueurs ===== */}
-      {boxTab === 'box' && <div style={{display:'flex',justifyContent:'flex-end',margin:'0 0 10px'}}><button type="button" className="ghost on" onClick={() => onSaveMinutes?.()}>💾 Enregistrer les temps de jeu</button></div>}
+      {boxTab === 'box' && <div style={{display:'flex',justifyContent:'flex-end',margin:'0 0 10px'}}><button type="button" className="ghost on" disabled={savingMinutes} onClick={() => onSaveMinutes?.()}>{savingMinutes ? "Enregistrement…" : "💾 Enregistrer les temps de jeu"}</button></div>}
       {boxTab === 'box' && (
         <table className="boxscoreClipTable">
           <thead><tr><th className="l">Joueur</th><th>TEMPS</th><th>PTS</th><th>2PTS</th><th>3PTS</th><th>LF</th><th>RO</th><th>RD</th><th>RT</th><th>PD</th><th>INT</th><th>CT</th><th>BP</th><th>FPRO</th><th>FPER</th><th>ÉVAL</th><th>+/-</th></tr></thead>
