@@ -542,6 +542,7 @@ function ScoutingContent({
               </div>
               <section className={styles.card}>
                 <h3>Assistant IA · Ce qui change en victoire</h3>
+                <p className={styles.note}>Écarts récurrents sur les matchs renseignés. Les possessions extrapolées à partir de la saison sont exclues de cette analyse.</p>
                 {Boolean(value.approvedAiNotes?.length) && <details><summary>Propositions validées ({value.approvedAiNotes!.length})</summary>
                   <ul>{value.approvedAiNotes!.map(note => <li key={note}>{note} <button type="button" onClick={() => onChange({
                     approvedAiNotes: value.approvedAiNotes?.filter(item => item !== note),
@@ -550,14 +551,16 @@ function ScoutingContent({
                 <div className={styles.trendGrid}>
                   {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => {
                     const signals = report.insights.filter(signal => signal.verified);
-                    const highlights = (signals.length ? signals : report.insights).slice(0, 2);
+                    const third = signals[2];
+                    const showThird = third && third.strength >= signals[0].strength * .80 && third.wins + third.losses >= 8;
+                    const highlights = (signals.length ? signals : report.insights).slice(0, showThird ? 3 : 2);
                     const combination = report.combinations[0];
                     return <div key={name} className={styles.trendGroup}>
                       <strong>{name}</strong>
                       <p className={styles.note}>{report.winLoss.wins} V · {report.winLoss.losses} D</p>
                       {highlights.map(signal => {
                         const scale = Math.max(signal.wonValue, signal.lostValue, 1);
-                        const proposal = `${name} · ${signal.label} : ${signal.won} en victoire (${signal.wins} matchs) et ${signal.lost} en défaite (${signal.losses} matchs).`;
+                        const proposal = `${name} · ${signal.label} : ${signal.won} en victoire (${signal.wins} matchs) et ${signal.lost} en défaite (${signal.losses} matchs).${signal.context.length ? ` Repères en victoire puis en défaite : ${signal.context.join(" · ")}.` : ""}`;
                         const approved = value.approvedAiNotes?.includes(proposal);
                         return <figure key={signal.key} className={styles.signalFigure}>
                           <figcaption><strong>{signal.label}</strong><span>{signal.delta}{signal.deltaUnit}</span></figcaption>
@@ -568,6 +571,10 @@ function ScoutingContent({
                               <b>{value}</b>
                             </div>
                           ))}
+                          {signal.context.length > 0 && <p className={styles.note}>Victoires / défaites · {signal.context.join(" · ")}</p>}
+                          {signal.verified && <p className={styles.note}>
+                            {signal.higherInWins ? "Au-dessus" : "En dessous"} de {signal.pivot} dans {signal.winsRecurring}/{signal.wins} victoires · tendance inverse dans {signal.lossesRecurring}/{signal.losses} défaites.
+                          </p>}
                           <button type="button" onClick={() => onChange({ approvedAiNotes: approved
                             ? value.approvedAiNotes?.filter(note => note !== proposal) : [...(value.approvedAiNotes ?? []), proposal] })}>
                             {approved ? "Retirer du rapport" : "Valider pour le rapport"}
