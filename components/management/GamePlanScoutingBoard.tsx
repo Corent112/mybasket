@@ -420,21 +420,24 @@ function ScoutingContent({
                       {myTeams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select></label>}
                   </div>
-                  <div className={styles.scroll}><table>
-                    <thead><tr><th>Indicateur</th><th>{team.name || "Adversaire"}</th>{showRanks && <th>Rang championnat (saison)</th>}{comparisonTeam && <th>{comparisonTeam.name || "Mon équipe"}</th>}</tr></thead>
+                  <div className={`${styles.scroll} ${styles.reportTable}`}><table>
+                    <thead><tr><th>Indicateur</th><th>{team.name || "Adversaire"}</th>{showRanks && <th>Rang LNB · saison</th>}{comparisonTeam && <th>{comparisonTeam.name || "Mon équipe"}</th>}{comparisonTeam && showRanks && <th>Rang LNB · saison</th>}</tr></thead>
                     <tbody>{scoutingReportMetrics.map(([key, title, advanced]) => {
                       const rank = official?.teamRanks?.[key];
                       return <tr key={key} className={advanced ? styles.advancedRow : undefined}><th>{title}</th>
                         <td>{summaryMark(`compare:${period}:opponent:${key}`, title, scoutingComparisonValue(opponentReport.values[key], key))}</td>
                         {showRanks && <td>{rank === 1 ? <> <Crown size={12} aria-hidden="true" /> 1er</> : rank ? `${rank}e` : "—"}</td>}
                         {comparisonTeam && <td>{summaryMark(`compare:${period}:${comparisonId}:${key}`, title, scoutingComparisonValue(ownReport?.values[key], key))}</td>}
+                        {comparisonTeam && showRanks && <td>{comparisonData?.official?.teamRanks?.[key] === 1
+                          ? <><Crown size={12} aria-hidden="true" /> 1er</>
+                          : comparisonData?.official?.teamRanks?.[key] ? `${comparisonData.official.teamRanks[key]}e` : "—"}</td>}
                       </tr>;
                     })}</tbody>
                   </table></div>
                   <p className={styles.note}>{team.name} · {opponentReport.games} matchs · {opponentReport.possessionGames} avec possessions estimées ({opponentReport.extrapolated} extrapolés) · {opponentReport.reboundGames} pour %OR
                     {comparisonTeam && <><br />{comparisonTeam.name} · {ownReport ? `${ownReport.games} matchs · ${ownReport.possessionGames} avec possessions estimées (${ownReport.extrapolated} extrapolés) · ${ownReport.reboundGames} pour %OR` : "Chargement des données…"}</>}
                   </p>
-                  <details>
+                  <details className={styles.reportOptions}>
                     <summary>Choisir les statistiques à inclure dans le scouting PDF</summary>
                     <div className={styles.pdfStatsChoices}>
                       {scoutingReportMetrics.filter(([key]) => !teamMetrics.some(([metric]) => metric === String(key))).map(([key, title]) => <label key={key}><input type="checkbox"
@@ -448,12 +451,12 @@ function ScoutingContent({
                         onChange={event => onChange({ hiddenPdfTeamSections: toggleHidden(value.hiddenPdfTeamSections, key, event.target.checked) })} /> {title}</label>)}
                     </div>
                   </details>
-                  <details>
+                  <details className={styles.reportOptions}>
                     <summary>Rapport des possessions match par match</summary>
-                    <label><input type="checkbox" checked={value.printPossessionReport ?? false}
+                    <label className={styles.possessionExport}><input type="checkbox" checked={value.printPossessionReport ?? false}
                       onChange={event => onChange({ printPossessionReport: event.target.checked })} /> Inclure ce rapport dans le PDF</label>
                     {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => (
-                      <div key={name} className={styles.scroll}>
+                      <div key={name} className={`${styles.scroll} ${styles.reportTable}`}>
                         <h4>{name}</h4>
                         <table><thead><tr>{["Date", "Adversaire", "Score", "Possessions", "Source", "ORtg", "DRtg"].map(label => <th key={label}>{label}</th>)}</tr></thead>
                           <tbody>{report.gameReport.map((game, index) => <tr key={index}>
@@ -465,7 +468,7 @@ function ScoutingContent({
                     ))}
                     <p className={styles.note}>Possessions estimées = tirs tentés + ballons perdus + 0,44 × lancers francs tentés − rebonds offensifs.</p>
                   </details>
-                  <details><summary>Statistiques détaillées</summary>
+                  <details className={styles.reportOptions}><summary>Statistiques détaillées</summary>
                   {official?.ranking && <p><strong>{official.ranking}e</strong> · {official.competition}</p>}
                   <ShotPie two={teamStat("p2a")} three={teamStat("p3a")} />
                   <div className={styles.stats}>
@@ -482,15 +485,33 @@ function ScoutingContent({
               </div>
               <section className={styles.card}>
                 <h3>Assistant IA · Tendances victoires / défaites</h3>
+                <div className={styles.trendGrid}>
                 {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => (
-                  <div key={name}>
+                  <div key={name} className={styles.trendGroup}>
                     <strong>{name}</strong>
-                    {report.insights.length ? <ul>{report.insights.map(insight => (
-                      <li key={insight.key}>{insight.label}{insight.verified ? "" : " (scores)"} · {insight.won} en victoire ({insight.wins} matchs), {insight.lost} en défaite ({insight.losses} matchs). Écart dans le même sens lors de {insight.winsRecurring}/{insight.wins} victoires.</li>
+                    <p className={styles.note}>{report.winLoss.wins} victoires · {report.winLoss.losses} défaites
+                      {report.winLoss.wins > 0 && report.winLoss.losses > 0 && <> · Marqués / encaissés en victoire {fmt(report.winLoss.winsFor)} / {fmt(report.winLoss.winsAgainst)} · En défaite {fmt(report.winLoss.lossesFor)} / {fmt(report.winLoss.lossesAgainst)}</>}
+                    </p>
+                    {report.combinations.length > 0 && <ul className={styles.trendList}>
+                      {report.combinations.map(({ first, second, wins, losses, bothWins, bothLosses }) => (
+                        <li key={`${first.key}:${second.key}`}><strong>Facteurs observés ensemble</strong> · {first.label} {first.higherInWins ? "au-dessus de" : "sous"} {first.pivot} et {second.label} {second.higherInWins ? "au-dessus de" : "sous"} {second.pivot} dans {bothWins}/{wins} victoires et {bothLosses}/{losses} défaites avec les deux mesures disponibles.</li>
+                      ))}
+                    </ul>}
+                    {report.insights.length ? <ul className={styles.trendList}>{report.insights.map(insight => (
+                      <li key={insight.key} className={styles.trendMetric}>
+                        <strong>{insight.label}</strong>
+                        <div className={styles.trendNumbers}>
+                          <span><small>Victoires · {insight.wins}</small><b>{insight.won}</b></span>
+                          <span><small>Défaites · {insight.losses}</small><b>{insight.lost}</b></span>
+                          <span><small>Écart V − D</small><b>{insight.delta}{insight.deltaUnit}</b></span>
+                        </div>
+                        <small>Seuil {insight.pivot} · {insight.winsRecurring}/{insight.wins} victoires {insight.higherInWins ? "au-dessus" : "en dessous"} · {insight.lossesRecurring}/{insight.losses} défaites {insight.higherInWins ? "en dessous" : "au-dessus"}.</small>
+                      </li>
                     ))}</ul> : <p className={styles.note}>Aucun écart marqué sur les données disponibles pour cette période.</p>}
                   </div>
                 ))}
-                <p className={styles.note}>Les scores officiels permettent de comparer les points marqués et encaissés. Les facteurs de jeu utilisent les feuilles détaillées et excluent les valeurs extrapolées. Ces écarts orientent la revue vidéo.</p>
+                </div>
+                <p className={styles.note}>Les scores officiels permettent de comparer les points marqués et encaissés. Les facteurs de jeu utilisent les feuilles détaillées et excluent les valeurs extrapolées. Les rangs avancés LNB utilisent les moyennes de saison pour toutes les équipes. Les écarts victoires/défaites orientent la revue vidéo.</p>
               </section>
               <div className={styles.grid}>
                 {[

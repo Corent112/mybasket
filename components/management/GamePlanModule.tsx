@@ -2275,19 +2275,22 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
       const comparisonMetrics = scoutingReportMetrics.filter(([key]) => !gp.scouting.hiddenPdfTeamStats?.includes(key));
       if (comparisonMetrics.length) {
         const opponentName = scoutTeam?.name || "Adversaire";
-        const columns = ["Indicateur", opponentName, ...(showRanks ? ["Rang championnat (saison)"] : []),
-          ...(comparisonTeam ? [comparisonTeam.name || "Mon équipe"] : [])];
+        const columns = ["Indicateur", opponentName, ...(showRanks ? ["Rang LNB · saison"] : []),
+          ...(comparisonTeam ? [comparisonTeam.name || "Mon équipe", ...(showRanks ? ["Rang LNB · saison"] : [])] : [])];
         const widths = [tableWidth * .45, ...columns.slice(1).map(() => tableWidth * .55 / (columns.length - 1))];
         ensure(29 + comparisonMetrics.length * 8);
         summaryTable(period === "last5" ? "Statistiques collectives · 5 derniers matchs" : "Statistiques collectives · saison",
           columns, comparisonMetrics.map(([key, label]) => {
             const rank = official?.teamRanks?.[key];
+            const ownRank = comparison?.official?.teamRanks?.[key];
             return [label, scoutingComparisonValue(opponentReport.values[key], key),
               ...(showRanks ? [rank === 1 ? "1er" : rank ? `${rank}e` : "—"] : []),
-              ...(comparisonTeam ? [scoutingComparisonValue(myReport?.values[key], key)] : [])];
+              ...(comparisonTeam ? [scoutingComparisonValue(myReport?.values[key], key), ...(showRanks ? [ownRank === 1 ? "1er" : ownRank ? `${ownRank}e` : "—"] : [])] : [])];
           }), widths, (index, column) => column === 1 ? `compare:${period}:opponent:${comparisonMetrics[index][0]}`
-            : comparisonTeam && column === columns.length - 1 ? `compare:${period}:${comparisonTeam.id}:${comparisonMetrics[index][0]}` : "",
-          (index, column) => showRanks && column === 2 && official?.teamRanks?.[comparisonMetrics[index][0]] === 1);
+            : comparisonTeam && column === (showRanks ? 3 : 2) ? `compare:${period}:${comparisonTeam.id}:${comparisonMetrics[index][0]}` : "",
+          (index, column) => showRanks && (
+            (column === 2 && official?.teamRanks?.[comparisonMetrics[index][0]] === 1)
+            || (column === 4 && comparison?.official?.teamRanks?.[comparisonMetrics[index][0]] === 1)));
         const coverage = (name: string, report: typeof opponentReport) => {
           doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...muted);
           doc.text(`${name} · ${report.games} matchs · ${report.possessionGames} avec possessions estimées (${report.extrapolated} extrapolés) · ${report.reboundGames} pour %OR`, M, y);
@@ -2336,7 +2339,7 @@ async function exportGamePlanPdf(team: Team, gp: GamePlan, rotation: Rotation | 
         const color = gp.scouting.teamStatColors?.[key];
         doc.setFillColor(...(color === "green" ? [222, 241, 228] : color === "red" ? [250, 224, 227] : [249, 245, 241]));
         doc.rect(x, yy, metricWidth - 1, 8, "F");
-        doc.setTextColor(...muted); doc.setFontSize(6.5); doc.text(label, x + 2, yy + 3);
+        doc.setTextColor(...muted); doc.setFontSize(6.5); doc.text(doc.splitTextToSize(label, metricWidth - 5).slice(0, 2), x + 2, yy + 2.7, { lineHeightFactor: .9 });
         doc.setTextColor(...black); doc.setFontSize(9); doc.text(n == null ? "—" : formatScoutingStat(n), x + 2, yy + 7);
         const rank = showRanks ? official?.teamRanks?.[key] : undefined;
         if (rank) {
