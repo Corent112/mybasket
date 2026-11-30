@@ -52,14 +52,14 @@ export const teamMetrics = [
   ["fpf", "Fautes provoquées"],
 ] as const;
 
-export function scoutingSeasonRates(stats: ScoutingStats, games: number | null) {
+export function scoutingSeasonRates(stats: ScoutingStats) {
   const { p2a, p3a, p2m, p3m, fta, ftm, off, to, pointsFor, pointsAgainst } = stats;
   const attempts = p2a != null && p3a != null ? p2a + p3a : null;
   const estimate = attempts != null && fta != null && off != null && to != null
     ? attempts + .44 * fta - off + to : null;
   const pace = estimate != null && estimate > 0 ? estimate : null;
   return {
-    pace, totalPossessions: pace != null && games != null ? pace * games : null,
+    pace,
     ortg: ratio(pointsFor, pace, 100), drtg: ratio(pointsAgainst, pace, 100),
     net: pointsFor != null && pointsAgainst != null ? ratio(pointsFor - pointsAgainst, pace, 100) : null,
     tov: ratio(to, pace, 100), ftr: ratio(ftm, attempts, 100),

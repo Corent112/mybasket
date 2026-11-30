@@ -491,6 +491,11 @@ function ScoutingContent({
                     <p className={styles.note}>{report.winLoss.wins} victoires · {report.winLoss.losses} défaites
                       {report.winLoss.wins > 0 && report.winLoss.losses > 0 && <> · Marqués / encaissés en victoire {fmt(report.winLoss.winsFor)} / {fmt(report.winLoss.winsAgainst)} · En défaite {fmt(report.winLoss.lossesFor)} / {fmt(report.winLoss.lossesAgainst)}</>}
                     </p>
+                    {report.combinations.length > 0 && <ul className={styles.trendList}>
+                      {report.combinations.map(({ first, second, wins, losses, bothWins, bothLosses }) => (
+                        <li key={`${first.key}:${second.key}`}><strong>Facteurs observés ensemble</strong> · {first.label} {first.higherInWins ? "au-dessus de" : "sous"} {first.pivot} et {second.label} {second.higherInWins ? "au-dessus de" : "sous"} {second.pivot} dans {bothWins}/{wins} victoires et {bothLosses}/{losses} défaites avec les deux mesures disponibles.</li>
+                      ))}
+                    </ul>}
                     {report.insights.length ? <ul className={styles.trendList}>{report.insights.map(insight => (
                       <li key={insight.key}>{insight.label}{insight.verified ? "" : " (scores)"} · {insight.won} en victoire ({insight.wins} matchs), {insight.lost} en défaite ({insight.losses} matchs). Écart V − D de {insight.delta}{insight.deltaUnit}. Au seuil descriptif de {insight.pivot}, {insight.winsRecurring}/{insight.wins} victoires {insight.higherInWins ? "au-dessus" : "en dessous"} et {insight.lossesRecurring}/{insight.losses} défaites {insight.higherInWins ? "en dessous" : "au-dessus"}.</li>
                     ))}</ul> : <p className={styles.note}>Aucun écart marqué sur les données disponibles pour cette période.</p>}

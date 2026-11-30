@@ -39,7 +39,7 @@ export function lnbCompetitionRankings(teamId: number, standings: DataRow[], tot
     const { autoStats } = scoutingTeamStats({ matches: [], rows: [] }, [], official);
     const stats = { ...autoStats, pointsFor: ratio(numeric(row.s_points), official.gamesPlayed),
       pointsAgainst: ratio(numeric(row.s_points_against), official.gamesPlayed) };
-    return { id, stats: { ...stats, ...scoutingSeasonRates(stats, official.gamesPlayed) } as Record<string, number | null> };
+    return { id, stats: { ...stats, ...scoutingSeasonRates(stats) } as Record<string, number | null> };
 
   });
   const target = teams.find(team => team.id === teamId)!;
