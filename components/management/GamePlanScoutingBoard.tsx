@@ -420,7 +420,7 @@ function ScoutingContent({
                       {myTeams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select></label>}
                   </div>
-                  <div className={styles.scroll}><table>
+                  <div className={`${styles.scroll} ${styles.reportTable}`}><table>
                     <thead><tr><th>Indicateur</th><th>{team.name || "Adversaire"}</th>{showRanks && <th>Rang LNB · saison</th>}{comparisonTeam && <th>{comparisonTeam.name || "Mon équipe"}</th>}{comparisonTeam && showRanks && <th>Rang LNB · saison</th>}</tr></thead>
                     <tbody>{scoutingReportMetrics.map(([key, title, advanced]) => {
                       const rank = official?.teamRanks?.[key];
@@ -437,7 +437,7 @@ function ScoutingContent({
                   <p className={styles.note}>{team.name} · {opponentReport.games} matchs · {opponentReport.possessionGames} avec possessions estimées ({opponentReport.extrapolated} extrapolés) · {opponentReport.reboundGames} pour %OR
                     {comparisonTeam && <><br />{comparisonTeam.name} · {ownReport ? `${ownReport.games} matchs · ${ownReport.possessionGames} avec possessions estimées (${ownReport.extrapolated} extrapolés) · ${ownReport.reboundGames} pour %OR` : "Chargement des données…"}</>}
                   </p>
-                  <details>
+                  <details className={styles.reportOptions}>
                     <summary>Choisir les statistiques à inclure dans le scouting PDF</summary>
                     <div className={styles.pdfStatsChoices}>
                       {scoutingReportMetrics.filter(([key]) => !teamMetrics.some(([metric]) => metric === String(key))).map(([key, title]) => <label key={key}><input type="checkbox"
@@ -451,12 +451,12 @@ function ScoutingContent({
                         onChange={event => onChange({ hiddenPdfTeamSections: toggleHidden(value.hiddenPdfTeamSections, key, event.target.checked) })} /> {title}</label>)}
                     </div>
                   </details>
-                  <details>
+                  <details className={styles.reportOptions}>
                     <summary>Rapport des possessions match par match</summary>
                     <label className={styles.possessionExport}><input type="checkbox" checked={value.printPossessionReport ?? false}
                       onChange={event => onChange({ printPossessionReport: event.target.checked })} /> Inclure ce rapport dans le PDF</label>
                     {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => (
-                      <div key={name} className={styles.scroll}>
+                      <div key={name} className={`${styles.scroll} ${styles.reportTable}`}>
                         <h4>{name}</h4>
                         <table><thead><tr>{["Date", "Adversaire", "Score", "Possessions", "Source", "ORtg", "DRtg"].map(label => <th key={label}>{label}</th>)}</tr></thead>
                           <tbody>{report.gameReport.map((game, index) => <tr key={index}>
@@ -468,7 +468,7 @@ function ScoutingContent({
                     ))}
                     <p className={styles.note}>Possessions estimées = tirs tentés + ballons perdus + 0,44 × lancers francs tentés − rebonds offensifs.</p>
                   </details>
-                  <details><summary>Statistiques détaillées</summary>
+                  <details className={styles.reportOptions}><summary>Statistiques détaillées</summary>
                   {official?.ranking && <p><strong>{official.ranking}e</strong> · {official.competition}</p>}
                   <ShotPie two={teamStat("p2a")} three={teamStat("p3a")} />
                   <div className={styles.stats}>
@@ -485,6 +485,7 @@ function ScoutingContent({
               </div>
               <section className={styles.card}>
                 <h3>Assistant IA · Tendances victoires / défaites</h3>
+                <div className={styles.trendGrid}>
                 {[{ name: team.name, report: opponentReport }, ...(comparisonTeam && ownReport ? [{ name: comparisonTeam.name, report: ownReport }] : [])].map(({ name, report }) => (
                   <div key={name} className={styles.trendGroup}>
                     <strong>{name}</strong>
@@ -497,10 +498,19 @@ function ScoutingContent({
                       ))}
                     </ul>}
                     {report.insights.length ? <ul className={styles.trendList}>{report.insights.map(insight => (
-                      <li key={insight.key}>{insight.label}{insight.verified ? "" : " (scores)"} · {insight.won} en victoire ({insight.wins} matchs), {insight.lost} en défaite ({insight.losses} matchs). Écart V − D de {insight.delta}{insight.deltaUnit}. Au seuil descriptif de {insight.pivot}, {insight.winsRecurring}/{insight.wins} victoires {insight.higherInWins ? "au-dessus" : "en dessous"} et {insight.lossesRecurring}/{insight.losses} défaites {insight.higherInWins ? "en dessous" : "au-dessus"}.</li>
+                      <li key={insight.key} className={styles.trendMetric}>
+                        <strong>{insight.label}</strong>
+                        <div className={styles.trendNumbers}>
+                          <span><small>Victoires · {insight.wins}</small><b>{insight.won}</b></span>
+                          <span><small>Défaites · {insight.losses}</small><b>{insight.lost}</b></span>
+                          <span><small>Écart V − D</small><b>{insight.delta}{insight.deltaUnit}</b></span>
+                        </div>
+                        <small>Seuil {insight.pivot} · {insight.winsRecurring}/{insight.wins} victoires {insight.higherInWins ? "au-dessus" : "en dessous"} · {insight.lossesRecurring}/{insight.losses} défaites {insight.higherInWins ? "en dessous" : "au-dessus"}.</small>
+                      </li>
                     ))}</ul> : <p className={styles.note}>Aucun écart marqué sur les données disponibles pour cette période.</p>}
                   </div>
                 ))}
+                </div>
                 <p className={styles.note}>Les scores officiels permettent de comparer les points marqués et encaissés. Les facteurs de jeu utilisent les feuilles détaillées et excluent les valeurs extrapolées. Les rangs avancés LNB utilisent les moyennes de saison pour toutes les équipes. Les écarts victoires/défaites orientent la revue vidéo.</p>
               </section>
               <div className={styles.grid}>
