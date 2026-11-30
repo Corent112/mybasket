@@ -2035,29 +2035,22 @@ export default function PriseStatsProPage() {
         : {};
       setMatchJerseyNumbers(restoredMatchNumbers);
 
-      const restoredMatchPlayerIds = Array.isArray(s.matchPlayerIds) && s.matchPlayerIds.length > 0
-        ? s.matchPlayerIds
-            .map(String)
-            .filter((id: string) => team.players.some((player) => player.id === id))
-            .slice(0, 12)
-        : Array.from(new Set([
-            ...(Array.isArray(s.onCourt) ? s.onCourt : []),
-            ...Object.keys(s.minutesByPlayer || {}),
-            ...(Array.isArray(s.actions)
-              ? s.actions.flatMap((action: any) => [
-                  action.playerId,
-                  action.assistPlayerId,
-                  ...(Array.isArray(action.lineup) ? action.lineup : []),
-                ])
-              : []),
-          ].filter(Boolean)))
-            .map(String)
-            .filter((id: string) => team.players.some((player) => player.id === id))
-            .slice(0, 12);
-
+      const recordedActions: StatA[] = Array.isArray(s.actions) ? s.actions : [];
+      const recordedIds = recordedActions.flatMap(action => [
+        action.playerId, action.assistPlayerId, action.reboundPlayerId, action.reboundFoulPlayerId,
+        ...(Array.isArray(action.lineup) ? action.lineup : []),
+      ]);
+      const teamPlayerIds = new Set(team.players.map(player => player.id));
+      const restoredMatchPlayerIds = [...new Set([
+        ...(Array.isArray(s.matchPlayerIds) ? s.matchPlayerIds : []),
+        ...(Array.isArray(s.onCourt) ? s.onCourt : []),
+        ...(Array.isArray(s.starters) ? s.starters : []),
+        ...Object.keys(s.minutesByPlayer || {}),
+        ...recordedIds,
+      ].filter(Boolean).map(String))].filter(id => teamPlayerIds.has(id));
       const effectiveMatchPlayerIds = restoredMatchPlayerIds.length >= 5
         ? restoredMatchPlayerIds
-        : team.players.map((player) => player.id).slice(0, 12);
+        : [...new Set([...restoredMatchPlayerIds, ...team.players.map(player => player.id)])].slice(0, 12);
 
       const restoredStarters = Array.isArray(s.starters)
         ? s.starters
