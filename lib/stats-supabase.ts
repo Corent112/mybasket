@@ -1,3 +1,4 @@
+import { fixtureOpponent, fixtureUuid, oneProjectPerFixture, type Fixture } from "@/lib/match-fixture-identity";
 import { createClient } from "@/lib/supabase/client";
 import { addStatMatch } from "@/lib/equipes-store";
 import {
@@ -464,7 +465,7 @@ export type EnsureLiveMatchPayload = {
 };
 
 export type EnsureLiveMatchResponse =
-  | { ok: true; matchId: string; teamId: string; localOnly?: boolean }
+  | { ok: true; matchId: string; teamId: string; localOnly?: boolean; existing?: boolean }
   | { ok: false; error: string };
 
 /**
@@ -472,6 +473,15 @@ export type EnsureLiveMatchResponse =
  * Idempotent : si un événement existe déjà pour ce match_id, on le met à jour.
  * Il n'est donc jamais recréé à chaque sauvegarde/reprise du Live.
  */
+async function readFixtureProjects(supabase: ReturnType<typeof createClient>, teamId: string, date: string, opponent: string, home?: boolean) {
+  const { data, error } = await supabase.from("match_stats")
+    .select("id, team_id, match_date, opponent, home, source, project_status, finalized_at")
+    .eq("team_id", teamId).eq("match_date", date);
+  if (error) throw error;
+  return ((data ?? []) as Fixture[]).filter(match => fixtureOpponent(match.opponent) === fixtureOpponent(opponent) &&
+    (match.home !== false) === (home !== false));
+}
+
 async function syncFinishedMatchCalendarEvent(args: {
   supabase: ReturnType<typeof createClient>;
   userId: string;
@@ -483,10 +493,13 @@ async function syncFinishedMatchCalendarEvent(args: {
 }) {
   const { supabase, userId, matchId, teamId, opponent, date, home } = args;
 
+  const projects = await readFixtureProjects(supabase, teamId, date, opponent, home);
+  const matchIds = [...new Set([matchId, ...projects.map(project => project.id)])];
   const { data: existingRows, error: lookupError } = await supabase
     .from("calendar_events")
-    .select("id")
-    .eq("match_id", matchId)
+    .select("id,description")
+    .in("match_id", matchIds)
+    .eq("user_id", userId)
     .order("id", { ascending: true });
 
   if (lookupError) {
@@ -512,12 +525,14 @@ async function syncFinishedMatchCalendarEvent(args: {
     // retrouver domicile/extérieur depuis match_stats sans créer un autre event.
   };
 
-  const firstId = existingRows?.[0]?.id ? String(existingRows[0].id) : "";
+  const linkedEvents = (existingRows ?? []) as { id: string; description: string | null }[];
+  const primaryEvent = linkedEvents.find(row => row.description !== payload.description) ?? linkedEvents[0];
+  const firstId = primaryEvent?.id;
 
   if (firstId) {
     const { error: updateError } = await supabase
       .from("calendar_events")
-      .update(payload)
+      .update({ match_id: matchId, team_id: teamId, event_date: date })
       .eq("id", firstId);
 
     if (updateError) {
@@ -526,7 +541,7 @@ async function syncFinishedMatchCalendarEvent(args: {
     }
 
     // Filet de sécurité pour les anciens doublons déjà présents.
-    const duplicateIds = (existingRows ?? []).slice(1).map((row: any) => String(row.id)).filter(Boolean);
+    const duplicateIds = linkedEvents.filter(row => row.id !== firstId && row.description === payload.description).map(row => row.id);
     if (duplicateIds.length) {
       const { error: cleanupError } = await supabase
         .from("calendar_events")
@@ -539,7 +554,8 @@ async function syncFinishedMatchCalendarEvent(args: {
 
   const { error: insertError } = await supabase
     .from("calendar_events")
-    .insert(payload);
+    .upsert({ ...payload, id: await fixtureUuid(JSON.stringify(["live-calendar", userId, teamId, date, fixtureOpponent(opponent), home !== false])) },
+      { onConflict: "id" });
 
   if (insertError) {
     logSupabaseError("Calendrier: création événement match terminé", insertError);
@@ -594,9 +610,15 @@ export async function ensureLiveMatch(
       return { ok: true, matchId: `local_${Date.now().toString(36)}`, teamId: payload.teamId, localOnly: true };
     }
 
+    const opponent = payload.opponent || "Adversaire";
+    const projects = await readFixtureProjects(supabase, realTeamId, payload.date, opponent, payload.home);
+    const [existing] = oneProjectPerFixture(projects.filter(project => project.source !== "external"));
+    if (existing) return { ok: true, matchId: String(existing.id), teamId: realTeamId, existing: true };
+    const id = await fixtureUuid(JSON.stringify(["live-project", realTeamId, payload.date, fixtureOpponent(opponent), payload.home !== false]));
     const { data: match, error: matchError } = await supabase
       .from("match_stats")
       .insert({
+        id,
         user_id: user.id,
         team_id: realTeamId,
         opponent: payload.opponent || "Adversaire",
@@ -623,6 +645,11 @@ export async function ensureLiveMatch(
       .select("id")
       .single();
 
+    if (matchError?.code === "23505") {
+      const [saved] = oneProjectPerFixture((await readFixtureProjects(supabase, realTeamId, payload.date, opponent, payload.home))
+        .filter(project => project.source !== "external"));
+      if (saved) return { ok: true, matchId: String(saved.id), teamId: realTeamId, existing: true };
+    }
     if (matchError) {
       logSupabaseError("ensureLiveMatch: insert match_stats", matchError);
       return { ok: false, error: supabaseErrorMessage(matchError) };
@@ -938,6 +965,11 @@ export async function saveLiveMatch(
       };
     }
 
+    const [existing] = oneProjectPerFixture((await readFixtureProjects(supabase, realTeamId, payload.date, payload.opponent || "Adversaire", payload.home))
+      .filter(project => project.source !== "external"));
+    if (existing) return { ok: false, error: "Un projet existe déjà pour ce match. Reprends-le depuis l’historique pour y enregistrer les modifications." };
+    const id = await fixtureUuid(JSON.stringify(["live-project", realTeamId, payload.date, fixtureOpponent(payload.opponent || "Adversaire"), payload.home !== false]));
+
     console.log("saveLiveMatch teamId reçu =", payload.teamId);
     console.log("saveLiveMatch realTeamId utilisé =", realTeamId);
 
@@ -945,6 +977,7 @@ export async function saveLiveMatch(
     const { data: match, error: matchError } = await supabase
       .from("match_stats")
       .insert({
+        id,
         user_id: user.id,
         team_id: realTeamId,
         opponent: payload.opponent || "Adversaire",

@@ -3579,6 +3579,10 @@ export default function PriseStatsProPage() {
         youtubeUrl,
       });
       if (ensured.ok) {
+        if (ensured.existing) {
+          await resumeProject(ensured.matchId);
+          return;
+        }
         setLiveMatch(ensured.matchId, ensured.teamId);
 
         if (mutualizedLive && !String(ensured.matchId).startsWith('local_')) {
@@ -4827,7 +4831,7 @@ export default function PriseStatsProPage() {
         setScreen('box');
       } else {
         console.error('finalize/saveLiveMatch a renvoyé une erreur:', res.ok ? res.warning : res.error);
-        setProjectSaveNotice({ failed: true, message: 'Le match reste ouvert. L’historique n’a pas confirmé sa sauvegarde.' });
+        setProjectSaveNotice({ failed: true, message: res.ok ? 'Le match reste ouvert. L’historique n’a pas confirmé sa sauvegarde.' : res.error });
         flash('Enregistrement échoué — utilise ⬇ CSV / JSON pour exporter');
         setScreen('box');
       }

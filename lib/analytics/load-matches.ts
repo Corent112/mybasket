@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadPlayerMatchStats } from "@/lib/player-match-stats";
+import { oneProjectPerFixture } from "@/lib/match-fixture-identity";
 import type { DataRow } from "./matches";
 
 /** Paginate every table; Supabase's default row limit must not truncate a season. */
@@ -19,9 +20,10 @@ export async function loadMatchAnalysis(db: SupabaseClient, teamId: string) {
     matches.push(...page);
     offset += page.length;
   }
-  const completed = matches.filter(
+  const completed = oneProjectPerFixture(matches.filter(
     (m) => m.project_status == null || m.project_status === "completed",
-  );
+  ).map(match => ({ ...match, id: String(match.id), match_date: match.match_date, opponent: match.opponent, home: match.home, team_id: match.team_id, project_status: match.project_status, source: match.source, finalized_at: match.finalized_at } as DataRow & { id: string })), teamId);
+  const matchIds = new Set(completed.map(match => match.id));
   const { rows } = await loadPlayerMatchStats(db, teamId);
   const actions: DataRow[] = [];
   for (let start = 0; start < completed.length; start += 100) {
@@ -45,7 +47,7 @@ export async function loadMatchAnalysis(db: SupabaseClient, teamId: string) {
     matches: completed.sort((a, b) =>
       String(a.match_date).localeCompare(String(b.match_date)),
     ),
-    rows,
+    rows: rows.filter(row => matchIds.has(String(row.match_id))),
     actions,
   };
 }
