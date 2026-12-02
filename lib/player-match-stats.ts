@@ -1,3 +1,4 @@
+import { oneProjectPerFixture } from "@/lib/match-fixture-identity";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 // These tables and the (match_id, player_id) key are already used by LiveStats.
@@ -64,9 +65,11 @@ export function playerMatchCategoryOf(match: Record<string, any> | undefined): E
 }
 
 export function completedPlayerMatchRows(rows: Record<string, any>[], matchesById: Map<string, Record<string, any>>, category: PlayerMatchCategory = "all") {
+  const completed = [...matchesById.values()].filter(match => match.project_status !== "draft");
+  const canonicalIds = new Set(oneProjectPerFixture(completed.map(match => ({ ...match, id: String(match.id) }))).map(match => match.id));
   return rows.filter(row => {
     const match = matchesById.get(String(row.match_id || ""));
-    return match && match.project_status !== "draft" && (category === "all" || playerMatchCategoryOf(match) === category);
+    return match && canonicalIds.has(String(match.id)) && (category === "all" || playerMatchCategoryOf(match) === category);
   });
 }
 

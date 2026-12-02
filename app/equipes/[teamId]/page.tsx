@@ -1,6 +1,7 @@
 "use client";
 
 // app/equipes/[teamId]/page.tsx
+import { oneProjectPerFixture } from "@/lib/match-fixture-identity";
 import { currentBasketballSeason, linkedCompetitionSeason } from "@/lib/team-season";
 import TrainingAttendance from "@/components/management/TrainingAttendance";
 import HistoricalBoxscoreImport from "@/components/equipes/HistoricalBoxscoreImport";
@@ -170,14 +171,14 @@ function useTeamDashboardData(
           const { data: matchData, error: matchError } = await supabase
             .from("match_stats")
             .select(
-              "id, team_id, opponent, match_date, us_score, them_score, result, home, match_category, project_state, project_status",
+              "id, team_id, opponent, match_date, us_score, them_score, result, home, match_category, project_state, project_status, finalized_at, source",
             )
             .in("team_id", candidateTeamIds)
             .or("project_status.eq.completed,project_status.is.null")
             .order("match_date", { ascending: true });
 
           if (!matchError && matchData && matchData.length > 0) {
-            matchRows = matchData as SupaMatchRow[];
+            matchRows = oneProjectPerFixture(matchData as SupaMatchRow[], teamId);
             linkedTeamId = String(matchRows[0].team_id || linkedTeamId);
           }
         }
@@ -217,7 +218,8 @@ function useTeamDashboardData(
                 "team_id, player_id, match_id, pts, p2m, p2a, p3m, p3a, ftm, fta, off_reb, def_reb, reb, ast, stl, blk, turnovers, pf, present",
               )
               .eq("team_id", teamId)
-              .in("match_id", matchIds);
+              .eq("team_id", teamId)
+        .in("match_id", matchIds);
 
           if (!playerErrorByMatch && playerDataByMatch) {
             playerRows = playerDataByMatch as SupaStatRow[];
@@ -243,7 +245,8 @@ function useTeamDashboardData(
             .select(
               "match_id, context, inbound, temps_fort, action_type, shot_type, shot_result, special_case, ft_attempts, ft_made, assist_player_id",
             )
-            .in("match_id", matchIds);
+            .eq("team_id", teamId)
+        .in("match_id", matchIds);
 
           if (!active) return;
           setActionRows(
@@ -3205,6 +3208,9 @@ type SupaMatchRow = {
   us_score: number | null;
   them_score: number | null;
   result?: string | null;
+  finalized_at?: string | null;
+  project_status?: string | null;
+  source?: string | null;
   home: boolean | null;
   match_category?: string | null;
   project_state?: Record<string, unknown> | null;
@@ -3376,11 +3382,11 @@ function TeamLeadersBlock({
 
       const { data: matchData } = await supabase
         .from("match_stats")
-        .select("id, match_category, project_state")
+        .select("id, team_id, opponent, match_date, home, match_category, project_state, project_status, finalized_at, source")
         .eq("team_id", teamId)
         .or("project_status.eq.completed,project_status.is.null");
 
-      const leaderMatches = (matchData ?? []) as SupaMatchRow[];
+      const leaderMatches = oneProjectPerFixture((matchData ?? []) as SupaMatchRow[], teamId);
       const matchIds = (matchCategory === "all" ? leaderMatches : leaderMatches.filter((match) => matchCategoryOf(match) === matchCategory)).map((match) => match.id);
 
       let rows: SupaStatRow[] = [];
@@ -3392,7 +3398,7 @@ function TeamLeadersBlock({
             "player_id, match_id, pts, p2m, p3m, ftm, p3a, off_reb, def_reb, reb, ast, stl, present",
           )
           .eq("team_id", teamId)
-          .in("match_id", matchIds);
+        .in("match_id", matchIds);
 
         rows = (byMatch ?? []) as SupaStatRow[];
       }
@@ -3803,7 +3809,7 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
       const { data: matchData, error: matchError } = await supabase
         .from("match_stats")
         .select(
-          "id, team_id, opponent, match_date, us_score, them_score, result, home, match_category, project_state, project_status",
+          "id, team_id, opponent, match_date, us_score, them_score, result, home, match_category, project_state, project_status, finalized_at, source",
         )
         .eq("team_id", teamId)
         .order("match_date", { ascending: false });
@@ -3818,7 +3824,7 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
         return;
       }
 
-      const allMatchRows = ((matchData ?? []) as (SupaMatchRow & {project_status?:string})[]).filter(m=>m.project_status==null||m.project_status==="completed");
+      const allMatchRows = oneProjectPerFixture(((matchData ?? []) as SupaMatchRow[]).filter(m => m.project_status == null || m.project_status === "completed"), teamId);
       const matchRows = matchCategory === "all" ? allMatchRows : allMatchRows.filter((match) => matchCategoryOf(match) === matchCategory);
       setMatches(matchRows);
 
@@ -3835,6 +3841,7 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
         .select(
           "team_id, match_id, pts, p2m, p2a, p3m, p3a, ftm, fta, off_reb, def_reb, reb, ast, stl, blk, turnovers, pf, present",
         )
+        .eq("team_id", teamId)
         .in("match_id", matchIds);
 
       if (!active) return;
@@ -4522,7 +4529,7 @@ function TeamGameStatsBlock({ teamId, matchCategory, onMatchCategoryChange }: { 
       const { data: matchData, error: matchError } = await supabase
         .from("match_stats")
         .select(
-          "id, team_id, opponent, match_date, us_score, them_score, result, home, match_category, project_state",
+          "id, team_id, opponent, match_date, us_score, them_score, result, home, match_category, project_state, project_status, finalized_at, source",
         )
         .eq("team_id", teamId)
         .order("match_date", { ascending: false });
@@ -4537,7 +4544,7 @@ function TeamGameStatsBlock({ teamId, matchCategory, onMatchCategoryChange }: { 
         return;
       }
 
-      const allMatchRows = (matchData ?? []) as SupaMatchRow[];
+      const allMatchRows = oneProjectPerFixture(((matchData ?? []) as SupaMatchRow[]).filter(m => m.project_status !== "draft"), teamId);
       const matchRows = matchCategory === "all" ? allMatchRows : allMatchRows.filter((match) => matchCategoryOf(match) === matchCategory);
       setMatches(matchRows);
 
@@ -4554,6 +4561,7 @@ function TeamGameStatsBlock({ teamId, matchCategory, onMatchCategoryChange }: { 
         .select(
           "match_id, context, inbound, temps_fort, action_type, shot_type, shot_result, special_case, ft_attempts, ft_made, assist_player_id",
         )
+        .eq("team_id", teamId)
         .in("match_id", matchIds);
 
       if (!active) return;
@@ -5539,7 +5547,7 @@ function TeamLineupsBlock({ teamId, matchCategory }: { teamId: string; matchCate
       const { data: matchData, error: matchError } = await supabase
         .from("match_stats")
         .select(
-          "id, team_id, opponent, match_date, us_score, them_score, result, home, match_category, project_state, video_url, video_sync_mode, video_sync_offset, video_sync_rate",
+          "id, team_id, opponent, match_date, us_score, them_score, result, home, match_category, project_state, project_status, finalized_at, source, video_url, video_sync_mode, video_sync_offset, video_sync_rate",
         )
         .eq("team_id", teamId)
         .order("match_date", { ascending: false });
@@ -5554,7 +5562,7 @@ function TeamLineupsBlock({ teamId, matchCategory }: { teamId: string; matchCate
         return;
       }
 
-      const allMatchRows = (matchData ?? []) as SupaMatchRow[];
+      const allMatchRows = oneProjectPerFixture(((matchData ?? []) as SupaMatchRow[]).filter(m => m.project_status !== "draft"), teamId);
       const matchRows = matchCategory === "all" ? allMatchRows : allMatchRows.filter((match) => matchCategoryOf(match) === matchCategory);
       setMatches(matchRows);
 
@@ -5578,7 +5586,8 @@ function TeamLineupsBlock({ teamId, matchCategory }: { teamId: string; matchCate
         const { data: mediaRows } = await supabase
           .from("match_media_sources")
           .select("match_id,provider")
-          .in("match_id", matchIds);
+          .eq("team_id", teamId)
+        .in("match_id", matchIds);
 
         (mediaRows ?? []).forEach((media: any) => {
           if (media.provider !== "google_drive") return;
@@ -5607,6 +5616,7 @@ function TeamLineupsBlock({ teamId, matchCategory }: { teamId: string; matchCate
         .select(
           "id, client_action_id, match_id, quarter, clock, context, player_id, rebound_player_id, action_type, shot_type, shot_result, special_case, ft_attempts, ft_made, assist_player_id, lineup, shot_zone_id, clip_start, clip_end, video_time, possession_start, possession_end",
         )
+        .eq("team_id", teamId)
         .in("match_id", matchIds);
 
       if (!active) return;
@@ -6315,7 +6325,7 @@ function TeamSeasonRecordsBlock({ teamId, matchCategory }: { teamId: string; mat
 
       const { data: matchData, error: matchError } = await supabase
         .from("match_stats")
-        .select("id, opponent, match_date, us_score, them_score, home, match_category, project_state")
+        .select("id, opponent, match_date, us_score, them_score, home, match_category, project_state, project_status, finalized_at, source")
         .eq("team_id", teamId)
         .order("match_date", { ascending: false });
 
@@ -6329,7 +6339,7 @@ function TeamSeasonRecordsBlock({ teamId, matchCategory }: { teamId: string; mat
         return;
       }
 
-      const allMatchRows = (matchData ?? []) as SupaMatchRow[];
+      const allMatchRows = oneProjectPerFixture(((matchData ?? []) as SupaMatchRow[]).filter(m => m.project_status !== "draft"), teamId);
       const matchRows = matchCategory === "all" ? allMatchRows : allMatchRows.filter((match) => matchCategoryOf(match) === matchCategory);
       setMatches(matchRows);
 
@@ -6344,6 +6354,7 @@ function TeamSeasonRecordsBlock({ teamId, matchCategory }: { teamId: string; mat
       const { data: statData, error: statError } = await supabase
         .from("match_player_stats")
         .select("match_id, p3m, off_reb, def_reb, reb, ast, stl, present")
+        .eq("team_id", teamId)
         .in("match_id", matchIds);
 
       if (!active) return;

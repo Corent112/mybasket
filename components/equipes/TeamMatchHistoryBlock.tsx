@@ -1,4 +1,5 @@
 "use client";
+import { oneProjectPerFixture } from "@/lib/match-fixture-identity";
 import PostMatchSummary from "./PostMatchSummary";
 import { deleteStatMatch } from "@/lib/equipes-store";
 import { formatBoxMinutes } from "@/lib/historical-boxscores";
@@ -16,6 +17,9 @@ type MatchRow = {
   result: string | null;
   home: boolean | null;
   source?: string | null;
+  finalized_at?: string | null;
+  project_status?: string | null;
+  per_q?: Record<string, { us?: number; them?: number }> | null;
   imported_starting_five?: string[] | null;
   minutes_by_player?: Record<string,number|null> | null;
 };
@@ -276,6 +280,90 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [showAll, setShowAll] = useState(false);
+  const [exportingId, setExportingId] = useState("");
+  const [exportError, setExportError] = useState("");
+
+  async function downloadMatch(match: MatchRow, kind: "report" | "boxscore") {
+    setExportingId(match.id);
+    setExportError("");
+    try {
+      const [{ jsPDF }, response] = await Promise.all([
+        import("jspdf"),
+        supabase.from("match_player_stats").select("*").eq("team_id", teamId).eq("match_id", match.id),
+      ]);
+      if (response.error) throw response.error;
+      const rows = ((response.data ?? []) as PlayerStatRow[]).filter(row => row.present !== false);
+      const ids = [...new Set(rows.flatMap(row => row.player_id ? [row.player_id] : []))];
+      const names = new Map<string, string>();
+      if (ids.length) {
+        const players = await supabase.from("players").select("*").in("id", ids);
+        if (players.error) throw players.error;
+        for (const player of (players.data ?? []) as PlayerNameRow[]) names.set(player.id, playerName(player));
+      }
+      const label = (id: string | null) => names.get(id ?? "") || "Joueur à identifier";
+      const doc = new jsPDF(kind === "boxscore" ? "landscape" : "portrait");
+      doc.setTextColor("#6B1A2C"); doc.setFontSize(18);
+      const title = kind === "report" ? "Rapport du match" : "Box-score joueurs";
+      doc.text(title, 14, 17);
+      doc.setFontSize(12);
+      doc.text(`${match.opponent || "Adversaire"}  ·  ${n(match.us_score)}–${n(match.them_score)}  ·  ${formatDate(match.match_date)}`, 14, 26);
+      let lastTableY = 28;
+      function table({ startY, head, body }: { startY: number; head: string[][]; body: (string | number)[][] }) {
+        const pageWidth = doc.internal.pageSize.getWidth() - 28;
+        const pageHeight = doc.internal.pageSize.getHeight();
+        const columns = head[0].length;
+        const firstWidth = columns > 4 ? 47 : pageWidth / columns;
+        const otherWidth = (pageWidth - firstWidth) / (columns - 1);
+        let y = startY;
+        function draw(cells: (string | number)[], header: boolean) {
+          doc.setFontSize(columns > 4 ? 8 : 10);
+          doc.setFont("helvetica", header ? "bold" : "normal");
+          doc.setTextColor(header ? "#ffffff" : "#26202a");
+          if (header) { doc.setFillColor("#6B1A2C"); doc.rect(14, y, pageWidth, 7, "F"); }
+          for (const [index, cell] of cells.entries()) {
+            const x = index ? 14 + firstWidth + (index - 1) * otherWidth : 14;
+            const width = index ? otherWidth : firstWidth;
+            const line = doc.splitTextToSize(String(cell), width - 3)[0] ?? "";
+            doc.text(line, x + 1.5, y + 4.6);
+          }
+          y += 7;
+        }
+        if (y + 14 > pageHeight - 14) { doc.addPage(); y = 16; }
+        draw(head[0], true);
+        for (const row of body) {
+          if (y + 7 > pageHeight - 14) { doc.addPage(); y = 16; draw(head[0], true); }
+          draw(row, false);
+        }
+        lastTableY = y;
+      }
+      const total = addPlayerRows(rows);
+      if (kind === "report") {
+        const quarters = Object.entries(match.per_q ?? {}).sort(([a], [b]) => Number(a) - Number(b));
+        if (quarters.length) table({ startY: 33, head: [["Période", "Équipe", "Adversaire"]],
+          body: quarters.map(([period, q]) => [period, n(q.us), n(q.them)]) });
+        const y = lastTableY;
+        table({ startY: y + 6, head: [["Indicateur", "Équipe"]],
+          body: rows.length ? [["2 points", `${total.p2m}/${total.p2a}`], ["3 points", `${total.p3m}/${total.p3a}`],
+            ["Lancers francs", `${total.ftm}/${total.fta}`], ["Rebonds", total.reb], ["Passes décisives", total.ast],
+            ["Ballons perdus", total.turnovers], ["Interceptions", total.stl]]
+            : [["Box-score", "Aucune statistique joueur disponible"]],
+        });
+      } else {
+        table({ startY: 33, head: [["Joueur", "Temps", "PTS", "2 pts", "3 pts", "LF", "RO", "RD", "REB", "PD", "INT", "CTR", "BP", "FP"]],
+          body: [...rows].sort((a, b) => label(a.player_id).localeCompare(label(b.player_id), "fr")).map(row => [
+            label(row.player_id), formatBoxMinutes(row.player_id ? match.minutes_by_player?.[row.player_id] ?? row.minutes_seconds ?? null : row.minutes_seconds ?? null),
+            row.pts ?? "—", `${row.p2m ?? "—"}/${row.p2a ?? "—"}`, `${row.p3m ?? "—"}/${row.p3a ?? "—"}`, `${row.ftm ?? "—"}/${row.fta ?? "—"}`,
+            row.off_reb ?? "—", row.def_reb ?? "—", row.reb ?? "—", row.ast ?? "—", row.stl ?? "—", row.blk ?? "—", row.turnovers ?? "—", row.pf ?? "—",
+          ]) });
+        if (!rows.length) doc.text("Aucune statistique joueur disponible.", 14, 50);
+      }
+      const opponent = (match.opponent || "match").replace(/[^a-z0-9-]+/gi, "-");
+      doc.save(`${kind}-${opponent}-${match.match_date || "match"}.pdf`);
+    } catch (error) {
+      console.error("Export du match", error);
+      setExportError("Le téléchargement a échoué. Réessaie.");
+    } finally { setExportingId(""); }
+  }
 
   async function deleteMatch(match: MatchRow) {
     if (deletingId || !window.confirm(`Supprimer le match contre ${match.opponent || "cet adversaire"} et ses statistiques joueurs ?`)) return;
@@ -309,7 +397,7 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
 
       const { data, error } = await supabase
         .from("match_stats")
-        .select("id, opponent, match_date, us_score, them_score, result, home, source, imported_starting_five:project_state->importedStartingFive, minutes_by_player:project_state->minutesByPlayer")
+        .select("id, opponent, match_date, us_score, them_score, result, home, source, finalized_at, project_status, per_q, imported_starting_five:project_state->importedStartingFive, minutes_by_player:project_state->minutesByPlayer")
         .eq("team_id", teamId)
         .order("match_date", { ascending: false });
 
@@ -319,7 +407,7 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
         console.error("Erreur historique fiche équipe :", error);
         setMatches([]);
       } else {
-        setMatches((data ?? []) as MatchRow[]);
+        setMatches(oneProjectPerFixture(((data ?? []) as MatchRow[]).filter(match => match.project_status !== "draft"), teamId));
       }
 
       setLoading(false);
@@ -356,7 +444,7 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
           .select(
             "player_id, minutes_seconds, pts, p2m, p2a, p3m, p3a, ftm, fta, off_reb, def_reb, reb, ast, stl, blk, turnovers, pf, present",
           )
-          .eq("match_id", matchId),
+          .eq("match_id", matchId).eq("team_id", teamId),
         supabase
           .from("match_actions")
           .select(
@@ -521,6 +609,10 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
                     Résumé
                     <span aria-hidden="true">→</span>
                   </button>
+                  <div className="match-downloads">
+                    <button type="button" className="summary-button" disabled={Boolean(exportingId)} onClick={() => void downloadMatch(match, "report")}>Rapport PDF</button>
+                    <button type="button" className="summary-button" disabled={Boolean(exportingId)} onClick={() => void downloadMatch(match, "boxscore")}>Box-score PDF</button>
+                  </div>
                   {onDeleted && <button type="button" className="delete-match-button" disabled={deletingId !== null}
                     onClick={() => void deleteMatch(match)} aria-label={`Supprimer le match contre ${match.opponent || "cet adversaire"}`}>
                     {deletingId === match.id ? "Suppression…" : "Supprimer"}
@@ -530,6 +622,7 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
             })}
           </div>
         )}
+        {exportError && <p role="alert">{exportError}</p>}
         {!loading && matches.length > 12 && <button type="button" className="summary-button" onClick={() => setShowAll(value => !value)}>{showAll ? "Voir les 12 derniers matchs" : "Voir tous les matchs"}</button>}
       </section>
 
@@ -1052,7 +1145,8 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
 
         .delete-match-button { color: #8c1934; background: #fff; border: 1px solid #e2c9d0; border-radius: 8px; padding: 6px 9px; cursor: pointer; }
         .delete-match-button:disabled { opacity: .55; cursor: default; }
-        .summary-button {
+        .match-downloads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.summary-button {
           width: 100%;
           min-height: 42px;
           margin-top: auto;
