@@ -1,3 +1,4 @@
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import InstitutionalSessionBasketBanner from "@/components/institutionnel/InstitutionalSessionBasketBanner";
 import LibrarySessionCartPreview from "@/components/library/SessionCartPreview";
 import Link from "next/link";
@@ -51,7 +52,7 @@ export default function BibliothequePage() {
         </div>
 
         <div className="library-tiles-bottom">
-          <Link href="/abonnements" className="library-card">
+          <Link href={premiumLaunchEnabled ? "/seances" : "/abonnements"} className="library-card">
             <img
               src="/images/bibliotheque-seances.jpg"
               alt="Bibliothèque MyBasket Séances"

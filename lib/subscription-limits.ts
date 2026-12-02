@@ -1,3 +1,4 @@
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import { createClient } from "@/lib/supabase/server";
 import { getEffectiveSubscriptionForUser } from "@/lib/effective-subscription";
 
@@ -6,6 +7,7 @@ export async function getTeamLimit(userId: string) {
   const { data: { user } } = await supabase.auth.getUser();
 
   if (!user || user.id !== userId) return 0;
+  if (premiumLaunchEnabled) return null;
 
   const effective = await getEffectiveSubscriptionForUser({
     supabase,

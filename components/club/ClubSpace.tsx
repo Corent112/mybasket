@@ -14,6 +14,7 @@
 // Aucune fonction async n'est consommée en synchrone : chargement via
 // useEffect -> load() -> Promise.all, tout est stocké en state, toutes les
 // écritures sont await. Aucun localStorage, aucun champ/table inventé.
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import React, { useEffect, useMemo, useState, useCallback, useContext, createContext } from "react";
 import {
   Team,
@@ -251,7 +252,7 @@ export default function ClubSpace() {
         </header>
 
         <nav className="club-tabs">
-          {TABS.map((t) => (
+          {TABS.filter((item) => !premiumLaunchEnabled || item.key !== "abonnement").map((t) => (
             <button key={t.key} className={`club-tab ${tab === t.key ? "on" : ""}`} onClick={() => setTab(t.key)}>
               <span className="ico">{t.icon}</span>
               {t.label}

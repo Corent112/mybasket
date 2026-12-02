@@ -1,3 +1,4 @@
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getEffectiveSubscriptionForUser } from "@/lib/effective-subscription";
 
@@ -19,6 +20,7 @@ export async function getAssistantLimitForOwner(options: {
   ownerId: string;
   ownerEmail?: string | null;
 }) {
+  if (premiumLaunchEnabled) return null;
   const admin = createAdminClient();
   const client = admin || options.supabase;
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -81,7 +82,7 @@ const MENU: MenuItem[] = [
   href: '/mon-compte/club',
 },
 
-  { key: 'abonnement', label: 'Mon Abonnement', icon: '💎' },
+  ...(!premiumLaunchEnabled ? [{ key: 'abonnement', label: 'Mon Abonnement', icon: '💎' }] : []),
   { key: 'calendrier', label: 'Mon Calendrier', icon: '📒' },
   { key: 'assistant', label: 'Coach IA', icon: '✦', href: '/assistant' },
 
@@ -1324,12 +1325,12 @@ return (
                 </div>
               </div>
 
-              <div className="mc-row">
+              {!premiumLaunchEnabled && <div className="mc-row">
                 <label className="k">Mon abonnement</label>
                 <div className="f">
                   <input className="pill" value={form.subscription} disabled />
                 </div>
-              </div>
+              </div>}
 
               <div className="mc-save-row">
                 <button className="mc-save" onClick={save}>

@@ -1,3 +1,4 @@
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import Link from "next/link";
 import styles from "./Footer.module.css";
 
@@ -145,7 +146,7 @@ export default function Footer() {
           <div className={styles.col}>
             <h4>L&apos;application</h4>
             <ul>
-              {APP_LINKS.map((l) => (
+              {APP_LINKS.filter((link) => !premiumLaunchEnabled || link.href !== "/abonnements").map((l) => (
                 <li key={l.href}>
                   <Link href={l.href}>{l.label}</Link>
                 </li>

@@ -1,3 +1,4 @@
+import { hasLaunchPremiumSection, isOrganizationPlan, premiumLaunchEnabled } from "@/lib/premium-launch";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
@@ -71,9 +72,12 @@ async function getContext() {
 }
 
 export async function hasAccess(sectionKey: string): Promise<boolean> {
-  const { supabase, user, profile, totalAccess } = await getContext();
+  const { supabase, user, profile, totalAccess, plan } = await getContext();
   if (!user) return false;
-  if (totalAccess || isAdminRole(profile?.platform_role)) return true;
+  if (hasLaunchPremiumSection(sectionKey)) return true;
+  if (isAdminRole(profile?.platform_role)) return true;
+  if (premiumLaunchEnabled && !isOrganizationPlan(plan)) return false;
+  if (totalAccess) return true;
 
   return userHasSubscriptionAccess({
     supabase,
@@ -95,6 +99,7 @@ async function getLimitResult(options: {
 }): Promise<LimitResult> {
   const { supabase, user, profile, plan, totalAccess } = await getContext();
   if (!user) return { userId: null, limit: 0, count: 0, canCreate: false };
+  if (premiumLaunchEnabled) return { userId: user.id, limit: null, count: 0, canCreate: true };
   if (isAdminRole(profile?.platform_role)) {
     return { userId: user.id, limit: null, count: 0, canCreate: true };
   }
@@ -122,6 +127,7 @@ async function getLimitResult(options: {
 export async function getTeamLimitForCurrentUser(): Promise<LimitResult> {
   const { supabase, user, profile, plan, totalAccess } = await getContext();
   if (!user) return { userId: null, limit: 0, count: 0, canCreate: false };
+  if (premiumLaunchEnabled) return { userId: user.id, limit: null, count: 0, canCreate: true };
   if (isAdminRole(profile?.platform_role)) return { userId: user.id, limit: null, count: 0, canCreate: true };
   if (!plan) return { userId: user.id, limit: 0, count: 0, canCreate: false };
 

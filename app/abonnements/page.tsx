@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import { createClient } from "@/lib/supabase/client";
 
 type Target = "individual" | "club";
@@ -105,6 +107,7 @@ export default function AbonnementsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (premiumLaunchEnabled) return;
     let mounted = true;
 
     async function loadPlans() {
@@ -155,6 +158,8 @@ export default function AbonnementsPage() {
     [plans]
   );
 
+
+  if (premiumLaunchEnabled) redirect("/connexion?mode=signup");
 
   return (
     <main className="page">

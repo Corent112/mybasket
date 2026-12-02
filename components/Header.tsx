@@ -1,5 +1,6 @@
 "use client";
 
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -218,7 +219,7 @@ export default function Header() {
             </div>
 
             <Link href="/annonces">ANNONCES</Link>
-            <Link href="/abonnements">ABONNEMENTS</Link>
+            {!premiumLaunchEnabled && <Link href="/abonnements">ABONNEMENTS</Link>}
             <Link href="/boutique">BOUTIQUE</Link>
           </nav>
 
@@ -275,7 +276,7 @@ export default function Header() {
             </div>
 
             <Link href="/annonces" onClick={closeMobile}>ANNONCES</Link>
-            <Link href="/abonnements" onClick={closeMobile}>ABONNEMENTS</Link>
+            {!premiumLaunchEnabled && <Link href="/abonnements" onClick={closeMobile}>ABONNEMENTS</Link>}
             <Link href="/boutique" onClick={closeMobile}>BOUTIQUE</Link>
 
             <div className="mobile-divider" />

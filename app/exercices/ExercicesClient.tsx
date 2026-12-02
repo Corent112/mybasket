@@ -1,4 +1,5 @@
 "use client";
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import { libraryPreviewVideo } from '@/lib/library/video-previews';
 
 import SchemaPreview from '@/components/library/SchemaPreview';
@@ -132,7 +133,7 @@ function ExerciseCard({
           {isConnected ? (
             <Link href={`/exercices/creer?id=${item.id}`}>Modifier</Link>
           ) : (
-            <Link href="/abonnements">Débloquer</Link>
+            <Link href={premiumLaunchEnabled ? "/connexion?mode=signup" : "/abonnements"}>{premiumLaunchEnabled ? "Créer un compte" : "Débloquer"}</Link>
           )}
         </div>
       </div>
