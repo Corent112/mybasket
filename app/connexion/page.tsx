@@ -1,5 +1,6 @@
 "use client";
 
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -302,6 +303,8 @@ function ConnexionContent() {
                 ? "Nouveau mot de passe"
                 : "Mot de passe oublié"}
         </h1>
+
+        {premiumLaunchEnabled && tab === "signup" && <p>Les outils Premium individuels sont offerts dès l’inscription.</p>}
 
         {tab !== "update" && <div className="auth-tabs">
           <button

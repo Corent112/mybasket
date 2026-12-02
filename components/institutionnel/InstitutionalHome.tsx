@@ -1,5 +1,6 @@
 "use client";
 
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -87,8 +88,8 @@ export default function InstitutionalHome() {
   if (!access?.allowed) {
     return (
       <main className="institution-page">
-        <section className="hero"><p>INSTITUTIONNEL</p><h1>Accès institutionnel</h1><span>Cet espace apparaît uniquement avec un abonnement institutionnel ou une invitation dans une structure.</span></section>
-        <section className="empty-card"><h2>Aucun accès institutionnel</h2><p>Choisis une offre Comité, Ligue ou Fédération, ou demande à un responsable de t'inviter.</p><Link href="/abonnements">Voir les abonnements</Link></section>
+        <section className="hero"><p>INSTITUTIONNEL</p><h1>Accès institutionnel</h1><span>{premiumLaunchEnabled ? "Cet espace est réservé aux membres habilités d’une structure." : "Cet espace apparaît uniquement avec un abonnement institutionnel ou une invitation dans une structure."}</span></section>
+        <section className="empty-card"><h2>Aucun accès institutionnel</h2><p>{premiumLaunchEnabled ? "Demande à un responsable de ta structure de t’inviter." : "Choisis une offre Comité, Ligue ou Fédération, ou demande à un responsable de t’inviter."}</p>{!premiumLaunchEnabled && <Link href="/abonnements">Voir les abonnements</Link>}</section>
         <style jsx>{css}</style>
       </main>
     );
