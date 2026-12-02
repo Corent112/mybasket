@@ -1,3 +1,5 @@
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
+import { getClubSubscriptionAccess } from "@/lib/access";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -8,6 +10,10 @@ export async function POST(req: Request) {
     const { data: { user }, error: userError } = await supabase.auth.getUser();
     if (userError || !user) {
       return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
+    }
+
+    if (premiumLaunchEnabled && !(await getClubSubscriptionAccess()).hasClubSubscription) {
+      return NextResponse.json({ error: "L’offre Premium de lancement ne comprend pas l’espace Club." }, { status: 403 });
     }
 
     const admin = createAdminClient();

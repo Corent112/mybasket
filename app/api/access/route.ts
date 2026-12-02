@@ -1,3 +1,4 @@
+import { hasLaunchPremiumSection, isOrganizationPlan, premiumLaunchEnabled } from "@/lib/premium-launch";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -18,7 +19,12 @@ function isAdminRole(role: unknown) {
   return normalized === "ceo" || normalized === "superadmin" || normalized === "admin";
 }
 
-function buildAccess(enabled: Set<string>, forceAll = false, institutionMember = false) {
+function buildAccess(enabled: Set<string>, forceAll = false, institutionMember = false, signedIn = true) {
+  if (premiumLaunchEnabled && signedIn) {
+    for (const key of ALL_MATRIX_PERMISSION_KEYS) {
+      if (hasLaunchPremiumSection(key)) enabled.add(key);
+    }
+  }
   const exact = Object.fromEntries(
     ALL_MATRIX_PERMISSION_KEYS.map((key) => [key, forceAll || enabled.has(key)]),
   );
@@ -45,7 +51,7 @@ export async function GET() {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return NextResponse.json(buildAccess(new Set()), {
+    return NextResponse.json(buildAccess(new Set(), false, false, false), {
       status: 401,
       headers: { "Cache-Control": "no-store" },
     });
@@ -81,7 +87,7 @@ export async function GET() {
     });
   }
 
-  if (effective.active && isTotalAccessPlan(effective.plan)) {
+  if (effective.active && isTotalAccessPlan(effective.plan) && (!premiumLaunchEnabled || isOrganizationPlan(effective.plan))) {
     return NextResponse.json(buildAccess(new Set(), true), {
       headers: { "Cache-Control": "private, no-store, max-age=0" },
     });
@@ -110,7 +116,8 @@ export async function GET() {
 
   const enabled = new Set<string>(
     (rows ?? [])
-      .filter((row: { enabled?: boolean | null }) => row.enabled === true)
+      .filter((row: { enabled?: boolean | null; section_key: string }) => row.enabled === true &&
+        (!premiumLaunchEnabled || hasLaunchPremiumSection(row.section_key) || isOrganizationPlan(effective.plan)))
       .map((row: { section_key: string }) => row.section_key),
   );
 

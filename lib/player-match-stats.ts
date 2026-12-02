@@ -67,10 +67,17 @@ export function playerMatchCategoryOf(match: Record<string, any> | undefined): E
 export function completedPlayerMatchRows(rows: Record<string, any>[], matchesById: Map<string, Record<string, any>>, category: PlayerMatchCategory = "all") {
   const completed = [...matchesById.values()].filter(match => match.project_status !== "draft");
   const canonicalIds = new Set(oneProjectPerFixture(completed.map(match => ({ ...match, id: String(match.id) }))).map(match => match.id));
-  return rows.filter(row => {
+  const scoped = rows.filter(row => {
     const match = matchesById.get(String(row.match_id || ""));
-    return match && canonicalIds.has(String(match.id)) && (category === "all" || playerMatchCategoryOf(match) === category);
+    return match && String(row.team_id ?? match.team_id ?? "") === String(match.team_id ?? row.team_id ?? "") && canonicalIds.has(String(match.id)) && (category === "all" || playerMatchCategoryOf(match) === category);
   });
+  const distinct = new Map<string, Record<string, any>>();
+  for (const row of scoped) {
+    const key = JSON.stringify([row.match_id, row.player_id]);
+    const previous = distinct.get(key);
+    if (!previous || (previous.present === false && row.present !== false)) distinct.set(key, row);
+  }
+  return [...distinct.values()];
 }
 
 const stat = (value: unknown) => Number.isFinite(Number(value)) ? Number(value) : 0;

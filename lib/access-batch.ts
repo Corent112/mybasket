@@ -1,3 +1,4 @@
+import { hasLaunchPremiumSection, isOrganizationPlan, premiumLaunchEnabled } from "@/lib/premium-launch";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
@@ -18,6 +19,7 @@ export async function hasAllAccess(sectionKeys: string[]): Promise<boolean> {
   } = await supabase.auth.getUser();
 
   if (!user) return false;
+  if (sectionKeys.every(hasLaunchPremiumSection)) return true;
 
   const admin = createAdminClient();
   const profileClient = admin || supabase;
@@ -36,6 +38,7 @@ export async function hasAllAccess(sectionKeys: string[]): Promise<boolean> {
     email: user.email,
   });
 
+  if (premiumLaunchEnabled && !isOrganizationPlan(effective.plan)) return false;
   if (effective.active && isTotalAccessPlan(effective.plan)) return true;
 
   const planId = effective.subscription?.plan_id || effective.plan?.id || null;

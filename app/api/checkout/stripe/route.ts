@@ -1,3 +1,4 @@
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import {resolveShippingQuote,validateAddress,type PostalAddress} from "@/lib/shop/shipping";
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
@@ -151,6 +152,9 @@ export async function POST(request: Request) {
     }
 
     const cartItems = (data ?? []) as CartItem[];
+    if (premiumLaunchEnabled && cartItems.some(item => item.item_type === "subscription")) {
+      return NextResponse.json({ error: "Les abonnements sont en pause. L’accès Premium est offert sur inscription." }, { status: 409 });
+    }
     const payableItems: PayableItem[] = [];
 
     for (const item of cartItems) {

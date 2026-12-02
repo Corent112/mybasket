@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import { createClient } from "@/lib/supabase/client";
 
 type Target = "individual" | "club";
@@ -105,6 +106,7 @@ export default function AbonnementsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (premiumLaunchEnabled) return;
     let mounted = true;
 
     async function loadPlans() {
@@ -155,6 +157,22 @@ export default function AbonnementsPage() {
     [plans]
   );
 
+
+  if (premiumLaunchEnabled) {
+    return (
+      <main style={{ maxWidth: 740, margin: "48px auto", padding: "24px" }}>
+        <section style={{ padding: "clamp(28px, 6vw, 56px)", background: "#fbf6f7", border: "1px solid #ecdee2", borderRadius: 22 }}>
+          <h1 style={{ color: "#6b1a2c", fontSize: "clamp(30px, 6vw, 48px)", margin: "0 0 16px" }}>MyBasket Premium offert</h1>
+          <p>Crée ton compte pour accéder gratuitement aux outils Premium individuels pendant le lancement.</p>
+          <p>Les espaces Club et Institution sont réservés aux comptes déjà habilités.</p>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 18, marginTop: 24 }}>
+            <Link href="/connexion?mode=signup" style={{ background: "#6b1a2c", color: "white", borderRadius: 9, padding: "12px 18px", fontWeight: 700 }}>Créer mon compte</Link>
+            <Link href="/connexion" style={{ color: "#6b1a2c", fontWeight: 700 }}>Me connecter</Link>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   return (
     <main className="page">

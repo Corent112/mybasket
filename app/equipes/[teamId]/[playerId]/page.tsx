@@ -661,7 +661,7 @@ function liveMatchDateLabel(value: string) {
 }
 
 function computeLiveStats(rows: any[], matchesById: Map<string, any>): PlayerLiveStats {
-  const allRows = rows ?? [];
+  const allRows = [...new Map((rows ?? []).filter(row => row.match_id).map(row => [String(row.match_id), row])).values()];
   const presentRows = allRows.filter((row) => row.present !== false);
   const games = presentRows.length;
   const missedGames = Math.max(0, allRows.length - games);
@@ -1217,9 +1217,9 @@ export default function JoueurDetailPage({
       setMatchStatsLoading(true);
       setMatchStatsError("");
       try {
-        const sourceTeamIds = statsTeamId === "all" ? Array.from(new Set([teamId, ...playerTeams.map(item => item.id)])) : [statsTeamId];
+        const sourceTeamIds = [statsTeamId];
         const loaded = await Promise.all(sourceTeamIds.map(id => loadPlayerMatchStats(supabase, id)));
-        const allTeamRows = loaded.flatMap(item => item.rows);
+        const allTeamRows = loaded.flatMap(item => item.rows).filter(row => String(row.team_id) === statsTeamId);
         const matchesById = new Map(loaded.flatMap((item, index) => Array.from(item.matchesById.entries()).map(([id, match]) => [id, { ...match, playerTeamLabel: (() => { const source = playerTeams.find(t => t.id === sourceTeamIds[index]) || team; return source ? `${source.name} · ${source.cat}` : ""; })() }] as const)));
         if (!active) return;
         // Keep the existing rule: draft matches do not count in player statistics.
@@ -1405,7 +1405,7 @@ export default function JoueurDetailPage({
 
     async function loadPlayerActions() {
       try {
-        const sourceTeamIds = statsTeamId === "all" ? Array.from(new Set([teamId, ...playerTeams.map(item => item.id)])) : [statsTeamId];
+        const sourceTeamIds = [statsTeamId];
         const { data, error } = await supabase
           .from("match_actions")
           .select("*")
@@ -1556,7 +1556,7 @@ export default function JoueurDetailPage({
     try{
       if(matchStatsError)throw Error("Les statistiques n’ont pas pu être chargées. Recharge la fiche avant l’export.");
       const [{createPlayerProfilePdf},{teamPlayerPdfInput}]=await Promise.all([import("@/lib/institutionnel/player-profile-pdf"),import("@/lib/team-player-profile-pdf")]);
-      const official=officialSeasons.find(s=>s.teamId===(statsTeamId==="all"?teamId:statsTeamId))?.data.players.find((r:any)=>r.playerId===playerId);
+      const official=officialSeasons.find(s=>s.teamId===(statsTeamId))?.data.players.find((r:any)=>r.playerId===playerId);
       const savedPlayer=fillLnbIdentity(player,official);
       const readAll=async(table:string,options:{team?:boolean;user?:string}={team:true})=>{const all:any[]=[];for(let start=0;;){let query=supabase.from(table).select("*").eq("player_id",playerId);if(options.team!==false)query=query.eq("team_id",teamId);if(options.user)query=query.eq("user_id",options.user);const r=await query.order("id").range(start,start+999);if(r.error)throw Error(`Chargement incomplet : ${table}. Réessaie avant d’exporter.`);if(!r.data?.length)return all;all.push(...r.data);start+=r.data.length;}};
       const {data:{user}}=await supabase.auth.getUser();if(!user)throw Error("Reconnecte-toi avant d’exporter.");
@@ -1929,7 +1929,7 @@ export default function JoueurDetailPage({
     );
   }
 
-  const primaryOfficial = officialSeasons.find(item => item.teamId === (statsTeamId === "all" ? teamId : statsTeamId)) || officialSeasons[0];
+  const primaryOfficial = officialSeasons.find(item => item.teamId === (statsTeamId)) || officialSeasons[0];
   const officialRow = primaryOfficial?.data.players.find((row:any) => row.playerId === playerId);
   const basePlayer: any = fillLnbIdentity(player, officialRow);
 
@@ -2124,7 +2124,7 @@ export default function JoueurDetailPage({
 
         <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, margin: "0 0 18px" }}>
           {(tab === "Aperçu" || tab === "Stats & Vidéo") && playerTeams.length > 1 && <div role="tablist" aria-label="Équipe des statistiques" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {[{ id: "all", name: "Toutes les équipes", cat: "" }, ...playerTeams].map(item => <button key={item.id} type="button" role="tab" aria-selected={statsTeamId === item.id} onClick={() => setStatsTeamId(item.id)} style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid #e2d8dc", background: statsTeamId === item.id ? "#6b1a2c" : "white", color: statsTeamId === item.id ? "white" : "#6b1a2c", fontWeight: 800, cursor: "pointer" }}>{item.name}{item.cat ? ` · ${item.cat}` : ""}</button>)}
+            {playerTeams.map(item => <button key={item.id} type="button" role="tab" aria-selected={statsTeamId === item.id} onClick={() => setStatsTeamId(item.id)} style={{ padding: "9px 14px", borderRadius: 10, border: "1px solid #e2d8dc", background: statsTeamId === item.id ? "#6b1a2c" : "white", color: statsTeamId === item.id ? "white" : "#6b1a2c", fontWeight: 800, cursor: "pointer" }}>{item.name}{item.cat ? ` · ${item.cat}` : ""}</button>)}
           </div>}
           {team?.ownerUserId && !team.isShared && <PlayerTeamAttachment teamId={teamId} playerId={playerId} onDone={reload} />}
         </div>
@@ -2153,7 +2153,7 @@ export default function JoueurDetailPage({
           <><InformationTab p={p} team={team} latestHeight={latestHeight} latestWeight={latestWeight} latestWingspan={latestWingspan} /><PlayerClubHistory key={String(playerId)} value={p.clubHistory} onSave={async rows=>{const latest=await getPlayer(String(teamId),String(playerId));if(!latest)throw Error("Joueur introuvable.");await upsertPlayer(String(teamId),{...latest,clubHistory:rows});await reload();}} /><PolePlayerTeamLinks playerId={String(playerId)} onChanged={async()=>{await reload();flash("Rattachements mis à jour ✓")}} /></>
         )}
 
-        {tab === "Stats & Vidéo" && (statsTeamId === "all" ? playerTeams : [playerTeams.find(t => t.id === statsTeamId) || team]).filter(t => t?.competitionSource === "lnb").map(t => t && <LnbPlayerStats key={t.id} teamId={t.id} playerId={String(playerId)} externalData={officialSeasons.find(item => item.teamId === t.id)?.data} externalLoading={matchStatsLoading} externalError={matchStatsError} />)}
+        {tab === "Stats & Vidéo" && [playerTeams.find(t => t.id === statsTeamId) || team].filter(t => t?.competitionSource === "lnb").map(t => t && <LnbPlayerStats key={t.id} teamId={t.id} playerId={String(playerId)} externalData={officialSeasons.find(item => item.teamId === t.id)?.data} externalLoading={matchStatsLoading} externalError={matchStatsError} />)}
 
         {tab === "Stats & Vidéo" && (
           <VideoRentabilityTab
