@@ -2,6 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import SchemaPreview from "@/components/library/SchemaPreview";
+import { schemaPreviewImages } from "@/lib/library/schema-previews";
+import { libraryPreviewVideo } from "@/lib/library/video-previews";
 import PlaybookPdfExport from "@/components/playbook/PlaybookPdfExport";
 import { getTeams } from "@/lib/equipes-store";
 import type { Team } from "@/types/player";
@@ -458,7 +461,6 @@ export default function PlaybookDetail({ id, onTeamChange }: {
 
               <div className="pb-grid">
                 {activeSystems.map((system, index) => {
-                  const image = system.schema_images?.[0] || "";
                   const favorite = system.tags?.includes("favori");
                   const visibleTags = (system.tags || []).filter(
                     (tag) => tag !== "favori"
@@ -481,19 +483,14 @@ export default function PlaybookDetail({ id, onTeamChange }: {
                         </button>
                       </div>
 
-                      <button
-                        type="button"
-                        className="pb-cover"
-                        onClick={() => openSystem(system)}
-                      >
-                        {image ? (
-                          <img src={image} alt={system.title} />
-                        ) : (
-                          <span className="pb-cover-placeholder">🏀</span>
-                        )}
-
-                        <span className="pb-open-hint">Ouvrir le système →</span>
-                      </button>
+                      <div className="pb-cover">
+                        <SchemaPreview
+                          images={schemaPreviewImages(system)}
+                          video={libraryPreviewVideo(system)}
+                          alt={system.title}
+                          onOpen={() => openSystem(system)}
+                        />
+                      </div>
 
                       <div className="pb-card-content">
                         <div className="pb-card-title-row">
@@ -1028,32 +1025,6 @@ const CSS = `
   padding: 0;
   overflow: hidden;
 }
-.pb-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.pb-cover-placeholder { font-size: 48px; }
-.pb-open-hint {
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 14px;
-  padding: 9px 11px;
-  border-radius: 10px;
-  background: rgba(25, 16, 19, .82);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 900;
-  opacity: 0;
-  transform: translateY(5px);
-  transition: .18s ease;
-}
-.pb-cover:hover .pb-open-hint {
-  opacity: 1;
-  transform: translateY(0);
-}
-
 .pb-card-content {
   padding: 22px 20px 18px;
   display: flex;
