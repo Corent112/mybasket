@@ -1,5 +1,6 @@
 "use client";
 
+import { BookOpen, ClipboardList, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { Player } from "@/types/player";
@@ -282,7 +283,7 @@ export default function TeamShootingGrids({
   const [newDate,setNewDate]=useState(new Date().toISOString().slice(0,10));
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
-  const [shootingView,setShootingView]=useState<"editor"|"library">("editor");
+  const [shootingView,setShootingView]=useState<"editor"|"library">(personalLibrary ? "library" : "editor");
   const [createThemeOpen, setCreateThemeOpen] = useState(false);
   const [newSpecialty, setNewSpecialty] = useState<Specialty | "">("");
   const [libraryTab, setLibraryTab] = useState<"public" | "mine">("mine");
@@ -362,6 +363,7 @@ export default function TeamShootingGrids({
     try{
       const preferred=requestedGridIdFromLocation();
       await loadGrids(preferred||undefined);
+      if (preferred) setShootingView("editor");
       if(preferred&&typeof window!=="undefined"){
         localStorage.removeItem("mybasket_shooting_grid_return_id");
         restoreShootingScroll();
@@ -592,7 +594,7 @@ export default function TeamShootingGrids({
         const {error: publicationError} = await supabase.from(tables.grids).update({is_published: Boolean(grid.is_published)}).eq("id",grid.id);
         if (publicationError) throw publicationError;
       }
-      await loadGrids(grid.id);toast("Modèle enregistré ✓");
+      await loadGrids(grid.id);toast(personalLibrary && grid.is_published ? "Grille enregistrée et publiée." : "Modèle enregistré ✓");
     }catch(e){console.error(e);toast("Erreur pendant l'enregistrement.")}finally{setSaving(false)}
   }
 
@@ -635,28 +637,39 @@ export default function TeamShootingGrids({
     toast("Ordre des spots enregistré ✓");
   }
 
-  async function openPlaquette(schema?: Record<string, unknown>){
-    if(!grid||!layoutEditable||typeof window==="undefined")return;
+  async function openMine(id: string) {
+    await loadGrids(id);
+    setLibraryTab("mine");
+    setShootingView("editor");
+  }
 
-    const returnUrl=new URL(window.location.href);
-    returnUrl.searchParams.set("tab","shooting");
-    returnUrl.searchParams.set("shootingGrid",grid.id);
-    returnUrl.hash="shooting-grid-tool";
+  async function openPlaquette(schema?: Record<string, unknown>, target = grid){
+    if(!target||!canEdit||target.public_source_id||typeof window==="undefined")return;
 
-    localStorage.setItem("mybasket_shooting_grid_pending",grid.id);
-    localStorage.setItem("mybasket_shooting_grid_return_id",grid.id);
-    localStorage.setItem("mybasket_shooting_grid_scroll_y",String(window.scrollY));
-    localStorage.setItem("mb_plaquette_return_to",`${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`);
+    const returnUrl = new URL(window.location.href);
+    if (personalLibrary) {
+      returnUrl.pathname = "/mon-compte";
+      returnUrl.searchParams.set("tab", "papiers");
+      returnUrl.searchParams.set("document", "shooting");
+    } else {
+      returnUrl.searchParams.set("tab", "shooting");
+    }
+    returnUrl.searchParams.set("shootingGrid", target.id);
+    returnUrl.hash = "shooting-grid-tool";
+
+    localStorage.setItem("mybasket_shooting_grid_pending", target.id);
+    localStorage.setItem("mybasket_shooting_grid_return_id", target.id);
+    localStorage.setItem("mybasket_shooting_grid_scroll_y", String(window.scrollY));
+    localStorage.setItem("mb_plaquette_return_to", `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`);
     try {
       await removePlaquetteTransfer("mybasket_plaquette_result");
       await removePlaquetteTransfer("mybasket_plaquette_load");
+      localStorage.removeItem("mybasket_edit_schema_group_id");
       if (schema) {
         await setPlaquetteTransfer("mybasket_plaquette_load", schema);
         if (typeof schema.schemaGroupId === "string") {
           localStorage.setItem("mybasket_edit_schema_group_id", schema.schemaGroupId);
         }
-      } else {
-        localStorage.removeItem("mybasket_edit_schema_group_id");
       }
       window.location.href="/plaquette";
     } catch {
@@ -975,24 +988,25 @@ export default function TeamShootingGrids({
     <section id="shooting-grid-tool" style={{display:"grid",gap:12,scrollMarginTop:18}}>
       {message&&<div style={{position:"fixed",top:16,left:"50%",transform:"translateX(-50%)",zIndex:9999,background:"#251B18",color:"#fff",padding:"10px 17px",borderRadius:999,fontWeight:900}}>{message}</div>}
 
-      {personalLibrary && <nav aria-label="Grilles de tirs" style={{display:"flex",gap:8}}>
-        <button type="button" aria-pressed={libraryTab==="public"} onClick={()=>setLibraryTab("public")} style={{...chip,...(libraryTab==="public"?activeChip:{})}}>Grilles publiques</button>
-        <button type="button" aria-pressed={libraryTab==="mine"} onClick={()=>setLibraryTab("mine")} style={{...chip,...(libraryTab==="mine"?activeChip:{})}}>Grilles de tirs</button>
-      </nav>}
-      {personalLibrary && libraryTab==="public" ? <PublicShootingGrids ownerId={userId} /> : <>
-      {personalLibrary && <PublicShootingGrids ownerId={userId} favorites />}
-      <div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"center",flexWrap:"wrap"}}>
+      {personalLibrary && <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:12}}>
+        <nav aria-label="Grilles de tirs" style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+          <button type="button" aria-pressed={libraryTab==="public"} onClick={()=>{setLibraryTab("public");setCreateThemeOpen(false);}} style={{...navPill,...(libraryTab==="public"?activeChip:{})}}><BookOpen size={16} aria-hidden="true"/> Grilles de tirs</button>
+          <button type="button" aria-pressed={libraryTab==="mine"} onClick={()=>{setLibraryTab("mine");setShootingView("library");setCreateThemeOpen(false);}} style={{...navPill,...(libraryTab==="mine"?activeChip:{})}}><ClipboardList size={16} aria-hidden="true"/> Mes grilles de tir</button>
+        </nav>
+        {canEdit && <button type="button" disabled={saving} onClick={()=>{setLibraryTab("mine");requestCreateGrid();}} style={{...primary,display:"inline-flex",alignItems:"center",gap:6}}><Plus size={17} aria-hidden="true"/> Nouvelle grille</button>}
+      </div>}
+      {personalLibrary && libraryTab==="public" ? <PublicShootingGrids ownerId={userId} onOpenMine={openMine} /> : <>
+      {(!personalLibrary || shootingView==="editor") && <div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"center",flexWrap:"wrap"}}>
         <div>
-          <span style={eyebrow}>{libraryOnly?"MES DOCUMENTS · GRILLES DE TIR":"GRILLES DE TIR · ÉQUIPE"}</span>
-          <h2 style={{margin:"4px 0",color:BORDEAUX}}>{libraryOnly?"Créer · consulter · modifier tes modèles":"Créer pour cette équipe · importer depuis Mes Documents"}</h2>
-          <p style={{margin:0,color:MUTED,fontSize:11}}>{libraryOnly?"Ces grilles sont tes modèles personnels. Tu peux les consulter, modifier ou supprimer puis les importer dans une équipe.":"Une grille créée ici appartient uniquement à cette équipe. Tu peux aussi importer une copie d’un modèle de Mes Documents."}</p>
+          {personalLibrary && <button type="button" onClick={()=>setShootingView("library")} style={secondary}>← Mes grilles de tir</button>}
+          {!personalLibrary && <h2 style={{margin:"4px 0",color:BORDEAUX}}>Grilles de tir de l’équipe</h2>}
         </div>
         <div style={{display:"flex",gap:7,flexWrap:"wrap"}}>
           {grid&&<button onClick={exportBlankPdf} style={secondary}>📄 Exporter grille vierge A4</button>}
           {grid&&scopeType==="team"&&<button onClick={()=>void ensureShareLink(grid)} disabled={shareBusy} style={secondary}>🔗 {grid.share_enabled?"Copier le lien joueur":"Générer le lien joueur"}</button>}
           {scopeType==="team"&&canEdit&&<button onClick={()=>void openPersonalImport()} disabled={importBusy} style={secondary}>⬇ Importer depuis Mes Documents</button>}
         </div>
-      </div>
+      </div>}
 
       {createThemeOpen && <div style={card}>
         <h3 style={title}>Nouvelle grille de tir</h3>
@@ -1005,29 +1019,29 @@ export default function TeamShootingGrids({
 
       {!grids.length?(
         <div style={empty}>
-          <strong style={{color:BORDEAUX}}>Aucune grille pour cette équipe.</strong>
-          <span>Crée ton premier modèle ou importe une grille déjà préparée dans Mes Documents.</span>
-          {canEdit&&<div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap",marginTop:10}}><button onClick={requestCreateGrid} disabled={saving} style={primary}>+ Créer une grille</button>{scopeType==="team"&&<button onClick={()=>void openPersonalImport()} disabled={importBusy} style={secondary}>⬇ Importer depuis Mes Documents</button>}</div>}
+          <strong style={{color:BORDEAUX}}>{personalLibrary?"Aucune grille personnelle.":"Aucune grille pour cette équipe."}</strong>
+          <span>{personalLibrary?"Crée une grille ou ajoute un modèle de la bibliothèque.":"Crée une grille ou importe un modèle de Mes Documents."}</span>
+          {canEdit&&!personalLibrary&&<div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap",marginTop:10}}><button onClick={requestCreateGrid} disabled={saving} style={primary}>+ Créer une grille</button>{scopeType==="team"&&<button onClick={()=>void openPersonalImport()} disabled={importBusy} style={secondary}>⬇ Importer depuis Mes Documents</button>}</div>}
         </div>
       ):(
         <>
           <div style={{...card,padding:"11px 12px",display:"grid",gridTemplateColumns:"minmax(220px,420px) minmax(0,1fr) auto",gap:10,alignItems:"end"}}>
-            <div className="shooting-tabs" style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:10,gridColumn:"1 / -1"}}>
+            {!personalLibrary && <div className="shooting-tabs" style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:10,gridColumn:"1 / -1"}}>
               <button type="button" onClick={requestCreateGrid} disabled={saving||!canEdit} style={{...chip,...(shootingView==="editor"?activeChip:{})}}>＋ Nouvelle grille</button>
               <button type="button" onClick={()=>setShootingView("library")} style={{...chip,...(shootingView==="library"?activeChip:{})}}>📚 Grilles de tir créées ({grids.length})</button>
-            </div>
+            </div>}
             {shootingView==="library"&&(
               <div style={{...card,marginBottom:12,width:"100%",boxSizing:"border-box",gridColumn:"1 / -1"}}>
-                <span style={eyebrow}>GRILLES DE TIRS</span>
-                <h3 style={title}>{libraryOnly?"Consulte, modifie ou supprime une grille":"Choisis une grille liée à cette équipe"}</h3>
-                <div className="shooting-library" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,300px),1fr))",gap:18}}>
+                <h3 style={title}>{personalLibrary?"Mes grilles de tir":"Choisis une grille liée à cette équipe"}</h3>
+                <div className="shooting-library" style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,265px),1fr))",gap:18}}>
                   {grids.map(g=>(
                     <article key={g.id} style={{position:"relative",textAlign:"left",border:`1px solid ${g.id===selectedGridId?GOLD:BORDER}`,borderRadius:16,background:g.id===selectedGridId?"#FFFCF5":"#fff",padding:18,minWidth:0}}>
                       <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"start"}}>
-                        <div><h3 style={{color:BORDEAUX,fontSize:21,margin:"0 0 6px"}}>{g.name}</h3>{g.specialty && <span style={{...chip,display:"inline-block",fontSize:10,marginBottom:6}}>{specialties[g.specialty]}</span>}<p style={{color:MUTED,fontSize:12,margin:0,lineHeight:1.5}}>{g.description||"Aucune consigne"}</p></div>
+                        <div><h3 style={{color:BORDEAUX,fontSize:21,margin:"0 0 6px"}}>{g.name}</h3>{personalLibrary && g.is_published && <span style={{...chip,display:"inline-block",fontSize:10,marginBottom:6,marginRight:5}}>Publique</span>}{g.specialty && <span style={{...chip,display:"inline-block",fontSize:10,marginBottom:6}}>{specialties[g.specialty]}</span>}<p style={{color:MUTED,fontSize:12,margin:0,lineHeight:1.5}}>{g.description||"Aucune consigne"}</p></div>
                         {canEdit&&<details style={{position:"relative"}}><summary aria-label={`Options de ${g.name}`} style={{cursor:"pointer",fontSize:20,color:BORDEAUX,listStyle:"none"}}>⋯</summary><div style={{position:"absolute",right:0,top:26,zIndex:2,background:"white",padding:10,border:`1px solid ${BORDER}`,borderRadius:10,minWidth:150,display:"grid",gap:8}}>{scopeType==="team"&&g.share_enabled&&<button type="button" onClick={()=>void disableShareLink(g)} style={secondary}>Désactiver le lien</button>}<button type="button" onClick={()=>void deleteGrid(g)} style={danger}>Supprimer la grille</button></div></details>}
                       </div>
-                      <div style={{marginTop:14,display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,140px),1fr))",gap:8}}>{shootingGridImages(g).map((image,i)=><a key={`${i}:${image}`} href={image} target="_blank" rel="noreferrer" style={{textDecoration:"none",color:MUTED}}><img src={image} alt={`Schéma ${i+1} de ${g.name}`} style={{display:"block",width:"100%",height:170,objectFit:"contain",borderRadius:9,background:SOFT,border:`1px solid ${BORDER}`}}/><span style={{display:"block",fontSize:10,marginTop:4}}>Schéma {i+1}</span></a>)}{!shootingGridImages(g).length&&<div style={{height:170,display:"grid",placeItems:"center",borderRadius:9,background:SOFT,color:MUTED,fontSize:12}}>Aucun schéma associé</div>}</div>
+                      <ShootingGridMedia compact grid={{court_schema_url:g.court_schema_url,court_schema_data:g.court_schema_data}}
+                        onEdit={canEdit && !g.public_source_id ? schema=>void openPlaquette(schema,g) : undefined}/>
                       <div style={{display:"flex",gap:8,margin:"12px 0",fontSize:11,color:MUTED}}><span>{shootingGridImages(g).length} schéma{shootingGridImages(g).length>1?"s":""}</span>{g.movement_video_url&&<span>· 1 vidéo</span>}</div>
                       <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button type="button" onClick={()=>{setSelectedGridId(g.id);void loadDetails(g.id);setShootingView("editor")}} style={{...primary,flex:"1 1 150px"}}>Ouvrir la grille →</button>{scopeType==="team"&&<button type="button" disabled={shareBusy} onClick={()=>void ensureShareLink(g)} style={{...secondary,flex:"1 1 150px"}}>{g.share_enabled?"Copier le lien joueur":"Générer le lien joueur"}</button>}</div>
                     </article>
@@ -1054,7 +1068,7 @@ export default function TeamShootingGrids({
             <div style={{color:MUTED,fontSize:10,lineHeight:1.45,paddingBottom:4}}>
               <b style={{color:TEXT}}>{libraryOnly?"Mes modèles personnels.":"Grilles de cette équipe."}</b> {libraryOnly?"Tu peux les modifier ici puis les importer dans une équipe.":"Toute grille créée ici reste liée uniquement à cette équipe ; l’import depuis Mes Documents crée une copie pour cette équipe."}
             </div>
-            {canEdit&&<button onClick={requestCreateGrid} disabled={saving} style={primary}>{libraryOnly?"+ Créer une grille dans Mes Documents":"+ Créer une grille pour cette équipe"}</button>}
+
             </>)}
           </div>
 
@@ -1274,6 +1288,7 @@ export default function TeamShootingGrids({
           .shooting-tabs button { flex: 1 1 150px; }
         }
       `}</style>
+      {personalLibrary && shootingView==="library" && <PublicShootingGrids ownerId={userId} favorites onOpenMine={openMine} />}
       </>}
     </section>
   );
@@ -1288,6 +1303,7 @@ const primary:React.CSSProperties={border:0,borderRadius:9,background:BORDEAUX,c
 const secondary:React.CSSProperties={border:`1px solid ${BORDEAUX}`,borderRadius:9,background:"#fff",color:BORDEAUX,padding:"7px 10px",fontWeight:900,cursor:"pointer"};
 const danger:React.CSSProperties={...secondary,color:"#A72D26",borderColor:"#E5BDBA"};
 const chip:React.CSSProperties={border:`1px solid ${BORDER}`,borderRadius:999,background:"#fff",color:BORDEAUX,padding:"7px 10px",fontWeight:900,whiteSpace:"nowrap",cursor:"pointer"};
+const navPill:React.CSSProperties={...chip,display:"inline-flex",alignItems:"center",gap:6};
 const activeChip:React.CSSProperties={background:BORDEAUX,color:"#fff",border:`1px solid ${BORDEAUX}`};
 const modeCard:React.CSSProperties={display:"grid",gap:5,textAlign:"left",border:`1px solid ${BORDER}`,borderRadius:12,background:"#fff",padding:12,cursor:"pointer",color:TEXT};
 const modeActive:React.CSSProperties={borderColor:GOLD,background:"#FFF8E9",boxShadow:"inset 0 0 0 1px #E7BB63"};

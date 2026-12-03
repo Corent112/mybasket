@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import SchemaPreview from "@/components/library/SchemaPreview";
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, Check, ChevronLeft } from "lucide-react";
+import ShootingGridMedia from "./ShootingGridMedia";
 import { shootingGridImages } from "@/lib/shooting-grid-media";
 import { createClient } from "@/lib/supabase/client";
 
@@ -21,19 +22,22 @@ export function ShootingThemePills({ value, onChange, filter = false }: {
 
 type Team = { id: string; name: string };
 type Grid = {
-  id: string; name: string; description: string | null; specialty: Specialty | null;
+  id: string; owner_id: string; name: string; description: string | null; specialty: Specialty | null;
   input_mode: "fixed_attempts" | "fixed_makes"; fixed_value: number;
   court_schema_url: string | null; court_schema_data: unknown; movement_video_url: string | null;
 };
 type Copy = Grid & { team_id: string; public_source_id: string };
-const columns = "id,name,description,specialty,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url";
+const columns = "id,owner_id,name,description,specialty,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url";
 
-export default function PublicShootingGrids({ ownerId, favorites = false }: { ownerId: string; favorites?: boolean }) {
+export default function PublicShootingGrids({ ownerId, favorites = false, onOpenMine }: { ownerId: string; favorites?: boolean; onOpenMine: (id: string) => Promise<void> }) {
   const [data, setData] = useState<{ teams: Team[]; grids: Grid[]; copies: Copy[] } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [filter, setFilter] = useState("");
-  const [selected, setSelected] = useState<Record<string, string>>({});
+  const spotRequest = useRef(0);
+  const [opened, setOpened] = useState<Grid | null>(null);
+  const [spots, setSpots] = useState<{ name: string; sort_order: number; target_attempts: number | null }[] | null>(null);
+  const [checked, setChecked] = useState<string[]>([]);
   const [added, setAdded] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -55,58 +59,137 @@ export default function PublicShootingGrids({ ownerId, favorites = false }: { ow
     return () => { active = false; };
   }, [ownerId, favorites]);
 
-  async function assign(gridId: string, teamId: string) {
-    setBusy(gridId);
+  async function openGrid(grid: Grid) {
+    const request = ++spotRequest.current;
+    setOpened(grid);
+    setSpots(null);
+    setChecked([]);
+    setError("");
+    const { data: rows, error: issue } = await createClient().from("personal_shooting_grid_rows")
+      .select("name,sort_order,target_attempts").eq("grid_id", grid.id).order("sort_order");
+    if (request !== spotRequest.current) return;
+    if (issue) { setError("Impossible de charger les positions."); return; }
+    setSpots(rows ?? []);
+  }
+
+  async function assign(gridId: string) {
+    setBusy("assign");
+    setError("");
+    const targets = checked;
+    const db = createClient();
+    try {
+      const results = await Promise.all(targets.map(async teamId => {
+        const { data: id, error: issue } = await db.rpc("add_public_shooting_grid", { p_grid_id: gridId, p_team_id: teamId });
+        return { teamId, id, issue };
+      }));
+      const successes = results.filter(result => !result.issue && result.id);
+      setAdded(previous => ({ ...previous, ...Object.fromEntries(successes.map(result => [`${gridId}:${result.teamId}`, String(result.id)])) }));
+      setChecked(previous => previous.filter(teamId => !successes.some(result => result.teamId === teamId)));
+      if (successes.length < targets.length) setError("Certaines équipes n’ont pas pu être ajoutées. Tu peux réessayer.");
+    } catch { setError("Impossible d’affecter cette grille."); }
+    finally { setBusy(""); }
+  }
+
+  async function openPersonalCopy(grid: Grid) {
+    setBusy("copy");
     setError("");
     try {
-      const { data: id, error: issue } = await createClient().rpc("add_public_shooting_grid", { p_grid_id: gridId, p_team_id: teamId });
+      if (grid.owner_id === ownerId) {
+        await onOpenMine(grid.id);
+        return;
+      }
+      if (!spots?.length) throw new Error("Cette grille ne contient aucune position à copier.");
+      const db = createClient();
+      const { id: _source, owner_id: _author, ...definition } = grid;
+      const { data: copy, error: issue } = await db.from("personal_shooting_grids").insert({
+        ...definition, owner_id: ownerId, description: grid.description ?? "", is_published: false,
+      }).select("id").single();
       if (issue) throw issue;
-      setAdded(previous => ({ ...previous, [`${gridId}:${teamId}`]: String(id) }));
-    } catch (issue) {
-      setError(issue && typeof issue === "object" && "message" in issue ? String(issue.message) : "Impossible d’ajouter cette grille.");
-    } finally { setBusy(""); }
+      const { error: copyError } = await db.from("personal_shooting_grid_rows").insert(spots.map(spot => ({ ...spot, grid_id: copy.id })));
+      if (copyError) {
+        await db.from("personal_shooting_grids").delete().eq("id", copy.id);
+        throw copyError;
+      }
+      await onOpenMine(copy.id);
+    } catch (issue) { setError(issue instanceof Error ? issue.message : "Impossible d’ajouter la grille à tes modèles."); }
+    finally { setBusy(""); }
   }
 
   if (!data) return error ? <p role="alert">{error}</p> : favorites ? null : <p role="status">Chargement des grilles…</p>;
   const items = favorites ? data.copies : data.grids.filter(grid => !filter || grid.specialty === filter);
+  const objective = (grid: Grid) => `${grid.fixed_value} ${grid.input_mode === "fixed_makes" ? "paniers à marquer" : "tirs à tenter"} par position`;
+  const teamGridUrl = (teamId: string, gridId: string) => `/equipes/${encodeURIComponent(teamId)}?tab=shooting&shootingGrid=${encodeURIComponent(gridId)}#shooting-grid-tool`;
   if (favorites && !items.length) return null;
   return <section className="public-grids">
-    {favorites ? <h3>Grilles publiques ajoutées à mes équipes</h3> : <ShootingThemePills value={filter} onChange={setFilter} filter />}
     {error && <p role="alert">{error}</p>}
-    {!items.length && <p>Aucune grille publique pour ce filtre.</p>}
-    <div className="grid-list">
-      {items.map(grid => {
-        const teamId = "team_id" in grid ? (grid as Copy).team_id : selected[grid.id] ?? (data.teams.length === 1 ? data.teams[0].id : "");
-        const copyId = favorites ? grid.id : added[`${grid.id}:${teamId}`] ?? data.copies.find(copy => copy.public_source_id === grid.id && copy.team_id === teamId)?.id;
-        const url = `/equipes/${encodeURIComponent(teamId)}?tab=shooting&shootingGrid=${encodeURIComponent(copyId ?? "")}#shooting-grid-tool`;
-        return <article key={grid.id}>
-          <div className="preview"><SchemaPreview images={shootingGridImages(grid)} video={grid.movement_video_url ?? undefined} alt={grid.name} /></div>
-          <div className="info">
-            {grid.specialty && <small className="theme-tag">{specialties[grid.specialty]}</small>}
-            <h4>{grid.name}</h4>
-            {grid.description && <p>{grid.description}</p>}
-            <p>{grid.fixed_value} {grid.input_mode === "fixed_makes" ? "paniers à marquer" : "tirs à tenter"} par position</p>
-            {favorites ? <span>{data.teams.find(team => team.id === teamId)?.name}</span> : <label>Équipe <select value={teamId} onChange={event => setSelected(previous => ({ ...previous, [grid.id]: event.target.value }))}>
-              <option value="">{data.teams.length ? "Choisir une équipe" : "Aucune équipe disponible"}</option>
-              {data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
-            </select></label>}
-            {copyId ? <a href={url}>{favorites ? "Ouvrir dans l’équipe" : "Ajoutée · ouvrir dans l’équipe"}</a> : <button type="button" disabled={!teamId || Boolean(busy)} onClick={() => void assign(grid.id, teamId)}>{busy === grid.id ? "Ajout en cours…" : "Ajouter à l’équipe"}</button>}
-          </div>
-        </article>;
-      })}
-    </div>
+    {opened ? <div className="grid-detail">
+      <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => {spotRequest.current++; setOpened(null); setError("");}}><ChevronLeft size={16}/> Toutes les grilles</button>
+      <header>
+        {opened.specialty && <small className="theme-tag">{specialties[opened.specialty]}</small>}
+        <h3>{opened.name}</h3>
+        <p>{objective(opened)}</p>
+      </header>
+      {opened.description && <p>{opened.description}</p>}
+      <ShootingGridMedia grid={opened} />
+      <section aria-label="Positions de tir">
+        <h4>Positions de tir</h4>
+        {!spots ? <p>{error ? "Positions indisponibles." : "Chargement des positions…"}</p> : spots.length ? <ol className="spots">{spots.map((spot, index) => <li key={index}>{spot.name}</li>)}</ol> : <p>Aucune position renseignée.</p>}
+      </section>
+      <button type="button" disabled={Boolean(busy) || (opened.owner_id !== ownerId && !spots?.length)} onClick={() => void openPersonalCopy(opened)}>
+        {opened.owner_id === ownerId ? "Modifier ma grille" : "Ajouter à mes grilles"}
+      </button>
+      <fieldset disabled={Boolean(busy)}>
+        <legend>Affecter à mes équipes</legend>
+        {data.teams.length ? <div className="team-list">{data.teams.map(team => {
+          const copy = added[`${opened.id}:${team.id}`] ?? data.copies.find(item => item.public_source_id === opened.id && item.team_id === team.id)?.id;
+          return <div key={team.id} className="team-option">
+            {copy ? <><span><Check size={16} aria-hidden="true"/> {team.name}</span><a href={teamGridUrl(team.id, copy)}>Ouvrir</a></> :
+              <label><input type="checkbox" checked={checked.includes(team.id)} onChange={event => {
+                const isChecked = event.currentTarget.checked;
+                setChecked(previous => isChecked ? [...previous, team.id] : previous.filter(id => id !== team.id));
+              }}/> {team.name}</label>}
+          </div>;
+        })}</div> : <p>Aucune équipe disponible.</p>}
+        <button type="button" disabled={!checked.length || Boolean(busy)} onClick={() => void assign(opened.id)}>{busy === "assign" ? "Affectation en cours…" : "Affecter aux équipes cochées"}</button>
+      </fieldset>
+    </div> : <>
+      {favorites ? <h3>Grilles affectées à mes équipes</h3> : <ShootingThemePills value={filter} onChange={setFilter} filter />}
+      {!items.length && <p>Aucune grille publique pour ce filtre.</p>}
+      <div className="grid-list">
+        {items.map(grid => {
+          const image = shootingGridImages(grid)[0];
+          const assigned = favorites ? grid as Copy : null;
+          return <article key={grid.id}>
+            {image && <img className="preview" src={image} alt={`Schéma de ${grid.name}`} loading="lazy" />}
+            <div className="info">
+              <h4>{grid.name}</h4>
+              {grid.specialty && <small className="theme-tag">{specialties[grid.specialty]}</small>}
+              <p>{objective(grid)}</p>
+              {assigned ? <a href={teamGridUrl(assigned.team_id, grid.id)}>Ouvrir · {data.teams.find(team => team.id === assigned.team_id)?.name}</a> :
+                <button type="button" onClick={() => void openGrid(grid)}><BookOpen size={16}/> Voir la grille</button>}
+            </div>
+          </article>;
+        })}
+      </div>
+    </>}
     <style jsx>{`
-      .public-grids, .info { display: grid; gap: 10px; }
-      .grid-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,250px),1fr)); gap: 14px; }
-      article { border: 1px solid #eadfe2; border-radius: 14px; overflow: hidden; background: white; }
-      .preview { height: 150px; background: #fbf7f3; }
-      .info { padding: 14px; }
+      .public-grids, .info, .grid-detail { display: grid; gap: 12px; }
+      .grid-list { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,235px),1fr)); gap: 14px; }
+      article, .grid-detail { border: 1px solid #eadfe2; border-radius: 14px; overflow: hidden; background: white; }
+      .preview { display:block; height: 118px; width: 100%; object-fit: contain; background: #fbf7f3; }
+      .info, .grid-detail { padding: 16px; }
       h3, h4, p { margin: 0; }
       h3, h4, small, a { color: #6b1a2c; }
-      .theme-tag { justify-self: start; border-radius: 999px; padding: 3px 9px; background: #f7eee2; font-weight: 800; }
-      select { max-width: 100%; padding: 5px 8px; }
-      button { justify-self: start; border: 0; border-radius: 8px; padding: 8px 12px; color: white; background: #6b1a2c; }
-      button:disabled { opacity: .55; }
+      .theme-tag { display: inline-block; justify-self: start; border-radius: 999px; padding: 3px 9px; background: #f7eee2; font-weight: 800; }
+      button { display: inline-flex; gap: 5px; align-items: center; justify-self: start; border: 0; border-radius: 8px; padding: 8px 12px; color: white; background: #6b1a2c; cursor: pointer; }
+      button.secondary { background: white; color: #6b1a2c; border: 1px solid #eadfe2; }
+      button:disabled { opacity: .55; cursor: default; }
+      fieldset { display: grid; gap: 10px; min-width: 0; border: 1px solid #eadfe2; border-radius: 10px; padding: 12px; }
+      legend { padding: 0 6px; font-weight: 800; color: #6b1a2c; }
+      .team-list, .spots { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,185px),1fr)); gap: 7px; }
+      .spots { padding-left: 22px; }
+      .team-option { display: flex; justify-content: space-between; align-items: center; gap: 5px; padding: 7px; background: #faf6f4; border-radius: 7px; }
+      .team-option label, .team-option span { display: inline-flex; align-items: center; gap: 5px; }
     `}</style>
   </section>;
 }
