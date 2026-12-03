@@ -118,6 +118,41 @@ export function indicators(box: Box, opponent?: Box) {
     threeRate: ratio(box.p3a, fga, 100),
   };
 }
+function completeFive(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length !== 5 || value.some(id => typeof id !== "string" && typeof id !== "number")) return null;
+  const ids = value.map(id => String(id).trim());
+  return ids.every(Boolean) && new Set(ids).size === 5 ? ids : null;
+}
+
+export function savedStartingFive(match?: DataRow) {
+  return completeFive(match?.project_state?.starters)
+    ?? completeFive(match?.imported_starting_five)
+    ?? completeFive(match?.starting_five);
+}
+
+export function openingCodedFive(actions: unknown) {
+  if (!Array.isArray(actions)) return null;
+  const openingActions = actions.flatMap(action => {
+    const clock = String(action.clock ?? "").match(/^(\d{1,2}):(\d{2})$/);
+    if (Number(action.quarter ?? action.q) !== 1 || !clock || Number(clock[2]) >= 60) return [];
+    return [{ seconds: Number(clock[1]) * 60 + Number(clock[2]), lineup: action.lineup }];
+  });
+  const first = openingActions.reduce<(typeof openingActions)[number] | null>(
+    (current, action) => !current || action.seconds > current.seconds ? action : current, null,
+  );
+  return completeFive(first?.lineup);
+}
+
+export function playerMatchSeconds(row: DataRow, match?: DataRow) {
+  const max = matchMinutes(match ?? {}) * 60;
+  const source = [match?.project_state?.minutesByPlayer?.[String(row.player_id)], row.minutes_seconds];
+  for (const candidate of source) {
+    const value = numeric(candidate);
+    if (value != null && value >= 0 && value <= max) return value;
+  }
+  return null;
+}
+
 export function participation(rows: DataRow[], matches: Map<string, DataRow>) {
   const result: Record<
     string,
@@ -129,37 +164,43 @@ export function participation(rows: DataRow[], matches: Map<string, DataRow>) {
       minutesKnown: number;
     }
   > = {};
-  for (const row of new Map(
-    rows.map((r) => [`${r.match_id}:${r.player_id}`, r]),
-  ).values()) {
-    if (!row.player_id || row.present === false) continue;
-    const id = String(row.player_id);
-    const value = (result[id] ??= {
-      games: 0,
-      starts: 0,
-      startsKnown: 0,
-      seconds: 0,
-      minutesKnown: 0,
-    });
-    value.games++;
-    const match = matches.get(String(row.match_id));
-    const starters = match?.project_state?.starters;
-    if (
-      Array.isArray(starters) &&
-      starters.length === 5 &&
-      new Set(starters.map(String)).size === 5
-    ) {
-      value.startsKnown++;
-      if (starters.map(String).includes(id)) value.starts++;
-    } else if (typeof row.starter === "boolean") {
-      value.startsKnown++;
-      if (row.starter) value.starts++;
+  const byMatch = new Map<string, Map<string, DataRow>>();
+  for (const row of rows) {
+    if (!row.player_id || !row.match_id) continue;
+    const matchId = String(row.match_id), playerId = String(row.player_id);
+    const group = byMatch.get(matchId) ?? new Map<string, DataRow>();
+    if (!group.has(playerId) || row.present !== false) group.set(playerId, row);
+    byMatch.set(matchId, group);
+  }
+  function entry(id: string) {
+    return result[id] ??= { games: 0, starts: 0, startsKnown: 0, seconds: 0, minutesKnown: 0 };
+  }
+  for (const [matchId, group] of byMatch) {
+    const match = matches.get(matchId);
+    const starters = savedStartingFive(match)
+      ?? completeFive([...group].filter(([, row]) => row.starter === true).map(([id]) => id))
+      ?? openingCodedFive(match?.project_state?.actions)
+      ?? completeFive(match?.coded_opening_five);
+    for (const [id, row] of group) {
+      if (row.present === false && !starters?.includes(id)) continue;
+      const value = entry(id);
+      value.games++;
+      if (starters || typeof row.starter === "boolean") {
+        value.startsKnown++;
+        if (starters ? starters.includes(id) : row.starter === true) value.starts++;
+      }
+      const seconds = playerMatchSeconds(row, match);
+      if (seconds != null) {
+        value.seconds += seconds;
+        value.minutesKnown++;
+      }
     }
-    const saved = match?.project_state?.minutesByPlayer?.[id];
-    const seconds = numeric(saved ?? row.minutes_seconds);
-    if (seconds != null && seconds >= 0) {
-      value.seconds += seconds;
-      value.minutesKnown++;
+    for (const id of starters ?? []) {
+      if (group.has(id)) continue;
+      const value = entry(id);
+      value.games++;
+      value.starts++;
+      value.startsKnown++;
     }
   }
   return result;
@@ -270,8 +311,9 @@ export function opponentBoxOf(match: DataRow, actions: DataRow[]): Box {
   return known && empty.pts != null && b.pts === empty.pts ? b : empty;
 }
 export function matchMinutes(match: DataRow) {
-  const periods = Object.keys(match.per_q || {})
+  const periods = Object.keys(match.per_q ?? match.project_state?.perQ ?? {})
     .map(Number)
     .filter(Number.isFinite);
-  return 40 + Math.max(0, (periods.length ? Math.max(...periods) : 4) - 4) * 5;
+  const finalPeriod = Math.max(4, ...periods, numeric(match.project_state?.q) ?? 4);
+  return 40 + Math.max(0, finalPeriod - 4) * 5;
 }

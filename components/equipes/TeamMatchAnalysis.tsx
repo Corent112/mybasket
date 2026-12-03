@@ -147,16 +147,13 @@ function MatchAnalysis({ teamId, teamName = "Équipe", overviewOnly = false }: A
     }).filter((value): value is number => value != null);
     primaryValues[key] = sampled.length ? sampled.reduce((sum, value) => sum + value, 0) / sampled.length : null;
   }
-  const trackerMatches = data.matches
-    .filter(match => category === "all" || playerMatchCategoryOf(match) === category)
-    .map(match => {
+  const trackerMatches = data.matches.map(match => {
       const matchRows = data.rows.filter(row => row.match_id === match.id);
       const matchActions = data.actions.filter(action => action.match_id === match.id);
       const opponent = { ...opponentBoxOf(match, matchActions), pts: numeric(match.them_score) };
       return { id: String(match.id), label: `${match.opponent || "Match"} · ${match.match_date || ""}`,
         values: trackedValues({ ...boxOf(matchRows), pts: numeric(match.us_score) }, opponent, matchRows, matchActions) };
     });
-  const defense = indicators(opponents, totals);
   const periods = [1, 2, 3, 4].map((q) => {
     const scores = selected
       .map((m) => m.per_q?.[q])
@@ -209,12 +206,6 @@ function MatchAnalysis({ teamId, teamName = "Équipe", overviewOnly = false }: A
       courtY: a.court_y,
     }));
   const coverage = populated.size;
-  const factors = [
-    ["Adresse effective · eFG %", values.efg, defense.efg, "%"],
-    ["Ballons perdus · TOV %", values.tov, defense.tov, "%"],
-    ["Rebond offensif · ORB %", values.orb, defense.orb, "%"],
-    ["LF tentés / tir", values.ftr, defense.ftr, ""],
-  ] as const;
   const points = [
     {
       label: "2 PTS",
@@ -330,7 +321,6 @@ function MatchAnalysis({ teamId, teamName = "Équipe", overviewOnly = false }: A
             adverse.
           </p>
           {keyStats}
-          <MatchTrackers teamId={teamId} matchId={matchId} metrics={trackerMetrics} matches={trackerMatches} />
           <article className={styles.card}>
             <h3>Statistiques match par match</h3>
             <div className={styles.scroll}>
@@ -399,44 +389,9 @@ function MatchAnalysis({ teamId, teamName = "Équipe", overviewOnly = false }: A
               </table>
             </div>
           </article>
+          <MatchTrackers key={`${category}:${matchId}`} teamId={teamId} matchId={matchId} metrics={trackerMetrics} matches={trackerMatches} />
           <div className={styles.grid}>
-            <article className={styles.card}>
-              <h3>Les quatre facteurs</h3>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Indicateur</th>
-                    <th>Attaque</th>
-                    <th>Défense</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {factors.map(([label, value, opp, unit]) => (
-                    <tr key={label}>
-                      <td>{label}</td>
-                      <td>
-                        {fmt(value)}
-                        {value != null ? unit : ""}
-                        <meter
-                          min={0}
-                          max={unit === "%" ? 100 : 1}
-                          value={value ?? 0}
-                        />
-                      </td>
-                      <td>
-                        {fmt(opp)}
-                        {opp != null ? unit : ""}
-                        <meter
-                          min={0}
-                          max={unit === "%" ? 100 : 1}
-                          value={opp ?? 0}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </article>
+
             <article className={styles.card}>
               <h3>Profil de jeu</h3>
               <div className={styles.distribution}>

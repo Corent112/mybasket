@@ -26,6 +26,7 @@ import PlayerForm from "@/components/equipes/PlayerForm";
 import TeamForm from "@/components/equipes/TeamForm";
 import TeamStaffManager from "@/components/equipes/TeamStaffManager";
 import TeamMatchAnalysis from "@/components/equipes/TeamMatchAnalysis";
+import TeamNavIcon from "@/components/equipes/TeamNavIcon";
 import StatsJoueursModule from "@/components/management/StatsJoueursModule";
 import RotationModule from "@/components/management/RotationModule";
 import TeamAdvancedStats from "@/components/equipes/TeamAdvancedStats";
@@ -789,6 +790,7 @@ export default function EquipeDetailPage({
   const [editingTeam, setEditingTeam] = useState(false);
   const [managing, setManaging] = useState(false);
   const [activeTab, setActiveTab] = useState<TeamMainTab>("presentation");
+  const [teamStatsView,setTeamStatsView]=useState<"players"|"team"|"highlights"|"advanced">("players");
   const [statsMatchCategory, setStatsMatchCategory] = useState<MatchCategoryFilter>("championship");
   const [nextCalendarEvents, setNextCalendarEvents] = useState<Array<any>>([]);
 
@@ -1386,7 +1388,7 @@ export default function EquipeDetailPage({
             className={activeTab === "presentation" ? "active" : ""}
             onClick={() => setActiveTab("presentation")}
           >
-            <Ic d={ICONS.users} size={16} />
+            <TeamNavIcon name="presentation" />
             Présentation équipe
           </button>
 
@@ -1398,7 +1400,7 @@ export default function EquipeDetailPage({
               else alert("Le propriétaire ne t’a pas donné accès aux séances de cette équipe.");
             }}
           >
-            <Ic d={ICONS.cal} size={16} />
+            <TeamNavIcon name="training" />
             Entraînements {!canUseSessions && team.isShared ? "🔒" : ""}
           </button>
 
@@ -1408,7 +1410,7 @@ export default function EquipeDetailPage({
               className={activeTab === "attendance" ? "active" : ""}
               onClick={() => setActiveTab("attendance")}
             >
-              <Ic d={ICONS.cal} size={16} />
+              <TeamNavIcon name="attendance" />
               Faire l’appel
             </button>
           )}
@@ -1418,7 +1420,7 @@ export default function EquipeDetailPage({
             className={activeTab === "profiling" ? "active" : ""}
             onClick={() => setActiveTab("profiling")}
           >
-            <Ic d={ICONS.user} size={16} />
+            <TeamNavIcon name="profiling" />
             Profilage
           </button>
 
@@ -1427,7 +1429,7 @@ export default function EquipeDetailPage({
             className={activeTab === "self-evaluations" ? "active" : ""}
             onClick={() => setActiveTab("self-evaluations")}
           >
-            <Ic d={ICONS.cal} size={16} />
+            <TeamNavIcon name="self-evaluations" />
             Auto-évaluations
           </button>
 
@@ -1436,7 +1438,7 @@ export default function EquipeDetailPage({
             className={activeTab === "shooting" ? "active" : ""}
             onClick={() => setActiveTab("shooting")}
           >
-            <Ic d={ICONS.trophy} size={16} />
+            <TeamNavIcon name="shooting" />
             Grilles de tirs
           </button>
 
@@ -1448,7 +1450,7 @@ export default function EquipeDetailPage({
               else alert("Le propriétaire ne t’a pas donné accès à Charge & RPE pour cette équipe.");
             }}
           >
-            <Ic d={ICONS.trend} size={16} />
+            <TeamNavIcon name="load" />
             Charge & RPE {!canUseRpe && team.isShared ? "🔒" : ""}
           </button>
 
@@ -1457,7 +1459,7 @@ export default function EquipeDetailPage({
             className={activeTab === "playbooks" ? "active" : ""}
             onClick={() => setActiveTab("playbooks")}
           >
-            <Ic d={ICONS.info} size={16} />
+            <TeamNavIcon name="playbooks" />
             Mon playbook
           </button>
 
@@ -1466,7 +1468,7 @@ export default function EquipeDetailPage({
             className={activeTab === "resources" ? "active" : ""}
             onClick={() => setActiveTab("resources")}
           >
-            <Ic d={ICONS.info} size={16} />
+            <TeamNavIcon name="resources" />
             Documents & ressources
           </button>
 
@@ -1475,35 +1477,24 @@ export default function EquipeDetailPage({
             className={activeTab === "activity" ? "active" : ""}
             onClick={() => setActiveTab("activity")}
           >
-            <Ic d={ICONS.cal} size={16} />
+            <TeamNavIcon name="activity" />
             Activité
           </button>
 
           <button
             type="button"
-            className={activeTab === "stats" ? "active" : ""}
+            className={activeTab === "stats" || activeTab === "advanced" ? "active" : ""}
             onClick={() => {
-              if (canUseLiveStats) setActiveTab("stats");
+              if (canUseLiveStats) { setTeamStatsView("players"); setActiveTab("stats"); }
               else alert("Le propriétaire ne t’a pas donné accès à LiveStats pour cette équipe.");
             }}
           >
-            <Ic d={ICONS.bars} size={16} />
-            Toutes les stats {!canUseLiveStats && team.isShared ? "🔒" : ""}
+            <TeamNavIcon name="stats" />
+            Statistiques {!canUseLiveStats && team.isShared ? "🔒" : ""}
           </button>
 
-          <button
-            type="button"
-            className={activeTab === "advanced" ? "active" : ""}
-            onClick={() => {
-              if (canUseLiveStats) setActiveTab("advanced");
-              else alert("Le propriétaire ne t’a pas donné accès aux statistiques avancées de cette équipe.");
-            }}
-          >
-            <Ic d={ICONS.filter} size={16} />
-            Stats avancées {!canUseLiveStats && team.isShared ? "🔒" : ""}
-          </button>
-          <button className={activeTab === "rotation" ? "active" : ""} onClick={() => setActiveTab("rotation")}>Rotation</button>
-          <button className={activeTab === "analysis" ? "active" : ""} onClick={() => { if(canUseLiveStats) setActiveTab("analysis"); }}>📊 Analyse des matchs {!canUseLiveStats && team.isShared ? "🔒" : ""}</button>
+          <button className={activeTab === "rotation" ? "active" : ""} onClick={() => setActiveTab("rotation")}><TeamNavIcon name="rotation" /> Rotation</button>
+          <button className={activeTab === "analysis" ? "active" : ""} onClick={() => { if(canUseLiveStats) setActiveTab("analysis"); }}><TeamNavIcon name="analysis" /> Analyse des matchs {!canUseLiveStats && team.isShared ? "🔒" : ""}</button>
         </section>
 
         {activeTab === "presentation" && (
@@ -1773,50 +1764,49 @@ export default function EquipeDetailPage({
           </div>
         )}
 
-        {activeTab === "stats" && (
+        {(activeTab === "stats" || activeTab === "advanced") && (
           <div className="team-tab-panel stats-panel">
-            {isOwner && <HistoricalBoxscoreImport teamId={linkedStatsTeamId} teamName={team.name} roster={team.players.map(player=>({id:player.supabasePlayerId||player.id,name:`${player.firstName} ${player.lastName}`,number:player.num}))} onSaved={()=>{setBoxscoreRevision(value=>value+1);setShowCodedStats(true);void reload();}} />}
-            {team.competitionSource === "lnb" && <div style={{display:"flex",gap:8,marginBottom:12}}><button className="tl-btn" onClick={() => setShowCodedStats(false)} aria-pressed={!showCodedStats}>Statistiques officielles LNB</button><button className="tl-btn" onClick={() => setShowCodedStats(true)} aria-pressed={showCodedStats}>Matchs codés MyBasket</button></div>}
-            {team.competitionSource === "lnb" && !showCodedStats && <><LnbPlayerStats initialView="defense" teamId={teamId} revision={competitionRevision} onProfilesCreated={reload} externalData={officialStats.data} externalLoading={officialStats.loading} externalError={officialStats.error} /><TeamLeadersBlock teamId={teamId} players={team.players} matchCategory={statsMatchCategory} officialRows={officialStats.data?.players || []} officialLoading={officialStats.loading} /></>}
-            {(team.competitionSource !== "lnb" || showCodedStats) && <>
-            <div key={boxscoreRevision}>
-            <LiveStatsSourceBanner dashboard={dashboard} />
-            <MatchCategoryTabs value={statsMatchCategory} onChange={setStatsMatchCategory} />
-            {dashboard.statRows.length === 0 && (team.statsHistory || []).length > 0 && (
-              <LocalStatsFallbackPanel team={team} />
-            )}
-            <TeamLeadersBlock
-              teamId={linkedStatsTeamId}
-              players={team.players}
-              matchCategory={statsMatchCategory}
-            />
-            <TeamMatchStatsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} />
-            <TeamGameStatsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} onMatchCategoryChange={setStatsMatchCategory} />
-            <TeamLineupsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} />
-            <TeamMatchHistoryBlock teamId={linkedStatsTeamId} onDeleted={isOwner ? () => { setBoxscoreRevision(value => value + 1); void reload(); } : undefined} />
-            <TeamSeasonRecordsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} />
+            <div className="team-stat-nav" aria-label="Rubriques des statistiques">
+              {([["players","Stats joueurs","stats"],["team","Stats équipe","stats"],["highlights","Stats temps forts","analysis"],["advanced","Stats avancées","advanced"]] as const).map(([id,label,icon]) => (
+                <button key={id} type="button" aria-pressed={(activeTab === "advanced" ? "advanced" : teamStatsView) === id} onClick={() => {setTeamStatsView(id);setActiveTab("stats");}}>
+                  <TeamNavIcon name={icon} />{label}
+                </button>
+              ))}
             </div>
-            </>}
+            {team.competitionSource === "lnb" && activeTab === "stats" && teamStatsView !== "highlights" && <div style={{display:"flex",gap:8,marginBottom:12}}><button className="tl-btn" onClick={() => setShowCodedStats(false)} aria-pressed={!showCodedStats}>Statistiques officielles LNB</button><button className="tl-btn" onClick={() => setShowCodedStats(true)} aria-pressed={showCodedStats}>Matchs codés MyBasket</button></div>}
+            {team.competitionSource === "lnb" && !showCodedStats && activeTab === "stats" && teamStatsView !== "highlights" ? (
+              <>
+              <LnbPlayerStats key={teamStatsView} initialView={teamStatsView === "team" ? "defense" : "complete"} teamId={teamId} revision={competitionRevision} onProfilesCreated={reload} externalData={officialStats.data} externalLoading={officialStats.loading} externalError={officialStats.error} />
+                {teamStatsView === "players" && <TeamLeadersBlock teamId={teamId} players={team.players} matchCategory={statsMatchCategory} officialRows={officialStats.data?.players || []} officialLoading={officialStats.loading} />}
+              </>
+            ) : <div key={boxscoreRevision}>
+              {activeTab === "stats" && teamStatsView === "players" && <>
+                {isOwner && <HistoricalBoxscoreImport teamId={linkedStatsTeamId} teamName={team.name} roster={team.players.map(player=>({id:player.supabasePlayerId||player.id,name:`${player.firstName} ${player.lastName}`,number:player.num}))} onSaved={()=>{setBoxscoreRevision(value=>value+1);setShowCodedStats(true);void reload();}} />}
+                <StatsJoueursModule key={linkedStatsTeamId} initialTeamId={linkedStatsTeamId} codedOnly/>
+                <TeamLeadersBlock teamId={linkedStatsTeamId} players={team.players} matchCategory={statsMatchCategory} />
+              </>}
+              {activeTab === "stats" && teamStatsView === "team" && <>
+                <LiveStatsSourceBanner dashboard={dashboard} />
+                <MatchCategoryTabs value={statsMatchCategory} onChange={setStatsMatchCategory} />
+                {dashboard.statRows.length === 0 && (team.statsHistory || []).length > 0 && <LocalStatsFallbackPanel team={team} />}
+                <TeamMatchStatsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} />
+                <TeamMatchHistoryBlock teamId={linkedStatsTeamId} onDeleted={isOwner ? () => { setBoxscoreRevision(value => value + 1); void reload(); } : undefined} />
+                <TeamSeasonRecordsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} />
+              </>}
+              {activeTab === "stats" && teamStatsView === "highlights" && <TeamGameStatsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} onMatchCategoryChange={setStatsMatchCategory} />}
+              {(activeTab === "advanced" || teamStatsView === "advanced") && <>
+                <MatchCategoryTabs value={statsMatchCategory} onChange={setStatsMatchCategory} />
+                <TeamMatchAnalysis teamId={linkedStatsTeamId} teamName={team.name} overviewOnly />
+                <TeamLineupsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} />
+                <TeamAdvancedStats teamId={linkedStatsTeamId} team={team} initialMatchCategory={statsMatchCategory} />
+              </>}
+            </div>}
           </div>
         )}
 
         {activeTab === "rotation" && <div className="team-tab-panel"><RotationModule fixedTeamId={linkedStatsTeamId} /></div>}
 
         {activeTab === "analysis" && canUseLiveStats && <div className="team-tab-panel stats-panel"><TeamMatchAnalysis teamId={linkedStatsTeamId} teamName={team.name}/></div>}
-
-        {activeTab === "advanced" && (
-          <div className="team-tab-panel stats-panel">
-            {(team.competitionSource!=="lnb"||showCodedStats)&&<StatsJoueursModule key={linkedStatsTeamId} initialTeamId={linkedStatsTeamId} codedOnly/>}
-            {team.competitionSource === "lnb" && <button className="tl-btn" onClick={() => setShowCodedStats(v => !v)}>{showCodedStats ? "Voir les données LNB" : "Voir aussi l’analyse des matchs codés"}</button>}
-            {team.competitionSource === "lnb" && !showCodedStats && <LnbPlayerStats initialView="complete" teamId={teamId} revision={competitionRevision} externalData={officialStats.data} externalLoading={officialStats.loading} externalError={officialStats.error} />}
-            {(team.competitionSource !== "lnb" || showCodedStats) && <TeamMatchAnalysis teamId={linkedStatsTeamId} teamName={team.name} overviewOnly />}
-            {(team.competitionSource !== "lnb" || showCodedStats) && <TeamAdvancedStats
-              teamId={linkedStatsTeamId}
-              team={team}
-              initialMatchCategory={statsMatchCategory}
-            />}
-          </div>
-        )}
 
         <div className="tl-foot">
           <hr />
@@ -2088,6 +2078,12 @@ export default function EquipeDetailPage({
           font-weight: 900;
         }
 
+        .team-stat-nav { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1rem; }
+        .team-stat-nav button {
+          display:inline-flex; align-items:center; gap:.45rem; border-radius:9px; padding:.35rem .65rem;
+          border:1px solid #e8dbd4; color:#6b1a2c; background:#fff; font-weight:700; cursor:pointer;
+        }
+        .team-stat-nav button[aria-pressed="true"] { background:#6b1a2c; color:#fff; }
         .team-tabs button {
           border: 0;
           border-radius: 999px;
@@ -4012,13 +4008,16 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
                   const s = row.stats;
                   const a = teamAdvanced(s);
                   const games = s.games;
+                  const scoreClass = row.key.startsWith("match-") && s.pointsFor !== s.pointsAgainst
+                    ? s.pointsFor > s.pointsAgainst ? "score-win" : "score-loss"
+                    : undefined;
 
                   return (
                     <tr key={row.key} className={`row-${row.key}`}>
                       <td className="label">{row.label}</td>
                       <td>{s.games}</td>
-                      <td>{value(s.pointsFor, games)}</td>
-                      <td>{value(s.pointsAgainst, games)}</td>
+                      <td className={scoreClass}>{value(s.pointsFor, games)}</td>
+                      <td className={scoreClass}>{value(s.pointsAgainst, games)}</td>
                       <td>
                         {value(a.fgm, games)}-{value(a.fga, games)}
                       </td>
@@ -4193,6 +4192,8 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
           color: #6b1a2c;
           font-weight: 900;
         }
+        td.score-win { color:#145c35; background:#e4f5ea; font-weight:900; }
+        td.score-loss { color:#93192b; background:#ffebed; font-weight:900; }
         .row-total td {
           background: #f6d5d5;
           font-weight: 900;
@@ -6123,6 +6124,7 @@ function TeamLineupsBlock({ teamId, matchCategory }: { teamId: string; matchCate
         table {
           width: 100%;
           min-width: 1540px;
+          table-layout: fixed;
           border-collapse: separate;
           border-spacing: 0;
           font-size: 0.82rem;
@@ -6254,6 +6256,18 @@ function TeamLineupsBlock({ teamId, matchCategory }: { teamId: string; matchCate
           padding-right: 0.25rem;
           text-align: center;
         }
+        .lineup-table-wrap :global(:is(th,td):not(:first-child)) {
+          text-align: center;
+          vertical-align: middle;
+          font-variant-numeric: tabular-nums;
+        }
+        .lineup-table-wrap :global(td.lineup-video-cell) {
+          text-align:center;
+          vertical-align:middle;
+          font-weight:750;
+          background:inherit;
+        }
+        .lineup-table-wrap :global(tbody tr:nth-child(even) td.lineup-video-cell) { background:#fcfaf9; }
         td.lineup-video-cell {
           cursor: pointer;
           transition: background 0.15s ease, color 0.15s ease;

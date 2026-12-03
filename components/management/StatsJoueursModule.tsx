@@ -315,6 +315,7 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
   const percent=(m:number,a:number)=>a>0?`${(m/a*100).toFixed(1)} %`:"—";
   const stats = useMemo(() => summarizePlayerMatchRows(filteredRows), [filteredRows]);
   const matchCount = new Set(filteredRows.map(row => String(row.match_id))).size;
+  const startingSlots = Object.values(appearances).reduce((total, player) => total + player.starts, 0);
   const shown = (value: number, games: number) => displayMode === "average"
     ? games ? (value / games).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) : "—"
     : String(value);
@@ -349,7 +350,7 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
 
   const columns = ["Joueur", "MJ", "Cinq de départ", "MIN", "FGM-A", "FG %", "2PM-A", "2 %", "3PM-A", "3 %", "FTM-A", "LF %", "OFF", "DEF", "TOT", "AST", "ST", "TO", "BS", "PF", "FPF", "EFF", "PTS", "+/−"];
   const roster = new Map((selectedTeam?.players ?? []).map(player => [player.id, player]));
-  for (const id of Object.keys(stats)) {
+  for (const id of new Set([...Object.keys(stats), ...Object.keys(appearances)])) {
     if (!roster.has(id)) {
       const otherTeam = teams.find(team => team.players.some(player => player.id === id));
       const otherPlayer = otherTeam?.players.find(player => player.id === id);
@@ -359,7 +360,7 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
     }
   }
   const statRows = [...roster.values()].map(player => {
-    const stat = stats[player.id] || emptyStats(player.id);
+    const stat = { ...(stats[player.id] || emptyStats(player.id)), games: appearances[player.id]?.games ?? stats[player.id]?.games ?? 0 };
     const a = appearances[player.id];
     const x = extraStats[player.id];
     const rate = (made: number, attempts: number) => attempts ? made / attempts : null;
@@ -389,7 +390,7 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
           <h3>Stats joueurs</h3>
           <p>
             Sélectionne une équipe pour charger les joueurs. Les données sont
-            alimentées par les matchs terminés. Chaque moyenne utilise les matchs joués par le joueur.
+            alimentées par les matchs terminés. Les minutes moyennes utilisent les temps valides renseignés.
           </p>
         </div>
 
@@ -503,7 +504,7 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
 
               <tr className="totals">
                 <td>{displayMode === "average" ? "Équipe / match" : "Totaux équipe"}</td>
-                <td>{matchCount}</td><td>—</td><td>—</td>
+                <td>{matchCount}</td><td title={`${startingSlots} places de titulaires retrouvées sur ${matchCount * 5} attendues`}>{startingSlots}/{matchCount * 5}</td><td>—</td>
                 <td>{shownPair(totals.fgm, totals.fga, matchCount)}</td><td>{percent(totals.fgm,totals.fga)}</td>
                 <td>{shownPair(totals.twoPm, totals.twoPa, matchCount)}</td><td>{percent(totals.twoPm,totals.twoPa)}</td>
                 <td>{shownPair(totals.threePm, totals.threePa, matchCount)}</td><td>{percent(totals.threePm,totals.threePa)}</td>
