@@ -2,6 +2,7 @@
 
 import {participation} from "@/lib/analytics/matches";
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import LnbPlayerStats from "@/components/equipes/LnbPlayerStats";
 import { loadPlayerMatchStats, completedPlayerMatchRows, summarizePlayerMatchRows, type PlayerMatchCategory } from "@/lib/player-match-stats";
 import { createClient } from "@/lib/supabase/client";
@@ -15,6 +16,7 @@ type Player = {
   num?: string | number;
   numero?: string | number;
   photo?: string;
+  profileTeamId?: string;
 };
 
 type Team = {
@@ -236,6 +238,8 @@ function efficiency(stat: PlayerStats) {
 export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{initialTeamId?:string;codedOnly?:boolean} = {}) {
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamId, setTeamId] = useState("");
+  const [sort, setSort] = useState<{ index: number; ascending: boolean } | null>(null);
+  const [historicPlayers, setHistoricPlayers] = useState<Player[]>([]);
   const [matchRows, setMatchRows] = useState<Record<string, any>[]>([]);
   const [matchesById, setMatchesById] = useState(new Map<string, Record<string, any>>());
   const [matchCategory, setMatchCategory] = useState<PlayerMatchCategory>("all");
@@ -280,9 +284,21 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
   useEffect(() => {
     if (!selectedTeam) return;
     let active = true;
-    setLoading(true); setStatsError(""); setMatchRows([]); setMatchesById(new Map());
-    void loadPlayerMatchStats(createClient(), selectedTeam.id).then(result => {
-      if (active) { setMatchRows(result.rows); setMatchesById(result.matchesById); }
+    setLoading(true); setStatsError(""); setMatchRows([]); setMatchesById(new Map()); setHistoricPlayers([]);
+    const db = createClient();
+    void loadPlayerMatchStats(db, selectedTeam.id).then(async result => {
+      if (!active) return;
+      setMatchRows(result.rows); setMatchesById(result.matchesById);
+      const roster = new Set(selectedTeam.players.map(player => player.id));
+      const ids = [...new Set(result.rows.filter(row => row.present !== false)
+        .map(row => String(row.player_id ?? "")).filter(id => id && !roster.has(id)))];
+      if (!ids.length) return;
+      const { data } = await db.from("players").select("*").in("id", ids);
+      if (active) setHistoricPlayers((data || []).map((row: Record<string, any>) => ({
+        id: String(row.id), profileTeamId: row.team_id, firstName: row.first_name ?? row.prenom,
+        lastName: row.last_name ?? row.nom, photo: row.photo_url ?? row.avatar_url,
+        num: row.number_jersey ?? row.jersey_number ?? row.numero,
+      })));
     }).catch(error => {
       if (active) setStatsError(error instanceof Error ? error.message : "Statistiques indisponibles.");
     }).finally(() => { if (active) setLoading(false); });
@@ -330,6 +346,41 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
 
     return result;
   }, [stats]);
+
+  const columns = ["Joueur", "MJ", "Cinq de départ", "MIN", "FGM-A", "FG %", "2PM-A", "2 %", "3PM-A", "3 %", "FTM-A", "LF %", "OFF", "DEF", "TOT", "AST", "ST", "TO", "BS", "PF", "FPF", "EFF", "PTS", "+/−"];
+  const roster = new Map((selectedTeam?.players ?? []).map(player => [player.id, player]));
+  for (const id of Object.keys(stats)) {
+    if (!roster.has(id)) {
+      const otherTeam = teams.find(team => team.players.some(player => player.id === id));
+      const otherPlayer = otherTeam?.players.find(player => player.id === id);
+      const known = historicPlayers.find(player => player.id === id)
+        ?? (otherPlayer && { ...otherPlayer, profileTeamId: otherTeam?.id });
+      roster.set(id, known ?? { id, firstName: "Joueur hors effectif" });
+    }
+  }
+  const statRows = [...roster.values()].map(player => {
+    const stat = stats[player.id] || emptyStats(player.id);
+    const a = appearances[player.id];
+    const x = extraStats[player.id];
+    const rate = (made: number, attempts: number) => attempts ? made / attempts : null;
+    const metric = (value: number) => displayMode === "average" ? (stat.games ? value / stat.games : null) : value;
+    const sortValues = [`${player.lastName ?? ""} ${player.firstName ?? ""}`, stat.games, a?.startsKnown ? a.starts : null,
+      a?.minutesKnown ? a.seconds / (displayMode === "average" ? a.minutesKnown : 1) : null,
+      metric(stat.fgm), rate(stat.fgm, stat.fga), metric(stat.twoPm), rate(stat.twoPm, stat.twoPa),
+      metric(stat.threePm), rate(stat.threePm, stat.threePa), metric(stat.ftm), rate(stat.ftm, stat.fta),
+      metric(stat.off), metric(stat.def), metric(stat.reb), metric(stat.ast), metric(stat.st),
+      metric(stat.to), metric(stat.bs), metric(stat.pf), x?.fpfKnown ? metric(stat.fpf) : null,
+      metric(efficiency(stat)), metric(stat.pts), x?.known ? x.plus / (displayMode === "average" ? x.known : 1) : null];
+    return { player, stat, sortValues };
+  });
+  if (sort) {
+    statRows.sort((left, right) => {
+      const a = left.sortValues[sort.index], b = right.sortValues[sort.index];
+      if (a == null || b == null) return Number(a == null) - Number(b == null);
+      const delta = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "fr", { sensitivity: "base" });
+      return sort.ascending ? delta : -delta;
+    });
+  }
 
   return (
     <div className="sj">
@@ -396,29 +447,18 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
           <table className="sj-table">
             <thead>
               <tr>
-                <th>Player</th>
-                <th title="Nombre de matchs joués">MJ</th><th title="Dans le cinq de départ">5D</th><th title="Minutes par match renseigné">MIN</th>
-                <th>FGM-A</th><th>FG %</th>
-                <th>2PM-A</th><th>2 %</th>
-                <th>3PM-A</th><th>3 %</th>
-                <th>FTM-A</th><th>LF %</th>
-                <th>OFF</th>
-                <th>DEF</th>
-                <th>TOT</th>
-                <th>AST</th>
-                <th>ST</th>
-                <th>TO</th>
-                <th>BS</th>
-                <th>PF</th>
-                <th>FPF</th>
-                <th>EFF</th>
-                <th>PTS</th><th>+/−</th>
+                {columns.map((label, index) => (
+                  <th key={label} scope="col" aria-sort={sort?.index === index ? (sort.ascending ? "ascending" : "descending") : undefined}>
+                    <button className="sj-sort" type="button" onClick={() => setSort(current => ({index, ascending: current?.index === index ? !current.ascending : true}))}>
+                      {label}{sort?.index === index ? (sort.ascending ? " ↑" : " ↓") : ""}
+                    </button>
+                  </th>
+                ))}
               </tr>
             </thead>
 
             <tbody>
-              {selectedTeam.players.map((player) => {
-                const stat = stats[player.id] || emptyStats(player.id);
+              {statRows.map(({ player, stat }) => {
                 const reb = stat.reb;
                 const pts = stat.pts;
 
@@ -433,15 +473,15 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
                         )}
                       </span>
 
-                      <strong>
+                      <Link href={`/equipes/${encodeURIComponent(player.profileTeamId || selectedTeam.id)}/${encodeURIComponent(player.id)}`}>
                         {player.num || player.numero
                           ? `#${player.num || player.numero} `
                           : ""}
                         {player.firstName} {player.lastName}
-                      </strong>
+                      </Link>
                     </td>
 
-                    <td>{stat.games}</td><td>{appearances[player.id]?.startsKnown ? `${appearances[player.id].startsKnown<appearances[player.id].games?"≥ ":""}${appearances[player.id].starts}` : "—"}</td><td>{appearances[player.id]?.minutesKnown ? (appearances[player.id].seconds / 60 / (displayMode === "average" ? appearances[player.id].minutesKnown : 1)).toFixed(1) : "—"}</td>
+                    <td>{stat.games}</td><td title={`Cinq de départ renseigné sur ${appearances[player.id]?.startsKnown ?? 0}/${stat.games} matchs`}>{appearances[player.id]?.startsKnown ? appearances[player.id].starts : "—"}</td><td>{appearances[player.id]?.minutesKnown ? (appearances[player.id].seconds / 60 / (displayMode === "average" ? appearances[player.id].minutesKnown : 1)).toFixed(1) : "—"}</td>
                     <td>{shownPair(stat.fgm, stat.fga, stat.games)}</td><td>{percent(stat.fgm,stat.fga)}</td>
                     <td>{shownPair(stat.twoPm, stat.twoPa, stat.games)}</td><td>{percent(stat.twoPm,stat.twoPa)}</td>
                     <td>{shownPair(stat.threePm, stat.threePa, stat.games)}</td><td>{percent(stat.threePm,stat.threePa)}</td>
@@ -498,6 +538,8 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
       )}
 
       <style jsx>{`
+        .sj-sort { all: unset; cursor: pointer; white-space: nowrap; }
+        .sj-sort:focus-visible { outline: 2px solid white; outline-offset: 3px; }
         .sj {
           width: 100%;
           background: white;

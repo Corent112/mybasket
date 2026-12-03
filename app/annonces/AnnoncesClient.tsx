@@ -820,8 +820,7 @@ function AdCard({
 
       <div className="annonce-card-body">
         <h3 className="mba-card-title">
-          {ad.title}
-          {ad.titleAccent ? ` ${ad.titleAccent}` : ""}
+          <a className="mba-card-link" href={`/annonces?annonce=${encodeURIComponent(ad.id)}`}>{ad.title}{ad.titleAccent ? ` ${ad.titleAccent}` : ""}</a>
         </h3>
 
         <div className="mba-card-meta">
@@ -1111,6 +1110,11 @@ export default function AnnoncesClient() {
   const toastT = useRef<number | null>(null);
   const [q, setQ] = useState(''); const [fType, setFType] = useState(''); const [fLevel, setFLevel] = useState(''); const [fLoc, setFLoc] = useState(''); const [fContract, setFContract] = useState('');
   const searchParams = useSearchParams();
+  const linkedAdId = searchParams.get("annonce");
+  useEffect(() => {
+    const linked = ads.find(ad => ad.id === linkedAdId);
+    if (linked) setFlow({ kind: "adPublic", ad: linked });
+  }, [ads, linkedAdId]);
 
   const flash = (m: string) => { setToast(m); if (toastT.current) clearTimeout(toastT.current); toastT.current = window.setTimeout(() => setToast(''), 2400); };
 
@@ -1279,7 +1283,7 @@ export default function AnnoncesClient() {
   };
   const confirmBooking = (b: Booking) => { saveBookings([...loadBookings(), b]); setFlow({ kind: 'none' }); flash('Réservation confirmée ✓'); };
   const toggleFav = (id: string) => { const n = favs.includes(id) ? favs.filter((x) => x !== id) : [...favs, id]; setFavs(n); saveFavs(n); };
-  const share = (ad: Ad) => { const url = typeof window !== 'undefined' ? window.location.href : ''; if (navigator.share) navigator.share({ title: ad.title, url }).catch(() => {}); else { navigator.clipboard?.writeText(`${ad.title} — ${url}`); flash('Lien copié 📋'); } };
+  const share = (ad: Ad) => { const url = new URL(`/annonces?annonce=${encodeURIComponent(ad.id)}`, window.location.origin).href; if (navigator.share) navigator.share({ title: ad.title, url }).catch(() => {}); else { navigator.clipboard?.writeText(`${ad.title} — ${url}`); flash('Lien copié 📋'); } };
   const reset = () => { setQ(''); setFType(''); setFLevel(''); setFLoc(''); setFContract(''); };
 
   const fAds = useMemo(() => ads.filter((a) => {
@@ -1395,7 +1399,9 @@ const ANNONCES_CSS = `
 .mba-filters select,.mba-floc{border:1px solid var(--gris);border-radius:8px;padding:.55rem .7rem;font-size:.85rem;background:#fff;font-family:inherit;cursor:pointer}.mba-floc{cursor:text;min-width:130px}
 
 .mba-list{max-width:1180px;margin:0 auto;padding:1.4rem 1.2rem 4rem}.mba-list-head{font-size:.9rem;color:var(--txt-3);margin-bottom:1rem}.mba-list-head b{color:var(--noir);font-size:1.05rem}
-.mba-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:1.1rem}
+.mba-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:1.25rem}
+.mba-card-link{color:inherit;text-decoration:none}
+.mba-card-link:hover,.mba-card-link:focus-visible{color:#6b1a2c;text-decoration:underline}
 .mba-empty{background:#fff;border:1px dashed var(--gris-2);border-radius:16px;padding:3rem 1rem;text-align:center;color:var(--txt-3);display:flex;flex-direction:column;align-items:center;gap:1rem}
 
 .mba-card{background:#fff;border:1px solid var(--gris);border-radius:16px;padding:1.1rem;display:flex;flex-direction:column;gap:.6rem;transition:.16s;box-shadow:0 1px 2px rgba(0,0,0,.03)}

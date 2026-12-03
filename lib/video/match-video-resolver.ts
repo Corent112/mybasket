@@ -45,6 +45,16 @@ function currentOwnerId(): Promise<string | null> {
   return ownerIdPromise;
 }
 
+const localNameKey = (ownerId: string, matchId: string) => `mybasket:local-video-name:${ownerId}:${matchId}`;
+
+function localFileName(ownerId: string | null, matchId: string) {
+  try { return ownerId ? localStorage.getItem(localNameKey(ownerId, matchId)) : null; } catch { return null; }
+}
+
+function rememberFileName(ownerId: string | null, matchId: string, name: string) {
+  try { if (ownerId) localStorage.setItem(localNameKey(ownerId, matchId), name); } catch { /* Optional local hint. */ }
+}
+
 /** À appeler à la déconnexion pour ne pas garder l'id du compte précédent. */
 export function resetVideoLibraryOwner() {
   ownerIdPromise = null;
@@ -79,7 +89,9 @@ export async function attachMatchVideoFile(
     fingerprint,
   });
 
-  if (handle) await savePersistentFileHandle(matchId, handle);
+  const ownerId = await currentOwnerId();
+  rememberFileName(ownerId, matchId, file.name);
+  if (handle) await savePersistentFileHandle(matchId, handle, ownerId);
 
   // Navigateurs sans handle persistant (Safari, Firefox) : la vidéo choisie
   // alimente la bibliothèque de session, donc les autres projets, la fiche
@@ -138,9 +150,12 @@ export async function restoreMatchVideoForClip(
       // historique équipe + nom de fichier lorsqu'il dispose des métadonnées.
     }
 
+    const ownerId = await currentOwnerId();
+    const localName = localFileName(ownerId, matchId);
+    if (expected && localName) expected = { ...expected, name: localName };
     const restored = await restorePersistentVideo(matchId, expected, teamId, {
       interactive: options?.interactive === true,
-      ownerId: await currentOwnerId(),
+      ownerId,
     });
     if (!restored) return { video: null, expected };
 
@@ -191,14 +206,13 @@ export async function relinkMatchVideo(
     if (!ok) return null;
   }
 
-  const supabase = supabaseClient();
-  await saveMatchLocalMedia(supabase, {
-    matchId,
-    teamId,
-    fingerprint,
-  });
+  if (!expectedFingerprint || !fingerprintsMatch(expectedFingerprint, fingerprint)) {
+    await saveMatchLocalMedia(supabaseClient(), { matchId, teamId, fingerprint });
+  }
 
-  if (picked.handle) await savePersistentFileHandle(matchId, picked.handle);
+  const ownerId = await currentOwnerId();
+  rememberFileName(ownerId, matchId, picked.file.name);
+  if (picked.handle) await savePersistentFileHandle(matchId, picked.handle, ownerId);
 
   // Idem : une seule sélection manuelle suffit pour toute la session.
   rememberSessionVideos([picked.file]);

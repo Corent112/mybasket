@@ -72,7 +72,7 @@ export default function QuiSommesNousPage() {
           --or: #d4a24c;
           --noir: #0f0f12;
           --gris-text: #6b6b6b;
-          --varsity: "Alfa Slab One", serif;
+          --varsity: var(--font-roboto, Arial), sans-serif;
         }
 
         .mb-page .container {
@@ -91,7 +91,8 @@ export default function QuiSommesNousPage() {
 
         .ptitle h1 {
           font-family: var(--varsity);
-          letter-spacing: 0.05em;
+          font-weight: 750;
+          line-height: 1.15;
           font-size: clamp(1.7rem, 4.5vw, 2.6rem);
           margin: 0;
           color: var(--noir);
@@ -165,11 +166,10 @@ export default function QuiSommesNousPage() {
 
         .card h2 {
           font-family: var(--varsity);
-          letter-spacing: 0.03em;
+          font-weight: 750;
           font-size: 1.05rem;
           color: var(--bordeaux);
           margin: 0 0 0.5rem;
-          text-transform: uppercase;
         }
 
         .card p {
@@ -190,11 +190,10 @@ export default function QuiSommesNousPage() {
 
         .band h2 {
           font-family: var(--varsity);
-          letter-spacing: 0.04em;
+          font-weight: 750;
           color: var(--or);
           font-size: 1.2rem;
           margin: 0 0 0.5rem;
-          text-transform: uppercase;
         }
 
         .band p {

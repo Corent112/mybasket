@@ -14,7 +14,6 @@ import LiveStatsModule from "@/components/management/LiveStatsModule";
 import StatsJoueursModule from "@/components/management/StatsJoueursModule";
 import StatsTempsFortsModule from "@/components/management/StatsTempsFortsModule";
 import StatsEquipeModule from "@/components/management/StatsEquipeModule";
-import RotationModule from "@/components/management/RotationModule";
 import HistoriqueMatchsModule from "@/components/management/HistoriqueMatchsModule";
 
 import {
@@ -108,7 +107,7 @@ const MENU: MenuItem[] = [
   { key: 'papiers', label: 'Mes Documents', icon: '📃' },
   { key: 'equipes', label: 'Mes Équipes', icon: '👥' },
   { key: 'institutionnel', label: 'Institutionnel', icon: '🏛️', href: '/institutionnel' },
-  { key: 'management', label: 'Management', icon: '📊' },
+  { key: 'management', label: 'Analyses', icon: '📊' },
 ];
 
 const fmtDate = (v: string) => {
@@ -165,9 +164,8 @@ export default function MonComptePage() {
   | "stats-jeu"
   | "live"
   | "historique"
-  | "rotation"
   | "gameplan"
->("rotation");
+>("stats-joueurs");
   const [form, setForm] = useState<Form>(blank());
   const [toast, setToast] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -191,6 +189,7 @@ export default function MonComptePage() {
 
   useEffect(() => {
     const requestedTab = searchParams.get("tab");
+    if (requestedTab === "papiers" && searchParams.get("document") === "shooting") setDocumentsTab("shooting");
     const requestedModule = searchParams.get("module");
     const allowedTabs = new Set(MENU.map((item) => item.key));
     const allowedManagementViews = new Set([
@@ -199,7 +198,6 @@ export default function MonComptePage() {
       "stats-jeu",
       "live",
       "historique",
-      "rotation",
       "gameplan",
     ]);
 
@@ -1807,32 +1805,15 @@ return (
           {active === "management" && (
   <div className="mc-management">
     <div className="mc-management-header">
-      <h2>Management</h2>
+      <h2>Analyses</h2>
       <p>
         Gère les statistiques, les rotations, le game plan et la prise de stats live.
       </p>
     </div>
 
     <div className="mc-management-tabs">
-      <button
-        className={managementView === "stats-joueurs" ? "on" : ""}
-        onClick={() => setManagementView("stats-joueurs")}
-      >
-        📈 Stats joueurs
-      </button>
-
-      <button
-        className={managementView === "stats-equipe" ? "on" : ""}
-        onClick={() => setManagementView("stats-equipe")}
-      >
-        🏀 Stats équipe
-      </button>
-
-      <button
-        className={managementView === "stats-jeu" ? "on" : ""}
-        onClick={() => setManagementView("stats-jeu")}
-      >
-        🎯 Stats jeu
+      <button className={managementView.startsWith("stats-") ? "on" : ""} onClick={() => setManagementView("stats-joueurs")}>
+        Statistiques
       </button>
 
       <button
@@ -1850,13 +1831,6 @@ return (
       </button>
 
       <button
-        className={managementView === "rotation" ? "on" : ""}
-        onClick={() => setManagementView("rotation")}
-      >
-        🔄 Rotation
-      </button>
-
-      <button
         className={managementView === "gameplan" ? "on" : ""}
         onClick={() => setManagementView("gameplan")}
       >
@@ -1866,6 +1840,14 @@ return (
     </div>
 
     <div className="mc-management-content">
+      {managementView.startsWith("stats-") && (
+        <div className="mc-management-tabs" aria-label="Statistiques">
+          <button className={managementView === "stats-joueurs" ? "on" : ""} onClick={() => setManagementView("stats-joueurs")}>Stats joueurs</button>
+          <button className={managementView === "stats-equipe" ? "on" : ""} onClick={() => setManagementView("stats-equipe")}>Stats équipes</button>
+          <button className={managementView === "stats-jeu" ? "on" : ""} onClick={() => setManagementView("stats-jeu")}>Stats temps forts</button>
+        </div>
+      )}
+
       {managementView === "stats-joueurs" && <StatsJoueursModule />}
 
       {managementView === "stats-equipe" && <StatsEquipeModule />}
@@ -1900,7 +1882,7 @@ return (
 {managementView === "live" && <VideoMatchFolderModule />}
 {managementView === "historique" && <HistoriqueMatchsModule />}
 
-      {managementView === "rotation" && <RotationModule />}
+
 
 {managementView === "gameplan" && (
   <GamePlanModule />

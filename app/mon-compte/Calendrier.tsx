@@ -140,13 +140,13 @@ function normalizeCalendarRow(row: any): CalEvent {
 // Schéma de couleurs identique au HTML de référence (getEventColor)
 function getEventColor(ev: CalEvent): { bg: string; fg: string } {
   if (ev.type === "match") {
-    if (ev.venue === "away") return { bg: "#E63946", fg: "#fff" };
-    if (ev.venue === "home") return { bg: "#16A34A", fg: "#fff" };
+    if (ev.venue === "away") return { bg: "#B91C38", fg: "#fff" };
+    if (ev.venue === "home") return { bg: "#13733C", fg: "#fff" };
     return { bg: "#6B7280", fg: "#fff" };
   }
   if (ev.type === "entrainement") return { bg: "#2563EB", fg: "#fff" };
-  if (ev.type === "tournoi") return { bg: "#F59E0B", fg: "#fff" };
-  return { bg: "#60A5FA", fg: "#fff" };
+  if (ev.type === "tournoi") return { bg: "#F59E0B", fg: "#241700" };
+  return { bg: "#60A5FA", fg: "#10213D" };
 }
 function venueLabel(ev: CalEvent): string {
   if (ev.type === "match") return ev.venue === "home" ? "🏠 " : ev.venue === "away" ? "🚌 " : "🏀 ";
@@ -260,7 +260,7 @@ export default function MonCalendrier() {
   async function loadTeams() {
     try {
       const loadedTeams = await getTeams();
-      setTeams((loadedTeams ?? []).map(normalizeTeamForCalendar).filter((t) => t.id));
+      setTeams((loadedTeams ?? []).filter((team) => !team.isScoutTeam && !team.scout).map(normalizeTeamForCalendar).filter((t) => t.id));
     } catch (error) {
       console.error("Erreur chargement équipes calendrier:", error);
       setTeams([]);
@@ -309,7 +309,7 @@ export default function MonCalendrier() {
   /* Calcul grille (identique renderCalendar) */
   const startDay = (new Date(year, month, 1).getDay() + 6) % 7;
   const dim = new Date(year, month + 1, 0).getDate();
-  const title = `${MONTHS[month]} ${year}`;
+  const title = `${MONTHS[month][0]}${MONTHS[month].slice(1).toLowerCase()} ${year}`;
 
   /* Modale événement */
   const openCreate = (ds: string) => {
@@ -494,12 +494,12 @@ export default function MonCalendrier() {
           .mb-cal{
             --bordeaux:#6B1A2C; --or:#D4A24C; --or-l:#E8C078;
             --noir:#0F0F12; --blanc:#FFFFFF;
-            --gris-bg:#F5F5F5; --gris-med:#C8C8C8; --gris-text:#6B6B6B; --rouge:#E63946;
+            --gris-bg:#F5F5F5; --gris-med:#C8C8C8; --gris-text:#6B6B6B; --rouge:#B91C38;
             --varsity:'Alfa Slab One',serif;
             color:var(--noir);
           }
           .cal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:.85rem;flex-wrap:wrap;gap:.5rem}
-          .cal-title{font-family:var(--varsity);letter-spacing:.05em;margin:0}
+          .cal-title{font:750 clamp(1.35rem,3vw,1.8rem)/1.2 system-ui,sans-serif;margin:0}
         `}</style>
       </div>
     );
@@ -555,8 +555,8 @@ export default function MonCalendrier() {
       {/* Légende (markup d'origine) */}
       <div className="cal-legend">
         <span className="leg-title">Légende :</span>
-        <span className="leg-item"><span className="leg-sw" style={{ background: "#16A34A" }} />🏠 Match domicile</span>
-        <span className="leg-item"><span className="leg-sw" style={{ background: "#E63946" }} />🚌 Match extérieur</span>
+        <span className="leg-item"><span className="leg-sw" style={{ background: "#13733C" }} />🏠 Match domicile</span>
+        <span className="leg-item"><span className="leg-sw" style={{ background: "#B91C38" }} />🚌 Match extérieur</span>
         <span className="leg-item"><span className="leg-sw" style={{ background: "#2563EB" }} />🏋 Entraînement</span>
         <span className="leg-item"><span className="leg-sw" style={{ background: "#F59E0B" }} />🏆 Tournoi</span>
         <span className="leg-item"><span className="leg-sw" style={{ background: "#60A5FA" }} />📌 Autre</span>
@@ -778,13 +778,13 @@ export default function MonCalendrier() {
         .mb-cal{
           --bordeaux:#6B1A2C; --or:#D4A24C; --or-l:#E8C078;
           --noir:#0F0F12; --blanc:#FFFFFF;
-          --gris-bg:#F5F5F5; --gris-med:#C8C8C8; --gris-text:#6B6B6B; --rouge:#E63946;
+          --gris-bg:#F5F5F5; --gris-med:#C8C8C8; --gris-text:#6B6B6B; --rouge:#B91C38;
           --varsity:'Alfa Slab One',serif;
           color:var(--noir);
         }
         /* En-tête (reprend les styles inline du HTML) */
         .cal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:.85rem;flex-wrap:wrap;gap:.5rem}
-        .cal-title{font-family:var(--varsity);letter-spacing:.05em;margin:0}
+        .cal-title{font:750 clamp(1.35rem,3vw,1.8rem)/1.2 system-ui,sans-serif;margin:0}
         .cal-actions{display:flex;gap:.4rem}
 
         /* Boutons (repris à l'identique de la référence) */
@@ -805,10 +805,10 @@ export default function MonCalendrier() {
         .cal-d.empty{background:var(--gris-bg);cursor:default;opacity:.5}
         .cal-d.today{background:rgba(212,162,76,.15)}
         .cal-d .dn{font-weight:700}
-        .cal-d .ev{display:block;max-width:100%;font-size:.68rem;font-weight:600;padding:1px 4px;border-radius:3px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+        .cal-d .ev{display:block;max-width:100%;font:650 .83rem/1.3 system-ui,sans-serif;padding:4px 5px;border-radius:4px;margin-top:3px;overflow-wrap:anywhere;cursor:pointer}
 
         /* Légende (styles inline d'origine) */
-        .cal-legend{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.85rem;padding:.6rem .85rem;background:#FAF7F0;border-radius:6px;font-size:.72rem;align-items:center}
+        .cal-legend{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.85rem;padding:.6rem .85rem;background:#FAF7F0;border-radius:6px;font-size:.82rem;align-items:center}
         .leg-title{font-weight:600;color:var(--bordeaux)}
         .leg-item{display:inline-flex;align-items:center;gap:.25rem}
         .leg-sw{width:14px;height:14px;border-radius:3px;display:inline-block}
@@ -818,7 +818,7 @@ export default function MonCalendrier() {
         .cal-overlay-top{z-index:1100;background:rgba(0,0,0,.65)}
         .cal-modal{width:520px;max-width:96vw;max-height:90vh;overflow-y:auto;background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.4)}
         .cal-modal-head{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.4rem;border-bottom:1px solid var(--gris-med)}
-        .cal-modal-head b{font-family:var(--varsity);font-size:1.25rem;letter-spacing:.03em;color:var(--noir)}
+        .cal-modal-head b{font:700 1.25rem/1.3 system-ui,sans-serif;color:var(--noir)}
         .cal-x{cursor:pointer;color:var(--gris-text);font-size:1.2rem;line-height:1;border:none;background:none;padding:.2rem}
         .cal-x:hover{color:var(--noir)}
 
@@ -862,7 +862,7 @@ export default function MonCalendrier() {
 
         @media (max-width:600px){
           .cal-d{min-height:60px;padding:.25rem}
-          .cal-d .ev{font-size:.6rem}
+          .cal-d .ev{font-size:.75rem;padding:3px}
           .cal-h{font-size:.72rem;padding:.35rem}
           .cal-row2{grid-template-columns:1fr}
           .cal-preview-body iframe{height:60vh}

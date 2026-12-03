@@ -173,7 +173,7 @@ async function addSystemImages(
   return { page:currentPage, contentY:Math.min(y+2,280) };
 }
 
-export async function exportPlaybookPdf(
+export async function buildPlaybookPdf(
   playbook: Playbook,
   systems: PlaybookSystem[],
   counts: Counts,
@@ -369,6 +369,16 @@ export async function exportPlaybookPdf(
     addFooter(pdf, page);
   }
 
+  return { pdf, fileName };
+}
+
+export async function exportPlaybookPdf(
+  playbook: Playbook,
+  systems: PlaybookSystem[],
+  counts: Counts,
+  options: PlaybookPdfExportOptions = {},
+) {
+  const { pdf, fileName } = await buildPlaybookPdf(playbook, systems, counts, options);
   pdf.save(fileName);
 }
 

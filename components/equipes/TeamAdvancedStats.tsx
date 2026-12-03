@@ -1,5 +1,9 @@
 "use client";
 
+import LocalMatchVideoButton from "@/components/video/LocalMatchVideoButton";
+import useLocalMatchVideoVersion from "@/hooks/useLocalMatchVideoVersion";
+import { getLocalMatchVideo } from "@/lib/local-video-registry";
+import { sendActionToMontageLibrary } from "@/lib/montage/favorite-source";
 import { highlightLabel } from "@/lib/livestat-labels";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -317,8 +321,9 @@ export default function TeamAdvancedStats({
   const [clipSelection, setClipSelection] = useState<ClipSelection | null>(null);
   const [activeClipIndex, setActiveClipIndex] = useState(0);
   const clipVideoRef = useRef<HTMLVideoElement | null>(null);
-  const localVideoInputRef = useRef<HTMLInputElement | null>(null);
-  const [localVideoByMatch, setLocalVideoByMatch] = useState<Map<string, { src: string; name: string }>>(new Map());
+  useLocalMatchVideoVersion();
+  const [montageNotice, setMontageNotice] = useState("");
+  const [sendingClip, setSendingClip] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -716,6 +721,7 @@ export default function TeamAdvancedStats({
     if (!unique.length) return;
 
     setActiveClipIndex(0);
+    setMontageNotice("");
     setClipSelection({ title, actions: unique });
   };
 
@@ -725,22 +731,22 @@ export default function TeamAdvancedStats({
 
   const activeClip = clipSelection?.actions[activeClipIndex];
   const activeMatch = activeClip ? matchMap.get(activeClip.match_id) : undefined;
-  const attachedLocalVideo = activeClip ? localVideoByMatch.get(String(activeClip.match_id)) : undefined;
+  const attachedLocalVideo = getLocalMatchVideo(activeClip?.match_id);
   const activeVideoSource: ResolvedVideoSource = attachedLocalVideo
-    ? { kind: "direct", src: attachedLocalVideo.src, label: attachedLocalVideo.name }
+    ? { kind: "direct", src: attachedLocalVideo.url, label: attachedLocalVideo.fingerprint.name }
     : resolveMatchVideo(activeMatch, teamId);
 
-  const attachLocalVideo = (file: File | null) => {
-    if (!file || !activeClip?.match_id) return;
-    const matchId = String(activeClip.match_id);
-    setLocalVideoByMatch((current) => {
-      const next = new Map(current);
-      const previous = next.get(matchId);
-      if (previous) URL.revokeObjectURL(previous.src);
-      next.set(matchId, { src: URL.createObjectURL(file), name: file.name });
-      return next;
-    });
-  };
+  async function sendClipToMontage() {
+    if (!activeClip?.id) return;
+    setSendingClip(true);
+    setMontageNotice("");
+    try {
+      await sendActionToMontageLibrary(createClient(), teamId, activeClip.id, activeClip.match_id);
+      setMontageNotice("Clip ajouté aux favoris de Montage.");
+    } catch (error) {
+      setMontageNotice(error instanceof Error ? error.message : "Impossible d’ajouter le clip.");
+    } finally { setSendingClip(false); }
+  }
 
   useEffect(() => {
     const video = clipVideoRef.current;
@@ -897,24 +903,14 @@ export default function TeamAdvancedStats({
                         <div className="clip-external missing">
                           <strong>Source vidéo non retrouvée</strong>
                           <p>L’action est bien codée. Tu peux joindre le fichier vidéo du match pour lire immédiatement les clips.</p>
-                          <button type="button" className="attach-video-button" onClick={() => localVideoInputRef.current?.click()}>📁 Joindre le fichier vidéo</button>
                         </div>
                       )}
-                      <input
-                        ref={localVideoInputRef}
-                        className="local-video-input"
-                        type="file"
-                        accept="video/*,.mp4,.mov,.m4v,.webm"
-                        onChange={(event) => { attachLocalVideo(event.currentTarget.files?.[0] ?? null); event.currentTarget.value = ""; }}
-                      />
                     </div>
-                    {activeVideoSource.kind !== "unknown" ? (
-                      <div className="video-source-row">
-                        <span>{activeVideoSource.label}</span>
-                        <button type="button" onClick={() => localVideoInputRef.current?.click()}>Changer de fichier</button>
-                      </div>
-                    ) : null}
-
+                    <div className="video-source-row">
+                      <LocalMatchVideoButton key={activeClip.match_id} matchId={activeClip.match_id} teamId={teamId} emptyLabel="Associer la vidéo du match" />
+                      <button type="button" disabled={!activeClip.id || sendingClip || !actionHasClip(activeClip)} onClick={() => void sendClipToMontage()}>＋ Ajouter à Montage</button>
+                    </div>
+                    {montageNotice && <p role="status">{montageNotice}</p>}
                     <div className="active-clip-meta">
                       <ClipMeta
                         action={activeClip}

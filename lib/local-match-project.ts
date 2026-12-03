@@ -172,13 +172,17 @@ export const pickVideoFile = async (): Promise<{ file: File; handle?: FileSystem
       if (file) resolve({ file });
       else reject(new Error("Aucun fichier sélectionné."));
     };
+    input.oncancel = () => reject(new DOMException("Sélection annulée", "AbortError"));
     input.click();
   });
 };
 
-export const savePersistentFileHandle = async (matchId: string, handle: FileSystemFileHandle) => {
+const localHandleKey = (matchId: string, ownerId?: string | null) =>
+  ownerId ? `account:${ownerId}:${matchId}` : matchId;
+
+export const savePersistentFileHandle = async (matchId: string, handle: FileSystemFileHandle, ownerId?: string | null) => {
   try {
-    await idbPut(HANDLE_STORE, matchId, handle);
+    await idbPut(HANDLE_STORE, localHandleKey(matchId, ownerId), handle);
   } catch {
     // Safari and private browsing may refuse structured cloning of handles.
   }
@@ -287,14 +291,15 @@ export const restorePersistentVideo = async (
   options?: RestoreVideoOptions,
 ): Promise<LocalMatchVideo | null> => {
   // 1. Nouveau registre : clé durable = matchId.
-  let handle = await idbGet<FileSystemFileHandle>(HANDLE_STORE, matchId);
+  let handle = await idbGet<FileSystemFileHandle>(HANDLE_STORE, localHandleKey(matchId, options?.ownerId))
+    ?? await idbGet<FileSystemFileHandle>(HANDLE_STORE, matchId);
 
   // 2. Compatibilité projets existants : ancien registre PriseStatsPro
   //    clé = équipe + nom du fichier. Si trouvé, on le migre immédiatement.
   if (!handle) {
     handle = await findLegacyHandle(expected, teamId);
     if (handle) {
-      await savePersistentFileHandle(matchId, handle);
+      await savePersistentFileHandle(matchId, handle, options?.ownerId);
     }
   }
 

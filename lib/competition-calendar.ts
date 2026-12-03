@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isScoutedCalendarTeam } from "./calendar-access";
 import { calendarAgeGroup } from "./calendar-fixtures";
 
 export type OfficialCalendarMatch = {
@@ -23,6 +24,10 @@ export async function syncCompetitionCalendar(
   supabase: SupabaseClient, teamId: string, userId: string,
   source: "ffbb" | "lnb", matches: OfficialCalendarMatch[], teamCategory?: string,
 ): Promise<number> {
+  const { data: team, error } = await supabase.from("teams").select("team_type,metadata").eq("id", teamId).maybeSingle();
+  if (error) throw new Error(`Lecture de l’équipe impossible : ${error.message}`);
+  if (!team || isScoutedCalendarTeam(team)) return 0;
+
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
   let saved = 0;
   const seen = new Set<string>();
