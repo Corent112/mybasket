@@ -60,3 +60,17 @@
 }
 .contact-status--ok { background: #E8F5E9; border-left: 4px solid #2E7D32; color: #1B5E20; }
 .contact-status--err { background: #FDECEA; border-left: 4px solid var(--rouge); color: #A91E2C; }
+.contact-channel {
+  color: #6b1a2c;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+@media (max-width: 860px) {
+  .contact-layout-grid, .contact-reassurance-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+@media (max-width: 540px) {
+  .contact-field-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .contact-panel { padding: 1.25rem !important; }
+}

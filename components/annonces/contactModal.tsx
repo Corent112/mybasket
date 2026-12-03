@@ -68,7 +68,7 @@ export default function ContactModal({
         .cm-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:1200;padding:1rem}
         .cm-modal{width:480px;max-width:96vw;background:#fff;border-radius:16px;box-shadow:0 24px 60px rgba(0,0,0,.4);font-family:'Roboto',sans-serif;color:#0F0F12}
         .cm-head{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.4rem;border-bottom:1px solid #C8C8C8}
-        .cm-head b{font-family:'Alfa Slab One',serif;font-size:1.05rem;color:#6B1A2C}
+        .cm-head b{font-family:var(--font-roboto, Arial), sans-serif;font-size:1.05rem;color:#6B1A2C}
         .cm-x{border:none;background:none;cursor:pointer;font-size:1.2rem;color:#6B6B6B}
         .cm-body{padding:1rem 1.4rem;display:flex;flex-direction:column;gap:.8rem}
         .cm-ctx{font-size:.84rem;color:#6B6B6B}

@@ -3,7 +3,7 @@ import KnowledgeChat from "@/components/assistant/KnowledgeChat";
 import PushAccountBridge from "@/components/messaging/PushAccountBridge";
 import type { Metadata, Viewport } from "next";
 import type { CSSProperties } from "react";
-import { Roboto, Alfa_Slab_One } from "next/font/google";
+import { Roboto } from "next/font/google";
 
 import "./globals.css";
 
@@ -20,12 +20,6 @@ const roboto = Roboto({
   weight: ["400", "500", "700", "900"],
   subsets: ["latin"],
   variable: "--font-roboto",
-});
-
-const alfa = Alfa_Slab_One({
-  weight: "400",
-  subsets: ["latin"],
-  variable: "--font-alfa",
 });
 
 export const metadata: Metadata = {
@@ -52,7 +46,6 @@ export default function RootLayout({
       style={
         {
           "--font-roboto": roboto.style.fontFamily,
-          "--font-alfa": alfa.style.fontFamily,
         } as CSSProperties
       }
     >

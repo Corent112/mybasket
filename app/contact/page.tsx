@@ -3,8 +3,8 @@
 import { useState, type FormEvent } from "react";
 
 const CONTACT_ITEMS = [
-  { icon: "✉️", label: "EMAIL", value: "contact@mybasket.fr" },
-  { icon: "📞", label: "TÉLÉPHONE", value: "06 00 00 00 00" },
+  { icon: "✉️", label: "EMAIL", value: "contact@mybasket.fr", href: "mailto:contact@mybasket.fr" },
+  { icon: "📞", label: "TÉLÉPHONE", value: "06 47 57 96 97", href: "tel:+33647579697" },
   { icon: "📍", label: "ZONE D’INTERVENTION", value: "France entière · Déplacements possibles" },
   { icon: "🏀", label: "NOS DOMAINES", value: "Formation · Scouting · Direction technique" },
   { icon: "💬", label: "PREMIER ÉCHANGE", value: "Premier échange gratuit" },
@@ -74,7 +74,7 @@ export default function ContactPage() {
     <main style={styles.page}>
       <section style={styles.container}>
         <div className="acc-hero">
-          <h1>CONTACT</h1>
+          <h1>Contact</h1>
           <div className="acc-hero-rule" />
         </div>
 
@@ -84,12 +84,12 @@ export default function ContactPage() {
           <b>on revient vers vous rapidement.</b>
         </p>
 
-        <div style={styles.grid}>
-          <aside style={styles.contactCard}>
+        <div className="contact-layout-grid" style={styles.grid}>
+          <aside className="contact-panel" style={styles.contactCard}>
             <div style={styles.roundIcon}>🏀</div>
 
             <h2 style={styles.cardTitle}>
-              CONTACT <span>MYBASKET</span>
+              Contacter MyBasket
             </h2>
 
             <div style={styles.smallRule} />
@@ -100,21 +100,23 @@ export default function ContactPage() {
                   <div style={styles.itemIcon}>{item.icon}</div>
                   <div>
                     <div style={styles.itemLabel}>{item.label}</div>
-                    <div style={styles.itemValue}>{item.value}</div>
+                    <div style={styles.itemValue}>
+                      {item.href ? <a className="contact-channel" href={item.href}>{item.value}</a> : item.value}
+                    </div>
                   </div>
                 </div>
               ))}
             </div>
           </aside>
 
-          <section style={styles.formCard}>
+          <section className="contact-panel" style={styles.formCard}>
             {sent ? (
               <div className="acc-note" role="status">
                 ✅ <b>Message envoyé !</b> Nous revenons vers vous rapidement.
               </div>
             ) : (
               <form onSubmit={handleSubmit} style={styles.form}>
-                <div style={styles.twoCols}>
+                <div className="contact-field-grid" style={styles.twoCols}>
                   <label style={styles.label}>
                     NOM *
                     <input style={styles.input} name="nom" placeholder="Votre nom" required />
@@ -131,7 +133,7 @@ export default function ContactPage() {
                   </label>
                 </div>
 
-                <div style={styles.twoCols}>
+                <div className="contact-field-grid" style={styles.twoCols}>
                   <label style={styles.label}>
                     EMAIL *
                     <input
@@ -188,7 +190,7 @@ export default function ContactPage() {
           </section>
         </div>
 
-        <div style={styles.reassuranceGrid}>
+        <div className="contact-reassurance-grid" style={styles.reassuranceGrid}>
           {REASSURANCE.map((item) => (
             <article key={item.title} style={styles.reassuranceCard}>
               <div style={styles.reassuranceIcon}>{item.icon}</div>

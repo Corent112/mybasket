@@ -1098,12 +1098,12 @@ function Styles() {
       .club-head { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; padding: 22px 26px; background: linear-gradient(120deg, var(--noir), #1c1c22); color: #fff; border-bottom: 3px solid var(--or); }
       .club-head-l { display: flex; align-items: center; gap: 16px; }
       .club-badge { width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center; font-size: 28px; background: var(--bordeaux); border: 2px solid var(--or); }
-      .club-name { font-family: "Alfa Slab One", "Roboto", sans-serif; font-size: 26px; color: #fff; background: transparent; border: none; border-bottom: 2px solid transparent; padding: 2px 2px; max-width: 320px; }
+      .club-name { font-family: var(--font-roboto, Arial), sans-serif; font-size: 26px; color: #fff; background: transparent; border: none; border-bottom: 2px solid transparent; padding: 2px 2px; max-width: 320px; }
       .club-name:focus { outline: none; border-bottom-color: var(--or); }
       .club-season { color: var(--or); font-size: 13px; letter-spacing: .5px; margin-top: 2px; }
       .club-kpis { display: flex; gap: 10px; flex-wrap: wrap; }
       .kchip { background: rgba(255,255,255,.06); border: 1px solid rgba(212,162,76,.35); border-radius: 12px; padding: 8px 16px; text-align: center; min-width: 78px; }
-      .kchip-v { font-family: "Alfa Slab One", sans-serif; font-size: 22px; color: var(--or); line-height: 1; }
+      .kchip-v { font-family: var(--font-roboto, Arial), sans-serif; font-size: 22px; color: var(--or); line-height: 1; }
       .kchip-l { font-size: 11px; color: #cfc9c2; margin-top: 4px; text-transform: uppercase; letter-spacing: .4px; }
 
       .club-switch { border: 1px solid #d7c4b9; background: #fff; color: var(--bordeaux); border-radius: 12px; padding: 9px 13px; font-size: 13px; font-weight: 800; cursor: pointer; white-space: nowrap; }
@@ -1122,7 +1122,7 @@ function Styles() {
 
       .card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; }
       .card-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
-      .card-h h3 { font-family: "Alfa Slab One", sans-serif; font-size: 17px; margin: 0; color: var(--noir); }
+      .card-h h3 { font-family: var(--font-roboto, Arial), sans-serif; font-size: 17px; margin: 0; color: var(--noir); }
       .card-sub { margin: 4px 0 0; color: var(--gris); font-size: 13px; max-width: 640px; }
       .card-h-r { display: flex; align-items: center; gap: 10px; }
       .hint { font-size: 12.5px; color: var(--gris); margin: 12px 0 0; }
@@ -1134,7 +1134,7 @@ function Styles() {
       .bigmoney { border-radius: 16px; padding: 18px 20px; border: 1px solid var(--line); background: #fff; }
       .bigmoney.strong { background: linear-gradient(120deg, var(--bordeaux), #4a1220); color: #fff; border-color: var(--bordeaux); }
       .bigmoney.strong .bm-l { color: rgba(255,255,255,.8); }
-      .bm-v { font-family: "Alfa Slab One", sans-serif; font-size: 26px; line-height: 1; }
+      .bm-v { font-family: var(--font-roboto, Arial), sans-serif; font-size: 26px; line-height: 1; }
       .bigmoney.up .bm-v { color: var(--up); }
       .bigmoney.down .bm-v { color: var(--down); }
       .bigmoney.warn .bm-v { color: var(--warn); }
@@ -1143,7 +1143,7 @@ function Styles() {
 
       .vision { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
       .vcell { background: #faf7f3; border: 1px solid var(--line); border-radius: 12px; padding: 16px; text-align: center; }
-      .vbig { font-family: "Alfa Slab One", sans-serif; font-size: 30px; color: var(--bordeaux); line-height: 1; }
+      .vbig { font-family: var(--font-roboto, Arial), sans-serif; font-size: 30px; color: var(--bordeaux); line-height: 1; }
       .vlab { font-size: 12px; color: var(--gris); margin-top: 6px; }
 
       .t-wrap { overflow-x: auto; }
@@ -1232,13 +1232,13 @@ function Styles() {
       .coach-grid, .team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
       .coach-card, .team-card { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
       .coach-top { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
-      .coach-avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--bordeaux); color: var(--or); display: grid; place-items: center; font-family: "Alfa Slab One", sans-serif; font-size: 20px; }
+      .coach-avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--bordeaux); color: var(--or); display: grid; place-items: center; font-family: var(--font-roboto, Arial), sans-serif; font-size: 20px; }
       .coach-id { flex: 1; }
       .coach-name { font-weight: 700; }
       .coach-mail { font-size: 12.5px; color: var(--gris); }
       .coach-stats, .team-stats { display: flex; gap: 8px; margin-bottom: 14px; }
       .coach-stats > div, .team-stats > div { flex: 1; background: #faf7f3; border-radius: 10px; padding: 9px; text-align: center; }
-      .coach-stats b, .team-stats b { display: block; font-family: "Alfa Slab One", sans-serif; font-size: 18px; color: var(--bordeaux); }
+      .coach-stats b, .team-stats b { display: block; font-family: var(--font-roboto, Arial), sans-serif; font-size: 18px; color: var(--bordeaux); }
       .coach-stats span, .team-stats span { font-size: 11px; color: var(--gris); }
       .ct-label { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--gris); margin-bottom: 6px; }
       .ct-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
@@ -1267,7 +1267,7 @@ function Styles() {
       .comm-meta { font-size: 11.5px; color: var(--gris); display: block; margin-top: 6px; }
 
       .sub-box { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
-      .sub-plan { font-family: "Alfa Slab One", sans-serif; font-size: 24px; color: var(--bordeaux); }
+      .sub-plan { font-family: var(--font-roboto, Arial), sans-serif; font-size: 24px; color: var(--bordeaux); }
       .sub-meta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
       @media (max-width: 720px) {

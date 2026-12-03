@@ -90,7 +90,7 @@ export const SHOP_CSS = `
 }
 
 .shop-filters h3{
-  font-family:'Alfa Slab One',serif;
+  font-family:var(--font-roboto, Arial), sans-serif;
   font-size:1.05rem;
   margin:0 0 .8rem;
   color:var(--noir);
@@ -294,7 +294,7 @@ export const SHOP_CSS = `
 }
 
 .sc-price .now{
-  font-family:'Alfa Slab One',serif;
+  font-family:var(--font-roboto, Arial), sans-serif;
   font-size:1.25rem;
   color:var(--bdx);
 }
@@ -306,7 +306,7 @@ export const SHOP_CSS = `
 }
 
 .sc-price .free{
-  font-family:'Alfa Slab One',serif;
+  font-family:var(--font-roboto, Arial), sans-serif;
   font-size:1.1rem;
   color:#1f8a4c;
 }

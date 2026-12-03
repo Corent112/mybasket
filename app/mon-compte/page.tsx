@@ -2452,7 +2452,7 @@ function AbonnementSection({ userId }: { userId: string }) {
 
         .subscription-head h2 {
           margin: 5px 0 10px;
-          font-family: "Alfa Slab One", Georgia, serif;
+          font-family: var(--font-roboto, Arial), sans-serif;
           font-size: clamp(28px, 3vw, 44px);
           font-weight: 400;
           line-height: 1;
@@ -2725,7 +2725,7 @@ function AbonnementSection({ userId }: { userId: string }) {
           display: block;
           max-width: 260px;
           color: #fff;
-          font-family: "Alfa Slab One", Georgia, serif;
+          font-family: var(--font-roboto, Arial), sans-serif;
           font-size: clamp(24px, 3vw, 38px);
           font-weight: 400;
           line-height: 1;
@@ -3373,7 +3373,7 @@ function CoachProfileSection({ userId }: { userId: string }) {
 
       <style jsx>{`
         .acc-h2 {
-          font-family: "Alfa Slab One", Georgia, serif;
+          font-family: var(--font-roboto, Arial), sans-serif;
           font-weight: 400;
           letter-spacing: 0.05em;
           font-size: 22px;
@@ -3502,7 +3502,7 @@ function CoachProfileSection({ userId }: { userId: string }) {
         }
 
         .revenus__title {
-          font-family: "Alfa Slab One", Georgia, serif;
+          font-family: var(--font-roboto, Arial), sans-serif;
           font-weight: 400;
           letter-spacing: 0.05em;
           font-size: 18px;
@@ -3535,7 +3535,7 @@ function CoachProfileSection({ userId }: { userId: string }) {
         .kpi__value {
           display: block;
           margin-top: 6px;
-          font-family: "Alfa Slab One", Georgia, serif;
+          font-family: var(--font-roboto, Arial), sans-serif;
           font-size: 26px;
           color: #6b1a2c;
         }
@@ -3772,7 +3772,7 @@ function AnnoncesSection({ userId }: { userId: string }) {
         }
 
         .acc-h2 {
-          font-family: "Alfa Slab One", Georgia, serif;
+          font-family: var(--font-roboto, Arial), sans-serif;
           font-weight: 400;
           letter-spacing: 0.05em;
           font-size: 22px;
@@ -3822,7 +3822,7 @@ function AnnoncesSection({ userId }: { userId: string }) {
         }
 
         .card__top h3 {
-          font-family: "Alfa Slab One", Georgia, serif;
+          font-family: var(--font-roboto, Arial), sans-serif;
           font-weight: 400;
           font-size: 18px;
           margin: 0;
@@ -3867,7 +3867,7 @@ function AnnoncesSection({ userId }: { userId: string }) {
         }
 
         .price {
-          font-family: "Alfa Slab One", Georgia, serif;
+          font-family: var(--font-roboto, Arial), sans-serif;
           font-size: 18px;
           color: #0f0f12;
         }
@@ -3912,7 +3912,7 @@ function AnnoncesSection({ userId }: { userId: string }) {
           color: #1f8a4c;
         }
 
-        .subscription-card{display:grid;gap:22px}.subscription-head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}.subscription-content{display:grid;grid-template-columns:minmax(220px,360px) 1fr;gap:24px;align-items:stretch}.subscription-visual img,.subscription-placeholder{width:100%;min-height:190px;border-radius:20px;object-fit:cover}.subscription-placeholder{display:flex;flex-direction:column;justify-content:flex-end;padding:24px;background:linear-gradient(135deg,#111,#6B1A2C);color:#fff;box-shadow:inset 0 0 0 1px rgba(212,162,76,.45)}.subscription-placeholder span{font-size:.78rem;letter-spacing:.22em;color:#D4A24C}.subscription-placeholder strong{font-family:"Alfa Slab One",serif;font-size:2rem}.subscription-details{display:grid;align-content:center;gap:12px}.subscription-details p{display:flex;justify-content:space-between;gap:18px;margin:0;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.1)}.subscription-details span{opacity:.7}@media(max-width:760px){.subscription-head{display:grid}.subscription-content{grid-template-columns:1fr}}
+        .subscription-card{display:grid;gap:22px}.subscription-head{display:flex;justify-content:space-between;gap:20px;align-items:flex-start}.subscription-content{display:grid;grid-template-columns:minmax(220px,360px) 1fr;gap:24px;align-items:stretch}.subscription-visual img,.subscription-placeholder{width:100%;min-height:190px;border-radius:20px;object-fit:cover}.subscription-placeholder{display:flex;flex-direction:column;justify-content:flex-end;padding:24px;background:linear-gradient(135deg,#111,#6B1A2C);color:#fff;box-shadow:inset 0 0 0 1px rgba(212,162,76,.45)}.subscription-placeholder span{font-size:.78rem;letter-spacing:.22em;color:#D4A24C}.subscription-placeholder strong{font-family:var(--font-roboto, Arial), sans-serif;font-size:2rem}.subscription-details{display:grid;align-content:center;gap:12px}.subscription-details p{display:flex;justify-content:space-between;gap:18px;margin:0;padding:14px 0;border-bottom:1px solid rgba(255,255,255,.1)}.subscription-details span{opacity:.7}@media(max-width:760px){.subscription-head{display:grid}.subscription-content{grid-template-columns:1fr}}
       `}
 </style>
     </section>

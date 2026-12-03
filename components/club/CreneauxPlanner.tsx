@@ -1762,7 +1762,7 @@ function PlannerStyles() {
       .planner-top h3 {
         margin: 0;
         color: var(--bordeaux);
-        font-family: "Alfa Slab One", serif;
+        font-family: var(--font-roboto, Arial), sans-serif;
         font-size: clamp(1.35rem, 2vw, 2rem);
         font-weight: 400;
       }
@@ -2256,8 +2256,8 @@ function PlannerStyles() {
       .room-modal h4, .slot-modal h4 {
         margin: 0 0 18px;
         color: var(--bordeaux);
-        font-family: "Alfa Slab One", serif;
-        font-weight: 400;
+        font-family: var(--font-roboto, Arial), sans-serif;
+        font-weight: 700;
         font-size: 1.3rem;
       }
 

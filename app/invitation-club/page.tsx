@@ -225,7 +225,7 @@ function InvitationClubContent() {
         .logo{width:82px;height:82px;border-radius:26px;margin:0 auto 18px;background:#6b1a2c;color:#d4a24c;display:grid;place-items:center;font-weight:900;font-size:1.4rem;overflow:hidden}
         .logo img{width:100%;height:100%;object-fit:cover}
         .eyebrow{margin:0 0 8px;color:#d4a24c;font-weight:900;letter-spacing:.16em;font-size:.72rem}
-        h1{margin:0;color:#6b1a2c;font-family:"Alfa Slab One",serif;font-weight:400;line-height:1.15}
+        h1{margin:0;color:#6b1a2c;font-family:var(--font-roboto, Arial), sans-serif;font-weight:700;line-height:1.15}
         .sub{color:#6b7280;font-weight:800}
         .form{display:grid;gap:12px;margin-top:22px;text-align:left}
         label{display:grid;gap:6px;color:#6b7280;font-weight:900;font-size:.8rem}

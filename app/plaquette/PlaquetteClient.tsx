@@ -6712,7 +6712,7 @@ const exportJson = () => {
 
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Roboto:wght@400;500;700;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap');
 
 :root{
   --bordeaux:#6B1A2C; --bordeaux-d:#4A0F1E; --bordeaux-l:#8B2A3C;
@@ -6723,7 +6723,7 @@ const CSS = `
   --gris-bg:#F5F5F5; --gris-med:#C8C8C8; --gris-text:#6B6B6B;
   --rouge:#E63946;
   --bleu:#1B5E9C;
-  --varsity:'Alfa Slab One',serif;
+  --varsity:var(--font-roboto, Arial), sans-serif;
   --body:'Roboto',sans-serif;
   --maxw:1200px;
 }

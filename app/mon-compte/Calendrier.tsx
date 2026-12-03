@@ -495,7 +495,7 @@ export default function MonCalendrier() {
             --bordeaux:#6B1A2C; --or:#D4A24C; --or-l:#E8C078;
             --noir:#0F0F12; --blanc:#FFFFFF;
             --gris-bg:#F5F5F5; --gris-med:#C8C8C8; --gris-text:#6B6B6B; --rouge:#B91C38;
-            --varsity:'Alfa Slab One',serif;
+            --varsity:var(--font-roboto, Arial), sans-serif;
             color:var(--noir);
           }
           .cal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:.85rem;flex-wrap:wrap;gap:.5rem}
@@ -779,7 +779,7 @@ export default function MonCalendrier() {
           --bordeaux:#6B1A2C; --or:#D4A24C; --or-l:#E8C078;
           --noir:#0F0F12; --blanc:#FFFFFF;
           --gris-bg:#F5F5F5; --gris-med:#C8C8C8; --gris-text:#6B6B6B; --rouge:#B91C38;
-          --varsity:'Alfa Slab One',serif;
+          --varsity:var(--font-roboto, Arial), sans-serif;
           color:var(--noir);
         }
         /* En-tête (reprend les styles inline du HTML) */

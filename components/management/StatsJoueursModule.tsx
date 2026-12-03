@@ -1,7 +1,7 @@
 "use client";
 
 import {participation} from "@/lib/analytics/matches";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import LnbPlayerStats from "@/components/equipes/LnbPlayerStats";
 import { loadPlayerMatchStats, completedPlayerMatchRows, summarizePlayerMatchRows, type PlayerMatchCategory } from "@/lib/player-match-stats";
@@ -208,6 +208,15 @@ async function loadAccessibleTeams(): Promise<Team[]> {
   }
 }
 
+function formatPlayingTime(seconds: number | null) {
+  if (seconds == null) return "—";
+
+  const rounded = Math.round(seconds);
+  const minutes = String(Math.floor(rounded / 60)).padStart(2, "0");
+  const remainder = String(rounded % 60).padStart(2, "0");
+  return `${minutes}min${remainder}s`;
+}
+
 function formatMadeAttempt(made: number, attempt: number) {
   return `${made}-${attempt}`;
 }
@@ -238,6 +247,9 @@ function efficiency(stat: PlayerStats) {
 export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{initialTeamId?:string;codedOnly?:boolean} = {}) {
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamId, setTeamId] = useState("");
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState("");
   const [sort, setSort] = useState<{ index: number; ascending: boolean } | null>(null);
   const [historicPlayers, setHistoricPlayers] = useState<Player[]>([]);
   const [matchRows, setMatchRows] = useState<Record<string, any>[]>([]);
@@ -363,16 +375,17 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
     const stat = { ...(stats[player.id] || emptyStats(player.id)), games: appearances[player.id]?.games ?? stats[player.id]?.games ?? 0 };
     const a = appearances[player.id];
     const x = extraStats[player.id];
+    const playingTime = a?.minutesKnown ? a.seconds / (displayMode === "average" ? a.minutesKnown : 1) : null;
     const rate = (made: number, attempts: number) => attempts ? made / attempts : null;
     const metric = (value: number) => displayMode === "average" ? (stat.games ? value / stat.games : null) : value;
     const sortValues = [`${player.lastName ?? ""} ${player.firstName ?? ""}`, stat.games, a?.startsKnown ? a.starts : null,
-      a?.minutesKnown ? a.seconds / (displayMode === "average" ? a.minutesKnown : 1) : null,
+      playingTime,
       metric(stat.fgm), rate(stat.fgm, stat.fga), metric(stat.twoPm), rate(stat.twoPm, stat.twoPa),
       metric(stat.threePm), rate(stat.threePm, stat.threePa), metric(stat.ftm), rate(stat.ftm, stat.fta),
       metric(stat.off), metric(stat.def), metric(stat.reb), metric(stat.ast), metric(stat.st),
       metric(stat.to), metric(stat.bs), metric(stat.pf), x?.fpfKnown ? metric(stat.fpf) : null,
       metric(efficiency(stat)), metric(stat.pts), x?.known ? x.plus / (displayMode === "average" ? x.known : 1) : null];
-    return { player, stat, sortValues };
+    return { player, stat, sortValues, playingTime };
   });
   if (sort) {
     statRows.sort((left, right) => {
@@ -381,6 +394,30 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
       const delta = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "fr", { sensitivity: "base" });
       return sort.ascending ? delta : -delta;
     });
+  }
+
+  async function downloadBoxscore() {
+    if (!selectedTeam || !tableRef.current || exporting) return;
+    const body = tableRef.current.tBodies[0];
+    const readCells = (row: HTMLTableRowElement) =>
+      Array.from(row.cells, cell => (cell.querySelector("a")?.textContent || cell.textContent || "").replace(/\s+/g, " ").trim());
+    const players = Array.from(body.rows).filter(row => row.dataset.playerRow === "true").map(readCells);
+    const totalRow = body.querySelector<HTMLTableRowElement>(".totals");
+    const filters = { all: "Tous les matchs", championship: "Championnat", cup: "Coupe", friendly: "Amicaux" };
+    setExportError("");
+    setExporting(true);
+    try {
+      const { exportPlayerBoxscorePdf } = await import("@/lib/analytics/export-player-boxscore-pdf");
+      await exportPlayerBoxscorePdf({
+        team: selectedTeam.name,
+        selection: `${filters[matchCategory]} · ${displayMode === "average" ? "Moyennes" : "Cumulées"} · ${matchCount} match${matchCount === 1 ? "" : "s"}`,
+        headers: columns,
+        players,
+        totals: totalRow ? readCells(totalRow) : undefined,
+      });
+    } catch {
+      setExportError("Le téléchargement du box-score a échoué. Réessaie.");
+    } finally { setExporting(false); }
   }
 
   return (
@@ -442,10 +479,17 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
         </div>
       )}
 
+      {exportError && <p role="alert">{exportError}</p>}
       {statsError && <div className="sj-empty" role="alert">Statistiques indisponibles : {statsError}</div>}
       {!loading && selectedTeam && !statsError && !officialVisible && (
+        <>
+        <div className="sj-export">
+          <button type="button" onClick={() => void downloadBoxscore()} disabled={exporting || !statRows.length}>
+            {exporting ? "Préparation du PDF…" : "Télécharger le box-score PDF"}
+          </button>
+        </div>
         <div className="sj-table-wrap">
-          <table className="sj-table">
+          <table ref={tableRef} className="sj-table">
             <thead>
               <tr>
                 {columns.map((label, index) => (
@@ -459,12 +503,12 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
             </thead>
 
             <tbody>
-              {statRows.map(({ player, stat }) => {
+              {statRows.map(({ player, stat, playingTime }) => {
                 const reb = stat.reb;
                 const pts = stat.pts;
 
                 return (
-                  <tr key={player.id}>
+                  <tr key={player.id} data-player-row="true">
                     <td className="player">
                       <span className="avatar">
                         {player.photo ? (
@@ -482,7 +526,7 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
                       </Link>
                     </td>
 
-                    <td>{stat.games}</td><td title={`Cinq de départ renseigné sur ${appearances[player.id]?.startsKnown ?? 0}/${stat.games} matchs`}>{appearances[player.id]?.startsKnown ? appearances[player.id].starts : "—"}</td><td>{appearances[player.id]?.minutesKnown ? (appearances[player.id].seconds / 60 / (displayMode === "average" ? appearances[player.id].minutesKnown : 1)).toFixed(1) : "—"}</td>
+                    <td>{stat.games}</td><td title={`Cinq de départ renseigné sur ${appearances[player.id]?.startsKnown ?? 0}/${stat.games} matchs`}>{appearances[player.id]?.startsKnown ? appearances[player.id].starts : "—"}</td><td>{formatPlayingTime(playingTime)}</td>
                     <td>{shownPair(stat.fgm, stat.fga, stat.games)}</td><td>{percent(stat.fgm,stat.fga)}</td>
                     <td>{shownPair(stat.twoPm, stat.twoPa, stat.games)}</td><td>{percent(stat.twoPm,stat.twoPa)}</td>
                     <td>{shownPair(stat.threePm, stat.threePa, stat.games)}</td><td>{percent(stat.threePm,stat.threePa)}</td>
@@ -536,9 +580,13 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       <style jsx>{`
+        .sj-export { display: flex; justify-content: flex-end; margin-bottom: .65rem; }
+        .sj-export button { border: 1px solid #6b1a2c; border-radius: 8px; padding: .5rem .75rem; background: #fff; color: #6b1a2c; font-weight: 700; cursor: pointer; }
+        .sj-export button:disabled { opacity: .6; cursor: default; }
         .sj-sort { all: unset; cursor: pointer; white-space: nowrap; }
         .sj-sort:focus-visible { outline: 2px solid white; outline-offset: 3px; }
         .sj {
