@@ -8,6 +8,7 @@ import ShootingComparison from "@/components/shooting/ShootingComparison";
 
 import { appendShootingGridSchemas, shootingGridImages } from "@/lib/shooting-grid-media";
 import { getPlaquetteTransfer, removePlaquetteTransfer, setPlaquetteTransfer } from "@/lib/plaquette-transfer";
+import PublicShootingGrids, { specialties, type Specialty } from "@/components/shooting/PublicShootingGrids";
 import ShootingGridMedia from "@/components/shooting/ShootingGridMedia";
 
 type InputMode = "fixed_attempts" | "fixed_makes";
@@ -25,6 +26,9 @@ type Grid = {
   movement_video_url?: string | null;
   created_at: string;
   updated_at: string;
+  is_published?: boolean;
+  public_source_id?: string | null;
+  specialty?: Specialty | null;
   share_token?: string | null;
   share_enabled?: boolean;
 };
@@ -279,6 +283,7 @@ export default function TeamShootingGrids({
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [shootingView,setShootingView]=useState<"editor"|"library">("editor");
+  const [libraryTab, setLibraryTab] = useState<"public" | "mine">("mine");
   const [message,setMessage]=useState("");
   const [recapMode,setRecapMode]=useState<"average"|"total">("average");
   const [shareBusy,setShareBusy]=useState(false);
@@ -291,6 +296,7 @@ export default function TeamShootingGrids({
   const [videoBusy,setVideoBusy]=useState(false);
 
   const grid=grids.find(g=>g.id===selectedGridId)||null;
+  const layoutEditable = canEdit && !grid?.public_source_id;
   const toast=(t:string)=>{setMessage(t);window.setTimeout(()=>setMessage(""),2200)};
 
   const loadDetails=useCallback(async(gridId:string)=>{
@@ -329,18 +335,18 @@ export default function TeamShootingGrids({
     const {data:{user}}=await supabase.auth.getUser();
     if(!user)return;
     setUserId(user.id);
-    const {data:teamRow}=await supabase.from("teams").select("name,logo_url").eq("id",teamId).maybeSingle();
+    const {data:teamRow}=await supabase.from("teams").select("name,club_logo_url").eq("id",teamId).maybeSingle();
     if(teamRow){
       setTeamIdentity({
         name:String((teamRow as {name?:unknown}).name||"Équipe"),
-        logo:typeof (teamRow as {logo_url?:unknown}).logo_url==="string"?String((teamRow as {logo_url?:unknown}).logo_url):null
+        logo:typeof (teamRow as {club_logo_url?:unknown}).club_logo_url==="string"?String((teamRow as {club_logo_url?:unknown}).club_logo_url):null
       });
     }
     const gridQuery=personalLibrary
-      ? supabase.from(tables.grids).select("id,owner_id,name,description,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url,created_at,updated_at").eq("owner_id",user.id)
+      ? supabase.from(tables.grids).select("id,owner_id,name,description,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url,created_at,updated_at,specialty,is_published").eq("owner_id",user.id)
       : scopeType==="institution"
         ? supabase.from(tables.grids).select("id,structure_id,owner_id,name,description,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url,created_at,updated_at").eq("structure_id",effectiveScopeId)
-        : supabase.from(tables.grids).select("id,team_id,owner_id,name,description,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url,created_at,updated_at").eq("team_id",teamId);
+        : supabase.from(tables.grids).select("id,team_id,owner_id,name,description,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url,created_at,updated_at,share_token,share_enabled,public_source_id,specialty").eq("team_id",teamId);
     const {data,error}=await gridQuery.order("updated_at",{ascending:false});
     if(error)throw error;
     const list=(data||[]) as Grid[];
@@ -497,7 +503,7 @@ export default function TeamShootingGrids({
   }
 
   async function uploadMovementVideo(file:File|null){
-    if(!file||!grid||!canEdit||!userId)return;
+    if(!file||!grid||!layoutEditable||!userId)return;
     if(!file.type.startsWith("video/")){toast("Choisis un fichier vidéo.");return}
     if(file.size>250*1024*1024){toast("Vidéo trop lourde (250 Mo maximum).");return}
     setVideoBusy(true);
@@ -516,7 +522,7 @@ export default function TeamShootingGrids({
   }
 
   async function removeMovementVideo(){
-    if(!grid||!canEdit)return;
+    if(!grid||!layoutEditable)return;
     setVideoBusy(true);
     try{
       const old=grid.movement_video_url||"";
@@ -524,7 +530,8 @@ export default function TeamShootingGrids({
       if(error)throw error;
       const marker="/storage/v1/object/public/shooting-grid-videos/";
       const path=old.includes(marker)?decodeURIComponent(old.split(marker)[1]||""):"";
-      if(path)await supabase.storage.from("shooting-grid-videos").remove([path]);
+      // Les copies d’équipe peuvent encore référencer le média d’un modèle personnel.
+      if(path&&!personalLibrary)await supabase.storage.from("shooting-grid-videos").remove([path]);
       patchGrid({movement_video_url:null});toast("Vidéo retirée.");
     }catch(e){console.error(e);toast("Impossible de retirer la vidéo.")}finally{setVideoBusy(false)}
   }
@@ -534,32 +541,39 @@ export default function TeamShootingGrids({
     setSaving(true);
     try{
       const {error}=await supabase.from(tables.grids).update({
-        name:grid.name.trim()||"Grille de tir",
-        description:personalLibrary?(grid.description?.trim()||""):(grid.description?.trim()||null),
+        ...(layoutEditable ? {
+          name: grid.name.trim() || "Grille de tir",
+          description: personalLibrary ? (grid.description?.trim() || "") : (grid.description?.trim() || null),
+        } : {}),
+        ...(layoutEditable && (personalLibrary || scopeType === "team") ? { specialty: grid.specialty ?? null } : {}),
         input_mode:grid.input_mode,
         fixed_value:Math.max(1,safeInt(grid.fixed_value)),
         updated_at:new Date().toISOString()
       }).eq("id",grid.id);
       if(error)throw error;
 
-      for(let i=0;i<rows.length;i++){
+      for(let i=0;layoutEditable&&i<rows.length;i++){
         const row=rows[i];
         const {error:re}=await supabase.from(tables.rows).update({name:row.name.trim()||`Position ${i+1}`,sort_order:i}).eq("id",row.id);
         if(re)throw re;
+      }
+      if (personalLibrary) {
+        const {error: publicationError} = await supabase.from(tables.grids).update({is_published: Boolean(grid.is_published)}).eq("id",grid.id);
+        if (publicationError) throw publicationError;
       }
       await loadGrids(grid.id);toast("Modèle enregistré ✓");
     }catch(e){console.error(e);toast("Erreur pendant l'enregistrement.")}finally{setSaving(false)}
   }
 
   async function addRow(){
-    if(!grid||!canEdit)return;
+    if(!grid||!layoutEditable)return;
     const {data,error}=await supabase.from(tables.rows).insert({grid_id:grid.id,name:`Position ${rows.length+1}`,sort_order:rows.length,target_attempts:grid.fixed_value}).select("id,grid_id,name,sort_order").single();
     if(error)return alert(error.message);
     setRows(cur=>[...cur,data as GridRow]);
   }
 
   async function removeRow(id:string){
-    if(!canEdit||rows.length<=1)return;
+    if(!layoutEditable||rows.length<=1)return;
     if(!window.confirm("Supprimer ce spot et tous ses résultats ?"))return;
     const {error}=await supabase.from(tables.rows).delete().eq("id",id);
     if(error)return alert(error.message);
@@ -567,7 +581,7 @@ export default function TeamShootingGrids({
   }
 
   async function moveRow(id:string,direction:-1|1){
-    if(!canEdit)return;
+    if(!layoutEditable)return;
     const index=rows.findIndex(r=>r.id===id);
     const target=index+direction;
     if(index<0||target<0||target>=rows.length)return;
@@ -591,7 +605,7 @@ export default function TeamShootingGrids({
   }
 
   async function openPlaquette(schema?: Record<string, unknown>){
-    if(!grid||typeof window==="undefined")return;
+    if(!grid||!layoutEditable||typeof window==="undefined")return;
 
     const returnUrl=new URL(window.location.href);
     returnUrl.searchParams.set("tab","shooting");
@@ -930,6 +944,12 @@ export default function TeamShootingGrids({
     <section id="shooting-grid-tool" style={{display:"grid",gap:12,scrollMarginTop:18}}>
       {message&&<div style={{position:"fixed",top:16,left:"50%",transform:"translateX(-50%)",zIndex:9999,background:"#251B18",color:"#fff",padding:"10px 17px",borderRadius:999,fontWeight:900}}>{message}</div>}
 
+      {personalLibrary && <nav aria-label="Grilles de tir" style={{display:"flex",gap:8}}>
+        <button type="button" aria-pressed={libraryTab==="public"} onClick={()=>setLibraryTab("public")} style={libraryTab==="public"?primary:secondary}>Grilles publiques</button>
+        <button type="button" aria-pressed={libraryTab==="mine"} onClick={()=>setLibraryTab("mine")} style={libraryTab==="mine"?primary:secondary}>Mes grilles de tir</button>
+      </nav>}
+      {personalLibrary && libraryTab==="public" ? <PublicShootingGrids ownerId={userId} /> : <>
+      {personalLibrary && <PublicShootingGrids ownerId={userId} favorites />}
       <div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"center",flexWrap:"wrap"}}>
         <div>
           <span style={eyebrow}>{libraryOnly?"MES DOCUMENTS · GRILLES DE TIR":"GRILLES DE TIR · ÉQUIPE"}</span>
@@ -1006,8 +1026,24 @@ export default function TeamShootingGrids({
                   <span style={eyebrow}>CRÉATION DU MODÈLE</span>
                   <h3 style={title}>Comment fonctionne cette grille ?</h3>
 
-                  <label style={field}><span>Nom de la grille</span><input value={grid.name} onChange={e=>patchGrid({name:e.target.value})} disabled={!canEdit}/></label>
-                  <label style={field}><span>Description / consigne</span><textarea value={grid.description||""} onChange={e=>patchGrid({description:e.target.value})} placeholder="Ex. 5 spots à 3pts, déplacement après chaque série…" disabled={!canEdit}/></label>
+                  <label style={field}><span>Nom de la grille</span><input value={grid.name} onChange={e=>patchGrid({name:e.target.value})} disabled={!layoutEditable}/></label>
+                  <label style={field}><span>Description / consigne</span><textarea value={grid.description||""} onChange={e=>patchGrid({description:e.target.value})} placeholder="Ex. 5 spots à 3pts, déplacement après chaque série…" disabled={!layoutEditable}/></label>
+
+                  {layoutEditable && (personalLibrary || scopeType === "team") && (
+                    <label style={field}><span>Thème spécifique</span>
+                      <select value={grid.specialty ?? ""} onChange={event=>patchGrid({specialty:(event.target.value as Specialty) || null})}>
+                        <option value="">Aucun thème spécifique</option>
+                        {Object.entries(specialties).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {personalLibrary && (
+                    <label style={{display:"flex",alignItems:"center",gap:8,marginBottom:12}}>
+                      <input type="checkbox" checked={Boolean(grid.is_published)} onChange={event=>patchGrid({is_published:event.target.checked})} disabled={!canEdit} />
+                      Publier dans les grilles publiques
+                    </label>
+                  )}
+                  {grid.public_source_id && <p style={{color:MUTED,fontSize:12}}>Grille publique ajoutée à l’équipe. Les positions et les schémas sont verrouillés. Tu peux modifier l’objectif de tir.</p>}
 
                   <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
                     <button type="button" onClick={()=>canEdit&&patchGrid({input_mode:"fixed_attempts"})} style={{...modeCard,...(grid.input_mode==="fixed_attempts"?modeActive:{})}}>
@@ -1028,18 +1064,18 @@ export default function TeamShootingGrids({
                   <div style={{marginTop:10}}>
                     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8}}>
                       <div><span style={eyebrow}>POSITIONS / SPOTS</span><strong style={{display:"block",color:TEXT,fontSize:13,marginTop:3}}>Colonnes du futur tableau</strong></div>
-                      {canEdit&&<div style={{display:"flex",gap:6}}><button onClick={addRow} style={secondary}>+ Spot</button><button disabled={!selectedRowId} onClick={()=>selectedRowId&&removeRow(selectedRowId).then(()=>setSelectedRowId(""))} style={{...danger,opacity:selectedRowId?1:.4}}>Supprimer la ligne sélectionnée</button></div>}
+                      {layoutEditable&&<div style={{display:"flex",gap:6}}><button onClick={addRow} style={secondary}>+ Spot</button><button disabled={!selectedRowId} onClick={()=>selectedRowId&&removeRow(selectedRowId).then(()=>setSelectedRowId(""))} style={{...danger,opacity:selectedRowId?1:.4}}>Supprimer la ligne sélectionnée</button></div>}
                     </div>
                     <div style={{display:"grid",gap:5,marginTop:7}}>
                       {rows.map((row,i)=><div key={row.id} onClick={()=>setSelectedRowId(row.id)} className="shooting-spot-row" style={{display:"grid",gridTemplateColumns:"32px 112px minmax(0,1fr) 72px",gap:6,alignItems:"center",padding:4,borderRadius:9,cursor:"pointer",outline:selectedRowId===row.id?`2px solid ${GOLD}`:"2px solid transparent",background:selectedRowId===row.id?"#FFF9EE":"transparent"}}>
                         <span style={{width:28,height:28,borderRadius:8,background:"#FFF4DE",color:BORDEAUX,display:"grid",placeItems:"center",fontWeight:1000}}>{i+1}</span>
                         <select aria-label={`Catégorie de ${spotLabel(row.name)}`} value={shotGroup(row.name)}
                           onChange={e=>setRows(cur=>cur.map(r=>r.id===row.id?{...r,name:withShotGroup(r.name,e.target.value as ShotGroup)}:r))}
-                          disabled={!canEdit} style={{...input,padding:"8px 6px",fontSize:10,fontWeight:900,color:BORDEAUX}}>
+                          disabled={!layoutEditable} style={{...input,padding:"8px 6px",fontSize:10,fontWeight:900,color:BORDEAUX}}>
                           {SHOT_GROUPS.map(g=><option key={g.value} value={g.value}>{g.label}</option>)}
                         </select>
-                        <input value={spotLabel(row.name)} onChange={e=>setRows(cur=>cur.map(r=>r.id===row.id?{...r,name:withShotGroup(e.target.value,shotGroup(r.name))}:r))} disabled={!canEdit} style={input}/>
-                        {canEdit&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:4}}>
+                        <input value={spotLabel(row.name)} onChange={e=>setRows(cur=>cur.map(r=>r.id===row.id?{...r,name:withShotGroup(e.target.value,shotGroup(r.name))}:r))} disabled={!layoutEditable} style={input}/>
+                        {layoutEditable&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:4}}>
                           <button type="button" title="Monter ce spot" aria-label={`Monter ${row.name}`} disabled={i===0} onClick={()=>void moveRow(row.id,-1)} style={{...orderButton,opacity:i===0?0.35:1}}>↑</button>
                           <button type="button" title="Descendre ce spot" aria-label={`Descendre ${row.name}`} disabled={i===rows.length-1} onClick={()=>void moveRow(row.id,1)} style={{...orderButton,opacity:i===rows.length-1?0.35:1}}>↓</button>
                         </div>}
@@ -1056,17 +1092,17 @@ export default function TeamShootingGrids({
                 <div style={card}>
                   <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"start"}}>
                     <div><span style={eyebrow}>SCHÉMA DE LA GRILLE</span><h3 style={title}>{grid.court_schema_url?"Tes schémas Plaquette":"Demi-terrain Plaquette"}</h3></div>
-                    {canEdit&&<button onClick={()=>void openPlaquette()} style={secondary}>✏️ Ajouter un schéma dans Plaquette</button>}
+                    {layoutEditable&&<button onClick={()=>void openPlaquette()} style={secondary}>✏️ Ajouter un schéma dans Plaquette</button>}
                   </div>
-                  {shootingGridImages(grid).length?<ShootingGridMedia grid={{court_schema_url:grid.court_schema_url,court_schema_data:grid.court_schema_data}} onEdit={canEdit ? openPlaquette : undefined}/>:<CourtPreview image={null}/>}
-                  <div style={{marginTop:8,color:MUTED,fontSize:10,lineHeight:1.45}}>
+                  {shootingGridImages(grid).length?<ShootingGridMedia grid={{court_schema_url:grid.court_schema_url,court_schema_data:grid.court_schema_data}} onEdit={layoutEditable ? openPlaquette : undefined}/>:<CourtPreview image={null}/>}
+                  {layoutEditable && <div style={{marginTop:8,color:MUTED,fontSize:10,lineHeight:1.45}}>
                     Le bouton ouvre directement <b>Plaquette MyBasket</b>. Place tes spots sur le demi-terrain puis clique sur <b>Insérer dans la grille de tir</b> : le dessin revient ici et reste sauvegardé avec la grille.
-                  </div>
+                  </div>}
 
                   <div style={{marginTop:14,paddingTop:12,borderTop:`1px solid ${BORDER}`}}>
                     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
                       <div><span style={eyebrow}>VIDÉO / DÉPLACEMENTS</span><strong style={{display:"block",color:TEXT,fontSize:13,marginTop:3}}>Montrer comment réaliser la grille</strong></div>
-                      {canEdit&&<div style={{display:"flex",gap:6}}>
+                      {layoutEditable&&<div style={{display:"flex",gap:6}}>
                         <input ref={movementVideoInput} type="file" accept="video/*" hidden onChange={e=>void uploadMovementVideo(e.target.files?.[0]||null)}/>
                         <button type="button" disabled={videoBusy} onClick={()=>movementVideoInput.current?.click()} style={secondary}>🎬 {grid.movement_video_url?"Remplacer la vidéo":"Ajouter une vidéo"}</button>
                         {grid.movement_video_url&&<button type="button" disabled={videoBusy} onClick={()=>void removeMovementVideo()} style={danger}>× Retirer</button>}
@@ -1075,7 +1111,7 @@ export default function TeamShootingGrids({
                     {grid.movement_video_url?(
                       <video src={grid.movement_video_url} controls playsInline preload="metadata" style={{width:"100%",maxHeight:260,marginTop:9,borderRadius:12,background:"#111",display:"block"}}/>
                     ):(
-                      <button type="button" disabled={!canEdit||videoBusy} onClick={()=>movementVideoInput.current?.click()} style={{width:"100%",minHeight:82,marginTop:9,border:`1px dashed ${GOLD}`,borderRadius:12,background:"#FCF8F3",color:BORDEAUX,fontWeight:900,cursor:canEdit?"pointer":"default"}}>🎬 Ajouter une vidéo des déplacements</button>
+                      <button type="button" disabled={!layoutEditable||videoBusy} onClick={()=>movementVideoInput.current?.click()} style={{width:"100%",minHeight:82,marginTop:9,border:`1px dashed ${GOLD}`,borderRadius:12,background:"#FCF8F3",color:BORDEAUX,fontWeight:900,cursor:layoutEditable?"pointer":"default"}}>🎬 Ajouter une vidéo des déplacements</button>
                     )}
                     <div style={{fontSize:9,color:MUTED,marginTop:6}}>Vidéo facultative · MP4/MOV/WebM · 250 Mo maximum. Elle reste attachée à cette grille.</div>
                   </div>
@@ -1201,6 +1237,7 @@ export default function TeamShootingGrids({
           .shooting-tabs button { flex: 1 1 150px; }
         }
       `}</style>
+      </>}
     </section>
   );
 }
