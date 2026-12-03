@@ -166,16 +166,6 @@ export default function TeamUnifiedChrome({children}:{children:ReactNode}){
         .teamUnifiedChrome .team-tabs button svg{display:none!important}
         .teamUnifiedChrome .team-tabs button::before{width:18px;flex:0 0 18px;text-align:center;font-size:16px}
         .teamUnifiedChrome .team-tabs .team-back-tab::before{content:"←";font-size:18px;font-weight:1000}
-        .teamUnifiedChrome .team-tabs button:nth-child(2)::before{content:"👥"}
-        .teamUnifiedChrome .team-tabs button:nth-child(3)::before{content:"🗓️"}
-        .teamUnifiedChrome .team-tabs button:nth-child(4)::before{content:"🧑"}
-        .teamUnifiedChrome .team-tabs button:nth-child(5)::before{content:"📝"}
-        .teamUnifiedChrome .team-tabs button:nth-child(6)::before{content:"🏀"}
-        .teamUnifiedChrome .team-tabs button:nth-child(7)::before{content:"📈"}
-        .teamUnifiedChrome .team-tabs button:nth-child(8)::before{content:"📁"}
-        .teamUnifiedChrome .team-tabs button:nth-child(9)::before{content:"📅"}
-        .teamUnifiedChrome .team-tabs button:nth-child(10)::before{content:"📊"}
-        .teamUnifiedChrome .team-tabs button:nth-child(11)::before{content:"📋"}
 
         .teamUnifiedChrome .tl-hero{
           border-radius:14px!important;
