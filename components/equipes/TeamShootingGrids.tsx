@@ -8,7 +8,7 @@ import ShootingComparison from "@/components/shooting/ShootingComparison";
 
 import { appendShootingGridSchemas, shootingGridImages } from "@/lib/shooting-grid-media";
 import { getPlaquetteTransfer, removePlaquetteTransfer, setPlaquetteTransfer } from "@/lib/plaquette-transfer";
-import PublicShootingGrids, { specialties, type Specialty } from "@/components/shooting/PublicShootingGrids";
+import PublicShootingGrids, { ShootingThemePills, specialties, type Specialty } from "@/components/shooting/PublicShootingGrids";
 import ShootingGridMedia from "@/components/shooting/ShootingGridMedia";
 
 type InputMode = "fixed_attempts" | "fixed_makes";
@@ -283,6 +283,8 @@ export default function TeamShootingGrids({
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
   const [shootingView,setShootingView]=useState<"editor"|"library">("editor");
+  const [createThemeOpen, setCreateThemeOpen] = useState(false);
+  const [newSpecialty, setNewSpecialty] = useState<Specialty | "">("");
   const [libraryTab, setLibraryTab] = useState<"public" | "mine">("mine");
   const [message,setMessage]=useState("");
   const [recapMode,setRecapMode]=useState<"average"|"total">("average");
@@ -404,18 +406,47 @@ export default function TeamShootingGrids({
     })();
   },[loadGrids,supabase,teamId,scopeType,effectiveScopeId]);
 
-  async function createGrid(){
+  function requestCreateGrid() {
+    if (personalLibrary || scopeType === "team") {
+      setNewSpecialty("");
+      setCreateThemeOpen(true);
+    } else {
+      void createGrid("");
+    }
+  }
+
+  async function createGrid(specialty: Specialty | ""){
     if(!canEdit||!userId)return;
     setSaving(true);
     try{
+      let publish = false;
+      if (personalLibrary) {
+        const { data: profile, error: roleError } = await supabase.from("profiles").select("platform_role,status").eq("id", userId).maybeSingle();
+        if (roleError) throw roleError;
+        publish = profile?.platform_role === "ceo" && profile.status !== "suspended";
+      }
       const {data:g,error}=await supabase.from(tables.grids).insert({
         ...(scopeType==="institution"?(personalLibrary?{}:{structure_id:effectiveScopeId}):{team_id:teamId}),owner_id:userId,name:"Nouvelle grille de tir",description:"",
-        input_mode:"fixed_attempts",fixed_value:10
+        input_mode:"fixed_attempts",fixed_value:10,
+        ...(personalLibrary || scopeType === "team" ? {specialty: specialty || null} : {})
       }).select("*").single();
       if(error)throw error;
       const {error:rowError}=await supabase.from(tables.rows).insert(DEFAULT_ROWS.map((name,i)=>({grid_id:g.id,name,sort_order:i,target_attempts:10})));
-      if(rowError)throw rowError;
-      await loadGrids(g.id);setShootingView("editor");setSessionPlayers({});setResults({});toast("Nouvelle grille vierge créée.");
+      if(rowError){
+        await supabase.from(tables.grids).delete().eq("id",g.id);
+        throw rowError;
+      }
+      setCreateThemeOpen(false);
+      if (publish) {
+        const { error: publicationError } = await supabase.from(tables.grids).update({ is_published: true }).eq("id", g.id);
+        if (publicationError) {
+          await loadGrids(g.id);
+          setShootingView("editor");
+          toast("Grille créée. La publication automatique a échoué.");
+          return;
+        }
+      }
+      await loadGrids(g.id);setShootingView("editor");setSessionPlayers({});setResults({});toast(publish ? "Grille créée et publiée." : "Nouvelle grille vierge créée.");
     }catch(e){console.error(e);toast("Impossible de créer la grille.")}finally{setSaving(false)}
   }
 
@@ -944,9 +975,9 @@ export default function TeamShootingGrids({
     <section id="shooting-grid-tool" style={{display:"grid",gap:12,scrollMarginTop:18}}>
       {message&&<div style={{position:"fixed",top:16,left:"50%",transform:"translateX(-50%)",zIndex:9999,background:"#251B18",color:"#fff",padding:"10px 17px",borderRadius:999,fontWeight:900}}>{message}</div>}
 
-      {personalLibrary && <nav aria-label="Grilles de tir" style={{display:"flex",gap:8}}>
-        <button type="button" aria-pressed={libraryTab==="public"} onClick={()=>setLibraryTab("public")} style={libraryTab==="public"?primary:secondary}>Grilles publiques</button>
-        <button type="button" aria-pressed={libraryTab==="mine"} onClick={()=>setLibraryTab("mine")} style={libraryTab==="mine"?primary:secondary}>Mes grilles de tir</button>
+      {personalLibrary && <nav aria-label="Grilles de tirs" style={{display:"flex",gap:8}}>
+        <button type="button" aria-pressed={libraryTab==="public"} onClick={()=>setLibraryTab("public")} style={{...chip,...(libraryTab==="public"?activeChip:{})}}>Grilles publiques</button>
+        <button type="button" aria-pressed={libraryTab==="mine"} onClick={()=>setLibraryTab("mine")} style={{...chip,...(libraryTab==="mine"?activeChip:{})}}>Grilles de tirs</button>
       </nav>}
       {personalLibrary && libraryTab==="public" ? <PublicShootingGrids ownerId={userId} /> : <>
       {personalLibrary && <PublicShootingGrids ownerId={userId} favorites />}
@@ -963,28 +994,37 @@ export default function TeamShootingGrids({
         </div>
       </div>
 
+      {createThemeOpen && <div style={card}>
+        <h3 style={title}>Nouvelle grille de tir</h3>
+        <ShootingThemePills value={newSpecialty} onChange={setNewSpecialty} />
+        <div style={{display:"flex",gap:8,marginTop:10}}>
+          <button type="button" style={primary} disabled={saving} onClick={()=>void createGrid(newSpecialty)}>Créer la grille</button>
+          <button type="button" style={secondary} disabled={saving} onClick={()=>setCreateThemeOpen(false)}>Annuler</button>
+        </div>
+      </div>}
+
       {!grids.length?(
         <div style={empty}>
           <strong style={{color:BORDEAUX}}>Aucune grille pour cette équipe.</strong>
           <span>Crée ton premier modèle ou importe une grille déjà préparée dans Mes Documents.</span>
-          {canEdit&&<div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap",marginTop:10}}><button onClick={createGrid} disabled={saving} style={primary}>+ Créer une grille</button>{scopeType==="team"&&<button onClick={()=>void openPersonalImport()} disabled={importBusy} style={secondary}>⬇ Importer depuis Mes Documents</button>}</div>}
+          {canEdit&&<div style={{display:"flex",gap:8,justifyContent:"center",flexWrap:"wrap",marginTop:10}}><button onClick={requestCreateGrid} disabled={saving} style={primary}>+ Créer une grille</button>{scopeType==="team"&&<button onClick={()=>void openPersonalImport()} disabled={importBusy} style={secondary}>⬇ Importer depuis Mes Documents</button>}</div>}
         </div>
       ):(
         <>
           <div style={{...card,padding:"11px 12px",display:"grid",gridTemplateColumns:"minmax(220px,420px) minmax(0,1fr) auto",gap:10,alignItems:"end"}}>
             <div className="shooting-tabs" style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:10,gridColumn:"1 / -1"}}>
-              <button type="button" onClick={createGrid} disabled={saving||!canEdit} style={{...chip,...(shootingView==="editor"?activeChip:{})}}>＋ Nouvelle grille</button>
+              <button type="button" onClick={requestCreateGrid} disabled={saving||!canEdit} style={{...chip,...(shootingView==="editor"?activeChip:{})}}>＋ Nouvelle grille</button>
               <button type="button" onClick={()=>setShootingView("library")} style={{...chip,...(shootingView==="library"?activeChip:{})}}>📚 Grilles de tir créées ({grids.length})</button>
             </div>
             {shootingView==="library"&&(
               <div style={{...card,marginBottom:12,width:"100%",boxSizing:"border-box",gridColumn:"1 / -1"}}>
-                <span style={eyebrow}>MES GRILLES DE TIR</span>
+                <span style={eyebrow}>GRILLES DE TIRS</span>
                 <h3 style={title}>{libraryOnly?"Consulte, modifie ou supprime une grille":"Choisis une grille liée à cette équipe"}</h3>
                 <div className="shooting-library" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,300px),1fr))",gap:18}}>
                   {grids.map(g=>(
                     <article key={g.id} style={{position:"relative",textAlign:"left",border:`1px solid ${g.id===selectedGridId?GOLD:BORDER}`,borderRadius:16,background:g.id===selectedGridId?"#FFFCF5":"#fff",padding:18,minWidth:0}}>
                       <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"start"}}>
-                        <div><h3 style={{color:BORDEAUX,fontSize:21,margin:"0 0 6px"}}>{g.name}</h3><p style={{color:MUTED,fontSize:12,margin:0,lineHeight:1.5}}>{g.description||"Aucune consigne"}</p></div>
+                        <div><h3 style={{color:BORDEAUX,fontSize:21,margin:"0 0 6px"}}>{g.name}</h3>{g.specialty && <span style={{...chip,display:"inline-block",fontSize:10,marginBottom:6}}>{specialties[g.specialty]}</span>}<p style={{color:MUTED,fontSize:12,margin:0,lineHeight:1.5}}>{g.description||"Aucune consigne"}</p></div>
                         {canEdit&&<details style={{position:"relative"}}><summary aria-label={`Options de ${g.name}`} style={{cursor:"pointer",fontSize:20,color:BORDEAUX,listStyle:"none"}}>⋯</summary><div style={{position:"absolute",right:0,top:26,zIndex:2,background:"white",padding:10,border:`1px solid ${BORDER}`,borderRadius:10,minWidth:150,display:"grid",gap:8}}>{scopeType==="team"&&g.share_enabled&&<button type="button" onClick={()=>void disableShareLink(g)} style={secondary}>Désactiver le lien</button>}<button type="button" onClick={()=>void deleteGrid(g)} style={danger}>Supprimer la grille</button></div></details>}
                       </div>
                       <div style={{marginTop:14,display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,140px),1fr))",gap:8}}>{shootingGridImages(g).map((image,i)=><a key={`${i}:${image}`} href={image} target="_blank" rel="noreferrer" style={{textDecoration:"none",color:MUTED}}><img src={image} alt={`Schéma ${i+1} de ${g.name}`} style={{display:"block",width:"100%",height:170,objectFit:"contain",borderRadius:9,background:SOFT,border:`1px solid ${BORDER}`}}/><span style={{display:"block",fontSize:10,marginTop:4}}>Schéma {i+1}</span></a>)}{!shootingGridImages(g).length&&<div style={{height:170,display:"grid",placeItems:"center",borderRadius:9,background:SOFT,color:MUTED,fontSize:12}}>Aucun schéma associé</div>}</div>
@@ -1014,7 +1054,7 @@ export default function TeamShootingGrids({
             <div style={{color:MUTED,fontSize:10,lineHeight:1.45,paddingBottom:4}}>
               <b style={{color:TEXT}}>{libraryOnly?"Mes modèles personnels.":"Grilles de cette équipe."}</b> {libraryOnly?"Tu peux les modifier ici puis les importer dans une équipe.":"Toute grille créée ici reste liée uniquement à cette équipe ; l’import depuis Mes Documents crée une copie pour cette équipe."}
             </div>
-            {canEdit&&<button onClick={createGrid} disabled={saving} style={primary}>{libraryOnly?"+ Créer une grille dans Mes Documents":"+ Créer une grille pour cette équipe"}</button>}
+            {canEdit&&<button onClick={requestCreateGrid} disabled={saving} style={primary}>{libraryOnly?"+ Créer une grille dans Mes Documents":"+ Créer une grille pour cette équipe"}</button>}
             </>)}
           </div>
 
@@ -1030,12 +1070,9 @@ export default function TeamShootingGrids({
                   <label style={field}><span>Description / consigne</span><textarea value={grid.description||""} onChange={e=>patchGrid({description:e.target.value})} placeholder="Ex. 5 spots à 3pts, déplacement après chaque série…" disabled={!layoutEditable}/></label>
 
                   {layoutEditable && (personalLibrary || scopeType === "team") && (
-                    <label style={field}><span>Thème spécifique</span>
-                      <select value={grid.specialty ?? ""} onChange={event=>patchGrid({specialty:(event.target.value as Specialty) || null})}>
-                        <option value="">Aucun thème spécifique</option>
-                        {Object.entries(specialties).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-                      </select>
-                    </label>
+                    <div style={field}><span>Thème spécifique</span>
+                      <ShootingThemePills value={grid.specialty ?? ""} onChange={specialty=>patchGrid({specialty:specialty || null})} />
+                    </div>
                   )}
                   {personalLibrary && (
                     <label style={{display:"flex",alignItems:"center",gap:8,marginBottom:12}}>

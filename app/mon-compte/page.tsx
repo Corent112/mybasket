@@ -1402,7 +1402,7 @@ return (
             <div>
               <div className="mc-equipes-head"><div><h2>Mes Documents</h2><p>Retrouve tes papiers, tes modèles de grilles de tir et tes autres documents.</p></div></div><div className="mc-equipes-tabs">
                 <button type="button" className={documentsTab==='papers'?'active':''} onClick={()=>setDocumentsTab('papers')}>📄 Mes papiers</button>
-                <button type="button" className={documentsTab==='shooting'?'active':''} onClick={()=>setDocumentsTab('shooting')}>🏀 Mes grilles de tir</button>
+                <button type="button" className={documentsTab==='shooting'?'active':''} onClick={()=>setDocumentsTab('shooting')}>🏀 Grilles de tirs</button>
                 <button type="button" className={documentsTab==='other'?'active':''} onClick={()=>setDocumentsTab('other')}>••• Autres</button>
               </div>
               {documentsTab==='papers'&&<MesPapiers />}
