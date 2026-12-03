@@ -123,7 +123,7 @@ function isLoss(match: MatchRow) {
 function normalizeHighlightKey(action: ActionRow) {
   if(readHighlightIdentity(action.temps_fort))return String(action.temps_fort);
   const inbound = String(action.inbound || "").toLowerCase();
-  const tempsFort = String(action.temps_fort || "").toLowerCase();
+  const tempsFort = String(action.temps_fort || "").trim().toLowerCase();
 
   if (inbound === "blob") return "blob";
   if (inbound === "slob") return "slob";
@@ -141,7 +141,7 @@ function normalizeHighlightKey(action: ActionRow) {
   if (tempsFort === "blob") return "blob";
   if (tempsFort === "slob") return "slob";
 
-  return tempsFort || "jeu-place";
+  return tempsFort || "untagged";
 }
 
 function pointsOfAction(action: ActionRow) {
@@ -233,7 +233,7 @@ function buildHighlightStats(actions: ActionRow[]) {
 
   actions.forEach((action) => {
     const key = normalizeHighlightKey(action);
-    if(!byHighlight[key])byHighlight[key]=emptyHighlight({key,label:highlightLabel(key)});
+    if(!byHighlight[key])byHighlight[key]=emptyHighlight({key,label:key === "untagged" ? "Sans temps fort" : highlightLabel(key)});
     addAction(byHighlight[key], action);
   });
 
@@ -517,10 +517,11 @@ export default function StatsTempsFortsModule() {
   }, [actionsByMatch, selectedMatches]);
 
   const insights = useMemo(() => {
-    const mostEfficient = [...performanceRows].sort((a, b) => b.ppp - a.ppp)[0];
-    const mostUsed = [...performanceRows].sort((a, b) => b.poss - a.poss)[0];
-    const biggestDiff = [...winLossRows].sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))[0];
-    const mostTurnovers = [...performanceRows].sort((a, b) => b.tovPct - a.tovPct)[0];
+    const taggedRows = performanceRows.filter(row => row.key !== "untagged");
+    const mostEfficient = taggedRows.slice().sort((a, b) => b.ppp - a.ppp)[0];
+    const mostUsed = taggedRows.slice().sort((a, b) => b.poss - a.poss)[0];
+    const biggestDiff = winLossRows.filter(row => row.key !== "untagged").sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))[0];
+    const mostTurnovers = taggedRows.slice().sort((a, b) => b.tovPct - a.tovPct)[0];
 
     return {
       mostEfficient,

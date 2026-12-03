@@ -42,6 +42,9 @@ type PlayerStatRow = {
   blk: number | null;
   turnovers: number | null;
   pf: number | null;
+  fd?: number | null;
+  fouls_drawn?: number | null;
+  plus_minus?: number | null;
   present: boolean | null;
 };
 
@@ -278,78 +281,59 @@ export async function downloadMatchPdf(
   match: Pick<MatchRow, "id" | "opponent" | "match_date" | "us_score" | "them_score" | "per_q" | "minutes_by_player">,
   kind: "report" | "boxscore",
 ) {
-  const [{ jsPDF }, response] = await Promise.all([
-    import("jspdf"),
+  const [response, { downloadSavedLiveMatchPdf }] = await Promise.all([
     supabase.from("match_player_stats").select("*").eq("team_id", teamId).eq("match_id", match.id),
+    import("@/components/prise-stats-pro/PriseStatsPro"),
   ]);
   if (response.error) throw response.error;
   const rows = ((response.data ?? []) as PlayerStatRow[]).filter(row => row.present !== false);
   const ids = [...new Set(rows.flatMap(row => row.player_id ? [row.player_id] : []))];
-  const names = new Map<string, string>();
+  const names = new Map<string, PlayerNameRow>();
   if (ids.length) {
     const players = await supabase.from("players").select("*").in("id", ids);
     if (players.error) throw players.error;
-    for (const player of (players.data ?? []) as PlayerNameRow[]) names.set(player.id, playerName(player));
+    for (const player of (players.data ?? []) as PlayerNameRow[]) names.set(player.id, player);
   }
-  const label = (id: string | null) => names.get(id ?? "") || "Joueur à identifier";
-  const doc = new jsPDF(kind === "boxscore" ? "landscape" : "portrait");
-  doc.setTextColor("#6B1A2C"); doc.setFontSize(18);
-  const title = kind === "report" ? "Rapport du match" : "Box-score joueurs";
-  doc.text(title, 14, 17);
-  doc.setFontSize(12);
-  doc.text(`${match.opponent || "Adversaire"}  ·  ${n(match.us_score)}–${n(match.them_score)}  ·  ${formatDate(match.match_date)}`, 14, 26);
-  let lastTableY = 28;
-  function table({ startY, head, body }: { startY: number; head: string[][]; body: (string | number)[][] }) {
-    const pageWidth = doc.internal.pageSize.getWidth() - 28;
-    const pageHeight = doc.internal.pageSize.getHeight();
-    const columns = head[0].length;
-    const firstWidth = columns > 4 ? 47 : pageWidth / columns;
-    const otherWidth = (pageWidth - firstWidth) / (columns - 1);
-    let y = startY;
-    function draw(cells: (string | number)[], header: boolean) {
-      doc.setFontSize(columns > 4 ? 8 : 10);
-      doc.setFont("helvetica", header ? "bold" : "normal");
-      doc.setTextColor(header ? "#ffffff" : "#26202a");
-      if (header) { doc.setFillColor("#6B1A2C"); doc.rect(14, y, pageWidth, 7, "F"); }
-      for (const [index, cell] of cells.entries()) {
-        const x = index ? 14 + firstWidth + (index - 1) * otherWidth : 14;
-        const width = index ? otherWidth : firstWidth;
-        const line = doc.splitTextToSize(String(cell), width - 3)[0] ?? "";
-        doc.text(line, x + 1.5, y + 4.6);
-      }
-      y += 7;
-    }
-    if (y + 14 > pageHeight - 14) { doc.addPage(); y = 16; }
-    draw(head[0], true);
-    for (const row of body) {
-      if (y + 7 > pageHeight - 14) { doc.addPage(); y = 16; draw(head[0], true); }
-      draw(row, false);
-    }
-    lastTableY = y;
-  }
+  const label = (id: string | null) => {
+    const player = names.get(id ?? "");
+    return player ? playerName(player) : "Joueur à identifier";
+  };
+  const secondsByPlayer = new Map(rows.map(row => [row.player_id, row.minutes_seconds]));
+  if (await downloadSavedLiveMatchPdf({
+    matchId: match.id, teamId, us: n(match.us_score), them: n(match.them_score), kind,
+    players: ids.map(id => ({
+      id, name: label(id), num: names.get(id)?.num ?? names.get(id)?.numero,
+      seconds: match.minutes_by_player?.[id] ?? secondsByPlayer.get(id),
+    })),
+  })) return;
+
+  if (kind === "report") throw new Error("Le rapport complet nécessite un match codé dans Stats Live.");
+  if (!rows.length) throw new Error("Aucune statistique joueur disponible pour ce match.");
+
+  // Les feuilles importées contiennent les statistiques, sans le détail des actions.
+  const { exportMatchBoxscorePdf } = await import("@/lib/analytics/export-match-boxscore-pdf");
   const total = addPlayerRows(rows);
-  if (kind === "report") {
-    const quarters = Object.entries(match.per_q ?? {}).sort(([a], [b]) => Number(a) - Number(b));
-    if (quarters.length) table({ startY: 33, head: [["Période", "Équipe", "Adversaire"]],
-      body: quarters.map(([period, q]) => [period, n(q.us), n(q.them)]) });
-    const y = lastTableY;
-    table({ startY: y + 6, head: [["Indicateur", "Équipe"]],
-      body: rows.length ? [["2 points", `${total.p2m}/${total.p2a}`], ["3 points", `${total.p3m}/${total.p3a}`],
-        ["Lancers francs", `${total.ftm}/${total.fta}`], ["Rebonds", total.reb], ["Passes décisives", total.ast],
-        ["Ballons perdus", total.turnovers], ["Interceptions", total.stl]]
-        : [["Box-score", "Aucune statistique joueur disponible"]],
-    });
-  } else {
-    table({ startY: 33, head: [["Joueur", "Temps", "PTS", "2 pts", "3 pts", "LF", "RO", "RD", "REB", "PD", "INT", "CTR", "BP", "FP"]],
-      body: [...rows].sort((a, b) => label(a.player_id).localeCompare(label(b.player_id), "fr")).map(row => [
+  const evaluation = (row: PlayerStatRow) => {
+    const stats = [row.pts, row.reb, row.ast, row.stl, row.blk, row.p2a, row.p2m, row.p3a, row.p3m, row.fta, row.ftm, row.turnovers, row.pf];
+    if (stats.some(stat => stat == null)) return "—";
+    return n(row.pts) + n(row.reb) + n(row.ast) + n(row.stl) + n(row.blk)
+      - (n(row.p2a) - n(row.p2m)) - (n(row.p3a) - n(row.p3m)) - (n(row.fta) - n(row.ftm))
+      - n(row.turnovers) - n(row.pf);
+  };
+  await exportMatchBoxscorePdf({
+    team: "Équipe", opponent: match.opponent || "Adversaire", date: match.match_date || "",
+    us: n(match.us_score), them: n(match.them_score),
+    rows: [
+      ...rows.map(row => ({ cells: [
         label(row.player_id), formatBoxMinutes(row.player_id ? match.minutes_by_player?.[row.player_id] ?? row.minutes_seconds ?? null : row.minutes_seconds ?? null),
         row.pts ?? "—", `${row.p2m ?? "—"}/${row.p2a ?? "—"}`, `${row.p3m ?? "—"}/${row.p3a ?? "—"}`, `${row.ftm ?? "—"}/${row.fta ?? "—"}`,
-        row.off_reb ?? "—", row.def_reb ?? "—", row.reb ?? "—", row.ast ?? "—", row.stl ?? "—", row.blk ?? "—", row.turnovers ?? "—", row.pf ?? "—",
-      ]) });
-    if (!rows.length) doc.text("Aucune statistique joueur disponible.", 14, 50);
-  }
-  const opponent = (match.opponent || "match").replace(/[^a-z0-9-]+/gi, "-");
-  doc.save(`${kind}-${opponent}-${match.match_date || "match"}.pdf`);
+        row.off_reb ?? "—", row.def_reb ?? "—", row.reb ?? "—", row.ast ?? "—", row.stl ?? "—", row.blk ?? "—",
+        row.turnovers ?? "—", row.fd ?? row.fouls_drawn ?? "—", row.pf ?? "—", evaluation(row), row.plus_minus ?? "—",
+      ] })),
+      { summary: "team", cells: ["ÉQUIPE", "—", n(match.us_score), `${total.p2m}/${total.p2a}`, `${total.p3m}/${total.p3a}`, `${total.ftm}/${total.fta}`, total.off, total.def, total.reb, total.ast, total.stl, total.blk, total.turnovers, "—", total.pf, "—", "—"] },
+      { summary: "opponent", cells: ["ÉQUIPE ADVERSE", "—", n(match.them_score), ...Array<string>(14).fill("—")] },
+    ],
+  });
 }
 
 export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: string; onDeleted?: () => void }) {
@@ -370,7 +354,7 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
       await downloadMatchPdf(supabase, teamId, match, kind);
     } catch (error) {
       console.error("Export du match", error);
-      setExportError("Le téléchargement a échoué. Réessaie.");
+      setExportError(error instanceof Error ? error.message : "Le téléchargement a échoué. Réessaie.");
     } finally { setExportingId(""); }
   }
 
