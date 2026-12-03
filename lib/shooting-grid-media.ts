@@ -28,7 +28,7 @@ export function appendShootingGridSchemas(existing: any, incoming: any) {
 
 export function shootingGridSchemaForImage(grid: { court_schema_url?: string | null; court_schema_data?: any }, image: string): Record<string, unknown> | undefined {
   const data = grid.court_schema_data;
-  const schemas = Array.isArray(data?.schemaDataList) ? data.schemaDataList : [];
+  const schemas: { imageData?: string; phases?: unknown[]; schemaGroupId?: string }[] = Array.isArray(data?.schemaDataList) ? data.schemaDataList : [];
   const exact = schemas.find(schema => schema?.imageData === image && schema.phases?.length);
   if (exact) return exact;
   const grouped = schemas.find(schema => schema?.imageData === image)?.schemaGroupId;
