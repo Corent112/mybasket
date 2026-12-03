@@ -204,6 +204,25 @@ const school = require("../lib/school-timetable.ts");
     minutesKnown: 1,
   });
   assert.equal(participation.absent, undefined);
+  const startingFixtures = new Map(Array.from({ length: 8 }, (_, index) => {
+    const lineup = ["p", "a", "b", "c", `starter-${index}`];
+    return [String(index), index < 2
+      ? { imported_starting_five: lineup }
+      : { project_state: { actions: [
+          { q: 1, clock: "08:00", lineup: ["x", "a", "b", "c", "d"] },
+          { q: 1, clock: "09:57", lineup },
+          { q: 2, clock: "10:00", lineup: ["y", "a", "b", "c", "d"] },
+        ] } }];
+  }));
+  const counts = analytics.participation(
+    [...startingFixtures.keys()].map(match_id => ({ match_id, player_id: "p", present: true })),
+    startingFixtures,
+  );
+  assert.equal(counts.p.starts, 8);
+  assert.equal(Object.values(counts).reduce((sum, player) => sum + player.starts, 0), 40);
+  assert.equal(analytics.playerMatchSeconds({player_id: "p", minutes_seconds: 4080}, {}), null);
+  assert.equal(analytics.playerMatchSeconds({player_id: "p", minutes_seconds: 1290}, {project_state: {minutesByPlayer: {p: 4080}}}), 1290);
+  assert.equal(analytics.playerMatchSeconds({player_id: "p", minutes_seconds: 2600}, {project_state: {q: 5}}), 2600);
   const defensive = [
     {
       id: "a",

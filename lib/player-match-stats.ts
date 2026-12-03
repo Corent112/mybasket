@@ -1,3 +1,4 @@
+import { openingCodedFive, playerMatchSeconds, savedStartingFive } from "@/lib/analytics/matches";
 import { oneProjectPerFixture } from "@/lib/match-fixture-identity";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -36,7 +37,19 @@ export async function loadPlayerMatchStats(supabase: SupabaseClient, teamId: str
       matchOffset += page.length;
     }
   }
-  const resolvedRows=rows.map(row=>{
+  const missingOpenings = [...matchesById.values()].filter(match =>
+    match.project_status !== "draft" && match.source !== "external"
+    && !savedStartingFive(match) && !openingCodedFive(match.project_state?.actions),
+  );
+  for (let offset = 0; offset < missingOpenings.length; offset += 6) {
+    await Promise.all(missingOpenings.slice(offset, offset + 6).map(async match => {
+      const firstActions = await supabase.from("match_actions").select("quarter,clock,lineup")
+        .eq("match_id", String(match.id)).eq("quarter", 1)
+        .order("clock", { ascending: false, nullsFirst: false }).order("id").limit(15);
+      if (!firstActions.error) match.coded_opening_five = openingCodedFive(firstActions.data);
+    }));
+  }
+  const resolvedRows=rows.map((row): Record<string, any>=>{
     const state=matchesById.get(String(row.match_id))?.project_state;
     const actions=Array.isArray(state?.actions)?state.actions:[];
     const hasLineups=actions.some((action:any)=>Array.isArray(action.lineup)&&action.lineup.length>0);
@@ -44,13 +57,7 @@ export async function loadPlayerMatchStats(supabase: SupabaseClient, teamId: str
     const actionList=Array.isArray(state?.actions)?state.actions:null;
     const drawn=row.external_boxscore?.fouls_drawn??row.fpf??(actionList?actionList.filter((a:any)=>a.actionType==='faute-provoquee'&&String(a.playerId)===String(row.player_id)).length:null);
     row={...row,plus_minus:plusMinus,fpf:drawn};
-    const saved=state?.minutesByPlayer;
-    if(!saved||!Object.prototype.hasOwnProperty.call(saved,String(row.player_id)))return row;
-    const raw=saved[String(row.player_id)];
-    if(raw===null||raw===""||typeof raw==="boolean")return row;
-    const seconds=Number(raw);
-    if(!Number.isFinite(seconds)||seconds<0)return row;
-    return {...row,minutes_seconds:seconds};
+    return { ...row, minutes_seconds: playerMatchSeconds(row, matchesById.get(String(row.match_id))) };
   });
   return { rows:resolvedRows, matchesById };
 }
