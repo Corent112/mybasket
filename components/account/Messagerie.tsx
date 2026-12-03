@@ -148,7 +148,7 @@ const CSS = `
 }
 
 .msg-page h1{
-  font-family:'Alfa Slab One',serif;
+  font-family:var(--font-roboto, Arial), sans-serif;
   font-size:2.2rem;
   margin:0 0 1.5rem;
 }
@@ -378,7 +378,7 @@ const CSS = `
   background:#0F0F12;
   color:#fff;
   border-radius:999px;
-  font-family:'Alfa Slab One',serif;
+  font-family:var(--font-roboto, Arial), sans-serif;
   font-size:1rem;
   cursor:pointer;
 }

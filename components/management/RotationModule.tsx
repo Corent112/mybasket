@@ -1823,7 +1823,7 @@ const rotCss = `
     margin: 0;
     font-size: 0.95rem;
     color: var(--rot-bordeaux);
-    font-family: 'Alfa Slab One', var(--varsity, sans-serif);
+    font-family: var(--font-roboto, Arial), sans-serif;
     letter-spacing: 0.04em;
     white-space: nowrap;
   }

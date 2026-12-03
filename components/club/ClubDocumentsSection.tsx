@@ -167,7 +167,7 @@ export default function ClubDocumentsSection({ clubId }: { clubId: string }) {
       <style jsx>{`
         .docs{border:1px solid #eadfd5;border-radius:28px;background:#fff;overflow:hidden;box-shadow:0 22px 70px rgba(0,0,0,.06);font-family:Roboto,system-ui,sans-serif}
         .top{display:flex;justify-content:space-between;gap:20px;align-items:center;padding:24px;background:linear-gradient(135deg,#fff,#fff5e8);border-bottom:1px solid #eadfd5}
-        .top p{margin:0 0 6px;color:#d4a24c;font-size:.72rem;font-weight:900;letter-spacing:.12em}.top h2{margin:0;color:#6b1a2c;font-family:"Alfa Slab One",serif;font-weight:400}.top span{color:#6b7280;font-weight:700}
+        .top p{margin:0 0 6px;color:#d4a24c;font-size:.72rem;font-weight:900;letter-spacing:.12em}.top h2{margin:0;color:#6b1a2c;font-family:var(--font-roboto, Arial), sans-serif;font-weight:700}.top span{color:#6b7280;font-weight:700}
         .mainBtn,button{border:1px solid #eadfd5;background:#6b1a2c;color:white;border-radius:999px;padding:10px 14px;font-weight:900;cursor:pointer;text-decoration:none}
         .alert{margin:16px;padding:12px 14px;border-radius:14px;font-weight:900}.alert.error{background:#fff0f0;color:#b91c1c}.alert.ok{background:#f0fff4;color:#15803d}
         .body{display:grid;grid-template-columns:240px 1fr;min-height:620px}.sidebar{padding:18px;border-right:1px solid #eef2f7;background:#fffdf8;display:grid;gap:8px;align-content:start}

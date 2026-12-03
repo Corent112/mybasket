@@ -46,7 +46,7 @@
 }
 
 .brandName {
-  font-family: var(--varsity, "Alfa Slab One", Arial, sans-serif);
+  font-family: var(--varsity, var(--font-roboto, Arial), sans-serif);
   font-size: 1.35rem;
   letter-spacing: 0.02em;
 }

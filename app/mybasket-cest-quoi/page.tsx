@@ -97,7 +97,7 @@ export default function MyBasketCestQuoiPage() {
           --or: #d4a24c;
           --noir: #0f0f12;
           --gris-text: #6b6b6b;
-          --varsity: "Alfa Slab One", serif;
+          --varsity: var(--font-roboto, Arial), sans-serif;
           background: #fff;
           min-height: 100vh;
         }

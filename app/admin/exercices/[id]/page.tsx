@@ -373,7 +373,7 @@ const CSS = `
 
 .hero h1 {
   margin: 0;
-  font-family: "Alfa Slab One", Georgia, serif;
+  font-family: var(--font-roboto, Arial), sans-serif;
   font-size: clamp(2.2rem, 5vw, 4rem);
   font-weight: 400;
 }

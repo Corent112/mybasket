@@ -605,8 +605,8 @@ export default function ClubFinanceProSection({ clubId }: { clubId: string }) {
         .top h2 {
           margin: 0;
           color: #6b1a2c;
-          font-family: "Alfa Slab One", serif;
-          font-weight: 400;
+          font-family: var(--font-roboto, Arial), sans-serif;
+          font-weight: 700;
         }
         .top span {
           color: #6b7280;
@@ -683,7 +683,7 @@ export default function ClubFinanceProSection({ clubId }: { clubId: string }) {
         .hero strong {
           display: block;
           font-size: 3rem;
-          font-family: "Alfa Slab One", serif;
+          font-family: var(--font-roboto, Arial), sans-serif;
         }
         .hero span {
           font-weight: 800;

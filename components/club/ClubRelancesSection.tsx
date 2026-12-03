@@ -418,8 +418,8 @@ export default function ClubRelancesSection({
         .top h2 {
           margin: 0;
           color: var(--club-primary);
-          font-family: "Alfa Slab One", serif;
-          font-weight: 400;
+          font-family: var(--font-roboto, Arial), sans-serif;
+          font-weight: 700;
         }
 
         .top span {
