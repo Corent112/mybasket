@@ -7,6 +7,18 @@ import { createClient } from "@/lib/supabase/client";
 
 export const specialties = { interieur: "Intérieur", exterieur: "Extérieur" } as const;
 export type Specialty = keyof typeof specialties;
+export function ShootingThemePills({ value, onChange, filter = false }: {
+  value: string;
+  onChange: (value: Specialty | "") => void;
+  filter?: boolean;
+}) {
+  const options = [["", filter ? "Tous" : "Sans thème"], ...Object.entries(specialties)] as [Specialty | "", string][];
+  return <div role="group" aria-label={filter ? "Filtrer par thème" : "Thème spécifique"} style={{ display: "flex", flexWrap: "wrap", gap: 7 }}>
+    {options.map(([key, title]) => <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}
+      style={{ borderRadius: 999, border: "1px solid #6b1a2c", padding: "7px 12px", fontWeight: 800, cursor: "pointer", background: value === key ? "#6b1a2c" : "#fff", color: value === key ? "#fff" : "#6b1a2c" }}>{title}</button>)}
+  </div>;
+}
+
 type Team = { id: string; name: string };
 type Grid = {
   id: string; name: string; description: string | null; specialty: Specialty | null;
@@ -59,10 +71,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false }: { ow
   const items = favorites ? data.copies : data.grids.filter(grid => !filter || grid.specialty === filter);
   if (favorites && !items.length) return null;
   return <section className="public-grids">
-    {favorites ? <h3>Grilles publiques ajoutées à mes équipes</h3> : <label>Thème <select value={filter} onChange={event => setFilter(event.target.value)}>
-      <option value="">Tous les thèmes</option>
-      {Object.entries(specialties).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-    </select></label>}
+    {favorites ? <h3>Grilles publiques ajoutées à mes équipes</h3> : <ShootingThemePills value={filter} onChange={setFilter} filter />}
     {error && <p role="alert">{error}</p>}
     {!items.length && <p>Aucune grille publique pour ce filtre.</p>}
     <div className="grid-list">
@@ -73,7 +82,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false }: { ow
         return <article key={grid.id}>
           <div className="preview"><SchemaPreview images={shootingGridImages(grid)} video={grid.movement_video_url ?? undefined} alt={grid.name} /></div>
           <div className="info">
-            {grid.specialty && <small>{specialties[grid.specialty]}</small>}
+            {grid.specialty && <small className="theme-tag">{specialties[grid.specialty]}</small>}
             <h4>{grid.name}</h4>
             {grid.description && <p>{grid.description}</p>}
             <p>{grid.fixed_value} {grid.input_mode === "fixed_makes" ? "paniers à marquer" : "tirs à tenter"} par position</p>
@@ -94,6 +103,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false }: { ow
       .info { padding: 14px; }
       h3, h4, p { margin: 0; }
       h3, h4, small, a { color: #6b1a2c; }
+      .theme-tag { justify-self: start; border-radius: 999px; padding: 3px 9px; background: #f7eee2; font-weight: 800; }
       select { max-width: 100%; padding: 5px 8px; }
       button { justify-self: start; border: 0; border-radius: 8px; padding: 8px 12px; color: white; background: #6b1a2c; }
       button:disabled { opacity: .55; }

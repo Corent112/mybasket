@@ -31,11 +31,11 @@ export default function MyDocumentsPage(){
       </div>
       <div style={{display:"flex",gap:7,borderBottom:"1px solid #eadfd8",paddingBottom:8}}>
         <button onClick={()=>setTab("papers")} style={tabStyle(tab==="papers")}>📄 Mes papiers</button>
-        <button onClick={()=>setTab("shooting")} style={tabStyle(tab==="shooting")}>🏀 Mes grilles de tir</button>\n        <button onClick={()=>setTab("other")} style={tabStyle(tab==="other")}>••• Autres</button>
+        <button onClick={()=>setTab("shooting")} style={tabStyle(tab==="shooting")}>🏀 Grilles de tirs</button>\n        <button onClick={()=>setTab("other")} style={tabStyle(tab==="other")}>••• Autres</button>
       </div>
       {tab==="papers"&&<section style={panel}><MesPapiers /></section>}
       {tab==="shooting"&&<section style={panel}>
-        <div style={{marginBottom:14}}><h2 style={{margin:"0 0 5px",color:"#4d1420"}}>Mes grilles de tir</h2><p style={{margin:0,color:"#7f7169"}}>Crée ici tes modèles, avec le même éditeur et le même schéma Plaquette que dans Mes équipes. La construction est exactement la même que dans la fiche équipe : spots, ordre, mode de saisie et schéma Plaquette. Tu peux ensuite importer ce modèle dans une équipe.</p></div>
+        <div style={{marginBottom:14}}><h2 style={{margin:"0 0 5px",color:"#4d1420"}}>Grilles de tirs</h2><p style={{margin:0,color:"#7f7169"}}>Crée ici tes modèles, avec le même éditeur et le même schéma Plaquette que dans Mes équipes. La construction est exactement la même que dans la fiche équipe : spots, ordre, mode de saisie et schéma Plaquette. Tu peux ensuite importer ce modèle dans une équipe.</p></div>
         {loading?<p>Chargement…</p>:structureId?<TeamShootingGrids teamId={structureId} scopeType="institution" scopeId={structureId} scopeLabel="Mes documents" players={[]} canEdit libraryOnly/>:<div style={{padding:18,border:"1px dashed #d8cbc2",borderRadius:10,color:"#7f7169"}}>Aucune structure institutionnelle accessible sur ce compte.</div>}
       </section>}
     </div>
