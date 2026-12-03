@@ -5,7 +5,9 @@ import { oneProjectPerFixture } from "@/lib/match-fixture-identity";
 import { currentBasketballSeason, linkedCompetitionSeason } from "@/lib/team-season";
 import TrainingAttendance from "@/components/management/TrainingAttendance";
 import HistoricalBoxscoreImport from "@/components/equipes/HistoricalBoxscoreImport";
-import TeamMatchHistoryBlock from "@/components/equipes/TeamMatchHistoryBlock";
+import { FileChartColumn, FileText } from "lucide-react";
+import { highlightLabel, readHighlightIdentity } from "@/lib/livestat-labels";
+import TeamMatchHistoryBlock, { downloadMatchPdf } from "@/components/equipes/TeamMatchHistoryBlock";
 import TeamGoogleDriveSettings from "@/components/video/TeamGoogleDriveSettings";
 import TeamProfilingTab from "@/components/equipes/TeamProfilingTab";
 import TeamSelfEvaluationsTab from "@/components/equipes/TeamSelfEvaluationsTab";
@@ -3797,6 +3799,21 @@ function teamAdvanced(stats: TeamStats) {
 function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchCategory: MatchCategoryFilter }) {
   const supabase = createClient();
 
+  const [pdfPending, setPdfPending] = useState(false);
+  const [pdfError, setPdfError] = useState("");
+
+  async function download(match: SupaMatchRow, kind: "boxscore" | "report") {
+    setPdfPending(true);
+    setPdfError("");
+    try {
+      await downloadMatchPdf(supabase, teamId, match, kind);
+    } catch (error) {
+      setPdfError(error instanceof Error ? error.message : "Le téléchargement du PDF a échoué.");
+    } finally {
+      setPdfPending(false);
+    }
+  }
+
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState<"total" | "average">("average");
   const [matches, setMatches] = useState<SupaMatchRow[]>([]);
@@ -3884,7 +3901,7 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
     const perMatch=matches.map(match=>{
       const stats=emptyTeamStats();addMatchToTeamStats(stats,match);
       (rowsByMatch[match.id]||[]).forEach(row=>addLineToTeamStats(stats,row));
-      return {key:`match-${match.id}`,label:`${String(match.match_date||'').slice(0,10)} · ${match.opponent||'Adversaire'}`,stats};
+      return {key:`match-${match.id}`,label:`${String(match.match_date||'').slice(0,10)} · ${match.opponent||'Adversaire'}`,stats,match};
     });
     return [...perMatch,...STAT_SPLITS.map((split) => {
       const sourceMatches = matches.filter((match) =>
@@ -3903,6 +3920,7 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
         key: split.key,
         label: split.label,
         stats,
+        match: null,
       };
     })];
   }, [matches, statsRows]);
@@ -3969,6 +3987,7 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
           </div>
 
           <div className="stats-table">
+            {pdfError && <p role="alert">{pdfError}</p>}
             <table>
               <thead>
                 <tr>
@@ -4008,16 +4027,22 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
                   const s = row.stats;
                   const a = teamAdvanced(s);
                   const games = s.games;
-                  const scoreClass = row.key.startsWith("match-") && s.pointsFor !== s.pointsAgainst
-                    ? s.pointsFor > s.pointsAgainst ? "score-win" : "score-loss"
-                    : undefined;
+                  const match = row.match;
 
                   return (
                     <tr key={row.key} className={`row-${row.key}`}>
-                      <td className="label">{row.label}</td>
+                      <td className="label">
+                        <span className="stat-match-label">
+                          <span>{row.label}</span>
+                          {match && <span className="stat-match-downloads">
+                            <button type="button" disabled={pdfPending} title="Télécharger le box-score (PDF)" aria-label={`Télécharger le box-score · ${row.label}`} onClick={() => void download(match, "boxscore")}><FileChartColumn size={15} aria-hidden="true" /></button>
+                            <button type="button" disabled={pdfPending} title="Télécharger le rapport (PDF)" aria-label={`Télécharger le rapport · ${row.label}`} onClick={() => void download(match, "report")}><FileText size={15} aria-hidden="true" /></button>
+                          </span>}
+                        </span>
+                      </td>
                       <td>{s.games}</td>
-                      <td className={scoreClass}>{value(s.pointsFor, games)}</td>
-                      <td className={scoreClass}>{value(s.pointsAgainst, games)}</td>
+                      <td className={match && s.pointsFor > s.pointsAgainst ? "score-win" : undefined}>{value(s.pointsFor, games)}</td>
+                      <td className={match && s.pointsAgainst > s.pointsFor ? "score-loss" : undefined}>{value(s.pointsAgainst, games)}</td>
                       <td>
                         {value(a.fgm, games)}-{value(a.fga, games)}
                       </td>
@@ -4060,6 +4085,14 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
       )}
 
       <style jsx>{`
+        .stat-match-label, .stat-match-downloads { display: flex; align-items: center; gap: 4px; }
+        .stat-match-label { justify-content: space-between; }
+        .stat-match-downloads button {
+          display: inline-grid; place-items: center; width: 26px; height: 26px;
+          border: 1px solid #e8d5da; border-radius: 5px; background: white; color: #6b1a2c; cursor: pointer;
+        }
+        .stat-match-downloads button:hover { background: #f6e8ed; }
+        .stat-match-downloads button:disabled { opacity: .5; cursor: wait; }
         .team-match-stats {
           margin-top: 1.2rem;
         }
@@ -4307,8 +4340,9 @@ function emptyGameCell(item: { key: string; label: string }): GameCellStats {
 }
 
 function normalizeGameHighlight(action: GameActionRow) {
+  if (readHighlightIdentity(action.temps_fort)) return String(action.temps_fort);
   const inbound = String(action.inbound || "").toLowerCase();
-  const tempsFort = String(action.temps_fort || "").toLowerCase();
+  const tempsFort = String(action.temps_fort || "").trim().toLowerCase();
 
   if (inbound === "blob") return "blob";
   if (inbound === "slob") return "slob";
@@ -4351,7 +4385,7 @@ function normalizeGameHighlight(action: GameActionRow) {
   if (tempsFort === "blob") return "blob";
   if (tempsFort === "slob") return "slob";
 
-  return tempsFort || "jeu-place";
+  return tempsFort || "untagged";
 }
 
 function gameActionPoints(action: GameActionRow) {
@@ -4477,11 +4511,8 @@ function buildGameCells(actions: GameActionRow[]) {
     if (String(action.context || "") !== "attaque") return;
 
     const key = normalizeGameHighlight(action);
-    const item =
-      GAME_HIGHLIGHTS.find((highlight) => highlight.key === key) ||
-      GAME_HIGHLIGHTS.find((highlight) => highlight.key === "jeu-place")!;
-
-    addGameAction(cells[item.key], action);
+    cells[key] ??= emptyGameCell({ key, label: key === "untagged" ? "Sans temps fort" : highlightLabel(key) });
+    addGameAction(cells[key], action);
   });
 
   return cells;
@@ -4618,8 +4649,7 @@ function TeamGameStatsBlock({ teamId, matchCategory, onMatchCategoryChange }: { 
   const performanceRows = useMemo(() => {
     const globalPoss = totalGame.poss;
 
-    return GAME_HIGHLIGHTS.map((item) => {
-      const cell = totalCells[item.key] || emptyGameCell(item);
+    return Object.values(totalCells).map((cell) => {
       const adv = gameAdvanced(cell);
 
       return {
@@ -4647,7 +4677,7 @@ function TeamGameStatsBlock({ teamId, matchCategory, onMatchCategoryChange }: { 
     const win = build("win");
     const loss = build("loss");
 
-    return GAME_HIGHLIGHTS.map((item) => {
+    return Object.values({ ...win.cells, ...loss.cells }).map((item) => {
       const winCell = win.cells[item.key] || emptyGameCell(item);
       const lossCell = loss.cells[item.key] || emptyGameCell(item);
 
@@ -4675,12 +4705,13 @@ function TeamGameStatsBlock({ teamId, matchCategory, onMatchCategoryChange }: { 
   }, [actionsByMatch, matches]);
 
   const insights = useMemo(() => {
-    const mostEfficient = [...performanceRows].sort((a, b) => b.ppp - a.ppp)[0];
-    const mostUsed = [...performanceRows].sort((a, b) => b.poss - a.poss)[0];
-    const biggestDiff = [...winLossRows].sort(
+    const taggedRows = performanceRows.filter(row => row.key !== "untagged");
+    const mostEfficient = taggedRows.slice().sort((a, b) => b.ppp - a.ppp)[0];
+    const mostUsed = taggedRows.slice().sort((a, b) => b.poss - a.poss)[0];
+    const biggestDiff = winLossRows.filter(row => row.key !== "untagged").sort(
       (a, b) => Math.abs(b.diff) - Math.abs(a.diff),
     )[0];
-    const mostTurnovers = [...performanceRows].sort(
+    const mostTurnovers = taggedRows.slice().sort(
       (a, b) => b.tovPct - a.tovPct,
     )[0];
 
