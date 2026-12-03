@@ -36,6 +36,8 @@ import { getSystem, updateSystem } from "@/lib/systems";
 import { uploadSchemaImage } from "@/lib/supabase/upload-schema";
 import ContentNavigator from "@/components/content-navigator/ContentNavigator";
 import type { ScoutingDrawingInput, ScoutingDrawing } from "@/lib/scouting-drawing-transfer";
+import { appendShootingGridSchemas, shootingGridImages, shootingGridSchemaForImage } from "@/lib/shooting-grid-media";
+import { parseShootingGridDrawing, shootingGridDrawingTable, shootingGridReturnUrl } from "@/lib/shooting-grid-drawing-context";
 import { getPlaquetteTransfer, setPlaquetteTransfer, removePlaquetteTransfer } from "@/lib/plaquette-transfer";
 import { listPrivatePlaybooks, listPlaybookSeries, listPersonalSystemTags, ensureDefaultPersonalSystemTags, createPlaybookSeries, createPersonalSystemTag, savePendingPlaybookSelection, clearPendingPlaybookSelection, type PlaybookSeries, type PersonalSystemTag } from '@/lib/playbook-series';
 import { createPlaybook, type Playbook } from '@/lib/playbook';
@@ -710,6 +712,7 @@ useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       if (params.has("scoutingEditor")) return;
+      if (parseShootingGridDrawing(params) && !previewSystemId && !previewSystem) return;
       const explicitExerciseReturn=params.get("return")==="exercise";
       const explicitSystemReturn=params.get("return")==="systeme";
       setExoInsertMode(explicitExerciseReturn||explicitSystemReturn||!!drawingSessionStorage.getItem(RETURN_KEY));
@@ -873,6 +876,7 @@ useEffect(() => {
   const [teamPlayers, setTeamPlayers] = useState<TeamPlayer[]>([]);
   const [saveMsg, setSaveMsg] = useState(false);
   const [exoInsertMode, setExoInsertMode] = useState(false);
+  const shootingSchemaLoaded = useRef(false);
   const [shootingGridPending, setShootingGridPending] = useState(false);
   const [scoutingPending, setScoutingPending] = useState(false);
   const [saveOpen, setSaveOpen] = useState(false);
@@ -4374,6 +4378,23 @@ useEffect(() => {
     if (params.has("scoutingEditor")) return;
     const explicitExerciseReturn = params.get("return") === "exercise";
     const explicitSystemReturn = params.get("return") === "systeme";
+    const shootingGrid = parseShootingGridDrawing(params);
+    let loadShootingSchema = async (): Promise<any> => null;
+    if (shootingGrid) {
+      setExoInsertMode(true);
+      setShootingGridPending(true);
+      setScoutingPending(false);
+      if (shootingGrid.imageIndex == null) return;
+      loadShootingSchema = async () => {
+        const { data: grid, error } = await createClient().from(shootingGridDrawingTable(shootingGrid.scope))
+          .select("court_schema_url,court_schema_data").eq("id",shootingGrid.id).single();
+        if (error || !grid) throw new Error("Impossible de charger le schéma de cette grille.");
+        const image = shootingGridImages(grid)[shootingGrid.imageIndex!];
+        const schema = image && shootingGridSchemaForImage(grid,image);
+        if (!schema) throw new Error("Ce schéma ne contient pas de dessin modifiable.");
+        return schema;
+      };
+    }
     const hasReturnPath = !!drawingSessionStorage.getItem(RETURN_KEY);
     const hasExerciseTarget =
       !!drawingSessionStorage.getItem("mybasket_current_exercise_id") ||
@@ -4381,13 +4402,13 @@ useEffect(() => {
 
     // Le bouton Insérer dépend du contexte de retour, jamais de la réussite
     // du chargement d'un ancien payload de schéma.
-    if (alive) setExoInsertMode(hasReturnPath || explicitExerciseReturn || explicitSystemReturn || hasExerciseTarget);
-    if (alive) setShootingGridPending(!explicitExerciseReturn&&!explicitSystemReturn&&!!drawingSessionStorage.getItem("mybasket_shooting_grid_pending"));
-    if (alive) setScoutingPending(!explicitExerciseReturn&&!explicitSystemReturn&&!!drawingSessionStorage.getItem("mybasket_scouting_pending"));
+    if (alive && !shootingGrid) setExoInsertMode(hasReturnPath || explicitExerciseReturn || explicitSystemReturn || hasExerciseTarget);
+    if (alive && !shootingGrid) setShootingGridPending(!explicitExerciseReturn&&!explicitSystemReturn&&!!drawingSessionStorage.getItem("mybasket_shooting_grid_pending"));
+    if (alive && !shootingGrid) setScoutingPending(!explicitExerciseReturn&&!explicitSystemReturn&&!!drawingSessionStorage.getItem("mybasket_scouting_pending"));
 
     try {
       const loadToken = drawingLoadTokenRef.current;
-      const data = await getPlaquetteTransfer<any>(LOAD_KEY);
+      const data = shootingGrid ? await loadShootingSchema() : await getPlaquetteTransfer<any>(LOAD_KEY);
       if (!data || !alive || loadToken !== drawingLoadTokenRef.current) return;
 
       const loadedPhases = Array.isArray(data.phases) ? linkImportedDrawingPhases(data.phases as Phase[]) : [];
@@ -4434,9 +4455,11 @@ useEffect(() => {
         render();
       }, 200);
 
-      await removePlaquetteTransfer(LOAD_KEY);
+      if (shootingGrid) shootingSchemaLoaded.current = loadedPhases.length > 0;
+      else await removePlaquetteTransfer(LOAD_KEY);
     } catch (error) {
       console.error("Erreur chargement plaquette :", error);
+      if (shootingGrid && alive) setInsertionError(error instanceof Error ? error.message : "Impossible de charger le schéma.");
       // Ne surtout pas masquer le bouton Insérer ici.
     }
   };
@@ -4455,6 +4478,7 @@ const buildPlaquetteResult = async (opts: {
   schemaGroupId: string;
   editIndex: number | null;
   captureVideo?: boolean;
+  transfer?: boolean;
 }) => {
   const { isSysteme, targetId, schemaGroupId, editIndex, captureVideo = false } = opts;
 
@@ -4534,7 +4558,7 @@ const buildPlaquetteResult = async (opts: {
     schemaVideo,
   };
 
-  await setPlaquetteTransfer(RESULT_KEY, result);
+  if (opts.transfer !== false) await setPlaquetteTransfer(RESULT_KEY, result);
   return { uploadedUrls, schemaDataList, result };
 };
 
@@ -4555,6 +4579,32 @@ const saveAndInsertToExo = async () => {
   // Laisser le navigateur afficher le retour visuel avant la capture synchrone.
   await new Promise(resolve => window.setTimeout(resolve, 0));
   try {
+    const params = new URLSearchParams(window.location.search);
+    const shootingGrid = parseShootingGridDrawing(params);
+    if (shootingGrid) {
+      if (shootingGrid.imageIndex != null && !shootingSchemaLoaded.current) throw new Error("Le schéma d’origine doit être chargé avant de l’insérer.");
+      const db = createClient();
+      const table = shootingGridDrawingTable(shootingGrid.scope);
+      const { data: grid, error } = await db.from(table).select("court_schema_url,court_schema_data,updated_at").eq("id",shootingGrid.id).single();
+      if (error || !grid) throw new Error("Cette grille de tir est indisponible.");
+      const image = shootingGrid.imageIndex == null ? undefined : shootingGridImages(grid)[shootingGrid.imageIndex];
+      const schema = image ? shootingGridSchemaForImage(grid,image) : undefined;
+      if (shootingGrid.imageIndex != null && !schema) throw new Error("Le schéma d’origine a changé. Rouvre la grille avant de le modifier.");
+      const schemaGroupId = typeof schema?.schemaGroupId === "string" ? schema.schemaGroupId : crypto.randomUUID();
+      const { result } = await buildPlaquetteResult({ isSysteme:false, targetId:shootingGrid.id, schemaGroupId, editIndex:null, transfer:false });
+      const merged = appendShootingGridSchemas(grid,result, image && !schema?.schemaGroupId ? image : undefined);
+      const update = db.from(table).update({
+        court_schema_url:merged.schemaImages[0],
+        court_schema_data:merged,
+        updated_at:new Date().toISOString(),
+      }).eq("id",shootingGrid.id);
+      const { data: saved, error: saveError } = await (grid.updated_at ? update.eq("updated_at",grid.updated_at) : update.is("updated_at",null)).select("id").maybeSingle();
+      if (saveError || !saved) throw new Error("Impossible d’enregistrer le schéma sur cette grille.");
+      const returnUrl = new URL(shootingGridReturnUrl(shootingGrid),window.location.origin);
+      returnUrl.searchParams.set("schemaInserted","1");
+      window.location.assign(returnUrl.href);
+      return;
+    }
     const explicitForm = new URLSearchParams(window.location.search).get("return");
     const roomRaw = drawingSessionStorage.getItem(explicitForm === "systeme"
       ? "mybasket_system_schema_room" : "mybasket_exercise_schema_room");

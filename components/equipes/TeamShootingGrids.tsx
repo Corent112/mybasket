@@ -7,8 +7,9 @@ import type { Player } from "@/types/player";
 import ShotChart, { SHOT_ZONES, type ShotLike } from "@/components/prise-stats-pro/ShotChart";
 import ShootingComparison from "@/components/shooting/ShootingComparison";
 
-import { appendShootingGridSchemas, shootingGridImages } from "@/lib/shooting-grid-media";
-import { getPlaquetteTransfer, removePlaquetteTransfer, setPlaquetteTransfer } from "@/lib/plaquette-transfer";
+import { appendShootingGridSchemas, shootingGridImages, shootingGridSchemaForImage } from "@/lib/shooting-grid-media";
+import { shootingGridDrawingUrl } from "@/lib/shooting-grid-drawing-context";
+import { getPlaquetteTransfer, removePlaquetteTransfer } from "@/lib/plaquette-transfer";
 import PublicShootingGrids, { ShootingThemePills, specialties, type Specialty } from "@/components/shooting/PublicShootingGrids";
 import ShootingGridMedia from "@/components/shooting/ShootingGridMedia";
 
@@ -378,7 +379,9 @@ export default function TeamShootingGrids({
 
   useEffect(()=>{
     if(typeof window==="undefined") return;
+    const url = new URL(window.location.href);
     const pending=localStorage.getItem("mybasket_shooting_grid_pending");
+    if (url.searchParams.get("schemaInserted") === "1") return;
     if(!pending||receivingSchema.current)return;
     receivingSchema.current=true;
 
@@ -643,38 +646,18 @@ export default function TeamShootingGrids({
     setShootingView("editor");
   }
 
-  async function openPlaquette(schema?: Record<string, unknown>, target = grid){
-    if(!target||!canEdit||target.public_source_id||typeof window==="undefined")return;
-
-    const returnUrl = new URL(window.location.href);
-    if (personalLibrary) {
-      returnUrl.pathname = "/mon-compte";
-      returnUrl.searchParams.set("tab", "papiers");
-      returnUrl.searchParams.set("document", "shooting");
-    } else {
-      returnUrl.searchParams.set("tab", "shooting");
-    }
-    returnUrl.searchParams.set("shootingGrid", target.id);
-    returnUrl.hash = "shooting-grid-tool";
-
-    localStorage.setItem("mybasket_shooting_grid_pending", target.id);
-    localStorage.setItem("mybasket_shooting_grid_return_id", target.id);
-    localStorage.setItem("mybasket_shooting_grid_scroll_y", String(window.scrollY));
-    localStorage.setItem("mb_plaquette_return_to", `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`);
-    try {
-      await removePlaquetteTransfer("mybasket_plaquette_result");
-      await removePlaquetteTransfer("mybasket_plaquette_load");
-      localStorage.removeItem("mybasket_edit_schema_group_id");
-      if (schema) {
-        await setPlaquetteTransfer("mybasket_plaquette_load", schema);
-        if (typeof schema.schemaGroupId === "string") {
-          localStorage.setItem("mybasket_edit_schema_group_id", schema.schemaGroupId);
-        }
-      }
-      window.location.href="/plaquette";
-    } catch {
-      toast("Impossible d’ouvrir le schéma dans Plaquette.");
-    }
+  function openPlaquette(schema?: Record<string, unknown>, target = grid){
+    if (!target || !canEdit || target.public_source_id) return;
+    const imageIndex = schema
+      ? shootingGridImages(target).findIndex(image => shootingGridSchemaForImage(target,image) === schema)
+      : undefined;
+    window.location.assign(shootingGridDrawingUrl({
+      id: target.id,
+      scope: personalLibrary ? "personal" : scopeType,
+      teamId,
+      institutionReturn: !personalLibrary && scopeType === "institution" ? window.location.pathname + window.location.search : undefined,
+      imageIndex,
+    }));
   }
 
   async function exportBlankPdf(){
@@ -1143,7 +1126,7 @@ export default function TeamShootingGrids({
                 <div style={card}>
                   <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"start"}}>
                     <div><span style={eyebrow}>SCHÉMA DE LA GRILLE</span><h3 style={title}>{grid.court_schema_url?"Tes schémas Plaquette":"Demi-terrain Plaquette"}</h3></div>
-                    {layoutEditable&&<button onClick={()=>void openPlaquette()} style={secondary}>✏️ Ajouter un schéma dans Plaquette</button>}
+                    {layoutEditable&&<button type="button" onClick={()=>openPlaquette()} style={secondary}>✏️ Ajouter un schéma dans Dessin</button>}
                   </div>
                   {shootingGridImages(grid).length?<ShootingGridMedia grid={{court_schema_url:grid.court_schema_url,court_schema_data:grid.court_schema_data}} onEdit={layoutEditable ? openPlaquette : undefined}/>:<CourtPreview image={null}/>}
                   {layoutEditable && <div style={{marginTop:8,color:MUTED,fontSize:10,lineHeight:1.45}}>
