@@ -7,6 +7,7 @@ import ShotChart, { SHOT_ZONES, type ShotLike } from "@/components/prise-stats-p
 import ShootingComparison from "@/components/shooting/ShootingComparison";
 
 import { appendShootingGridSchemas, shootingGridImages } from "@/lib/shooting-grid-media";
+import { getPlaquetteTransfer, removePlaquetteTransfer, setPlaquetteTransfer } from "@/lib/plaquette-transfer";
 import ShootingGridMedia from "@/components/shooting/ShootingGridMedia";
 
 type InputMode = "fixed_attempts" | "fixed_makes";
@@ -368,13 +369,12 @@ export default function TeamShootingGrids({
   useEffect(()=>{
     if(typeof window==="undefined") return;
     const pending=localStorage.getItem("mybasket_shooting_grid_pending");
-    const raw=localStorage.getItem("mybasket_plaquette_result");
-    if(!pending||!raw||receivingSchema.current)return;
+    if(!pending||receivingSchema.current)return;
     receivingSchema.current=true;
 
     void (async()=>{
       try{
-        const parsed=JSON.parse(raw);
+        const parsed=await getPlaquetteTransfer<any>("mybasket_plaquette_result");
         const image=Array.isArray(parsed?.schemaImages)?parsed.schemaImages[0]:null;
         if(!image)return;
         const {data:existing,error:readError}=await supabase.from(tables.grids).select("court_schema_url,court_schema_data").eq("id",pending).single();
@@ -390,7 +390,7 @@ export default function TeamShootingGrids({
         const {error}=await updateQuery;
         if(error)throw error;
         localStorage.removeItem("mybasket_shooting_grid_pending");
-        localStorage.removeItem("mybasket_plaquette_result");
+        await removePlaquetteTransfer("mybasket_plaquette_result");
         await loadGrids(pending);
         restoreShootingScroll();
         toast("Schéma Plaquette ajouté à la grille ✓");
@@ -590,7 +590,7 @@ export default function TeamShootingGrids({
     toast("Ordre des spots enregistré ✓");
   }
 
-  function openPlaquette(){
+  async function openPlaquette(schema?: Record<string, unknown>){
     if(!grid||typeof window==="undefined")return;
 
     const returnUrl=new URL(window.location.href);
@@ -602,8 +602,21 @@ export default function TeamShootingGrids({
     localStorage.setItem("mybasket_shooting_grid_return_id",grid.id);
     localStorage.setItem("mybasket_shooting_grid_scroll_y",String(window.scrollY));
     localStorage.setItem("mb_plaquette_return_to",`${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`);
-    localStorage.removeItem("mybasket_plaquette_result");
-    window.location.href="/plaquette";
+    try {
+      await removePlaquetteTransfer("mybasket_plaquette_result");
+      await removePlaquetteTransfer("mybasket_plaquette_load");
+      if (schema) {
+        await setPlaquetteTransfer("mybasket_plaquette_load", schema);
+        if (typeof schema.schemaGroupId === "string") {
+          localStorage.setItem("mybasket_edit_schema_group_id", schema.schemaGroupId);
+        }
+      } else {
+        localStorage.removeItem("mybasket_edit_schema_group_id");
+      }
+      window.location.href="/plaquette";
+    } catch {
+      toast("Impossible d’ouvrir le schéma dans Plaquette.");
+    }
   }
 
   async function exportBlankPdf(){
@@ -1043,9 +1056,9 @@ export default function TeamShootingGrids({
                 <div style={card}>
                   <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"start"}}>
                     <div><span style={eyebrow}>SCHÉMA DE LA GRILLE</span><h3 style={title}>{grid.court_schema_url?"Tes schémas Plaquette":"Demi-terrain Plaquette"}</h3></div>
-                    {canEdit&&<button onClick={openPlaquette} style={secondary}>✏️ Ajouter un schéma dans Plaquette</button>}
+                    {canEdit&&<button onClick={()=>void openPlaquette()} style={secondary}>✏️ Ajouter un schéma dans Plaquette</button>}
                   </div>
-                  {shootingGridImages(grid).length?<ShootingGridMedia grid={{court_schema_url:grid.court_schema_url,court_schema_data:grid.court_schema_data}}/>:<CourtPreview image={null}/>}
+                  {shootingGridImages(grid).length?<ShootingGridMedia grid={{court_schema_url:grid.court_schema_url,court_schema_data:grid.court_schema_data}} onEdit={canEdit ? openPlaquette : undefined}/>:<CourtPreview image={null}/>}
                   <div style={{marginTop:8,color:MUTED,fontSize:10,lineHeight:1.45}}>
                     Le bouton ouvre directement <b>Plaquette MyBasket</b>. Place tes spots sur le demi-terrain puis clique sur <b>Insérer dans la grille de tir</b> : le dessin revient ici et reste sauvegardé avec la grille.
                   </div>

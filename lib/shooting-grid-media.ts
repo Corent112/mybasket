@@ -5,11 +5,23 @@ export function shootingGridImages(grid: { court_schema_url?: string | null; cou
   return [...new Set(candidates.filter((image): image is string => typeof image === 'string' && !!image))];
 }
 export function appendShootingGridSchemas(existing: any, incoming: any) {
-  const schemaImages = [...shootingGridImages(existing), ...shootingGridImages({ court_schema_data: incoming })];
+  const previous = existing.court_schema_data?.schemaDataList || [];
+  const group = incoming.schemaGroupId;
+  const replacement = group ? previous.filter((schema: any) => schema.schemaGroupId === group) : [];
+  const replacedImages = new Set(replacement.map((schema: any) => schema.imageData));
+  const images = shootingGridImages(existing);
+  const oldImages = images.filter(image => !replacedImages.has(image));
+  const newImages = shootingGridImages({ court_schema_data: incoming });
+  const imageIndex = images.findIndex(image => replacedImages.has(image));
+  oldImages.splice(imageIndex < 0 ? oldImages.length : imageIndex, 0, ...newImages);
+
+  const oldSchemas = replacement.length ? previous.filter((schema: any) => schema.schemaGroupId !== group) : [...previous];
+  const schemaIndex = previous.findIndex((schema: any) => replacement.includes(schema));
+  oldSchemas.splice(schemaIndex < 0 ? oldSchemas.length : schemaIndex, 0, ...(incoming.schemaDataList || []));
   return {
     ...(existing.court_schema_data || {}),
     ...incoming,
-    schemaImages,
-    schemaDataList: [...(existing.court_schema_data?.schemaDataList || []), ...(incoming.schemaDataList || [])],
+    schemaImages: oldImages,
+    schemaDataList: oldSchemas,
   };
 }

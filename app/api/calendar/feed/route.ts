@@ -1,5 +1,6 @@
 import type { DataRow } from "@/lib/analytics/matches";
 import {
+  isScoutedCalendarTeam,
   playerCanSeeCalendarEvent,
   verifiedPlayerMemberships,
   linkedPlayerCanSeeCalendarEvent,
@@ -137,10 +138,24 @@ export async function GET(request: Request) {
         ? playerCanSeeCalendarEvent(row, playerId!)
         : linkedPlayerCanSeeCalendarEvent(row, user.id, linkedMemberships),
     );
+    const isMatch = (row: DataRow) => ["game", "match"].includes(String(row.event_type).toLowerCase());
+    const eventTeamIds = [...new Set(visible.flatMap(row =>
+      row.team_id && isMatch(row) ? [String(row.team_id)] : [],
+    ))];
+    const scoutedTeams = new Set<string>();
+    for (let offset = 0; offset < eventTeamIds.length; offset += 100) {
+      const { data: teams, error } = await admin.from("teams")
+        .select("id,team_type,metadata").in("id", eventTeamIds.slice(offset, offset + 100));
+      if (error) throw error;
+      for (const team of teams ?? []) {
+        if (isScoutedCalendarTeam(team)) scoutedTeams.add(String(team.id));
+      }
+    }
+    const calendarEvents = visible.filter(row => !isMatch(row) || !scoutedTeams.has(String(row.team_id)));
     return NextResponse.json({
       events: [
         ...new Map(
-          visible.map((row) => [
+          calendarEvents.map((row) => [
             row.id,
             {
               ...row,

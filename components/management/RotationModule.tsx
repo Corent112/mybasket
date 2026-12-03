@@ -329,7 +329,7 @@ function persistRotation(teamId: string, rot: Rotation) {
 
 /* ════════════════════════════════════════════════════════════ COMPONENT */
 
-export default function RotationModule() {
+export default function RotationModule({ fixedTeamId }: { fixedTeamId?: string } = {}) {
   const [teams, setTeams] = useState<Team[]>([]);
   const [team, setTeam] = useState<Team | null>(null);
   const [teamId, setTeamId] = useState<string>('');
@@ -368,7 +368,7 @@ export default function RotationModule() {
       const loadedTeams = await readTeams();
       setTeams(loadedTeams);
 
-      const tid = readSelectedTeamId(loadedTeams);
+      const tid = fixedTeamId ?? readSelectedTeamId(loadedTeams);
       const t = loadedTeams.find((x) => x.id === tid) || null;
 
       setTeamId(t?.id ?? '');
@@ -391,7 +391,7 @@ export default function RotationModule() {
       setTeamId('');
       setRotState({ durations: [10, 10, 10, 10], segments: [] });
     }
-  }, []);
+  }, [fixedTeamId]);
 
   useEffect(() => {
     reload();
@@ -837,7 +837,7 @@ export default function RotationModule() {
     return (
       <div className="rot-root">
         <Steps />
-        <TeamSelect teams={teams} teamId={teamId} onChange={selectTeam} />
+        {!fixedTeamId && <TeamSelect teams={teams} teamId={teamId} onChange={selectTeam} />}
         <div className="rot-empty">Sélectionne une équipe pour planifier la rotation.</div>
         <style jsx>{rotCss}</style>
       </div>
@@ -847,7 +847,7 @@ export default function RotationModule() {
     return (
       <div className="rot-root">
         <Steps />
-        <TeamSelect teams={teams} teamId={teamId} onChange={selectTeam} />
+        {!fixedTeamId && <TeamSelect teams={teams} teamId={teamId} onChange={selectTeam} />}
         <div className="rot-empty">
           Aucun joueur — ajoute des joueurs dans <b>Mes Équipes</b> d&apos;abord.
         </div>
@@ -863,7 +863,7 @@ export default function RotationModule() {
     <div className="rot-root">
       <Steps />
 
-      <TeamSelect teams={teams} teamId={teamId} onChange={selectTeam} />
+      {!fixedTeamId && <TeamSelect teams={teams} teamId={teamId} onChange={selectTeam} />}
 
       {/* Barre d'outils */}
       <div className="rot-toolbar">

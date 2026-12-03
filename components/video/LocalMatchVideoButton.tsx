@@ -62,13 +62,13 @@ export default function LocalMatchVideoButton({
     };
   }, [matchId, teamId, onConnected]);
 
-  const connect = async () => {
+  const connect = async (replaceFile = false) => {
     setBusy(true);
     try {
       // Depuis un clic utilisateur, on tente d'abord de réutiliser le handle
       // déjà mémorisé dans IndexedDB. Chrome peut alors redemander uniquement
       // l'autorisation, sans obliger le coach à retrouver le fichier.
-      const restored = await restoreMatchVideoForClip(matchId, teamId, {
+      const restored = replaceFile ? { video: null, expected: connected?.fingerprint ?? expected } : await restoreMatchVideoForClip(matchId, teamId, {
         interactive: true,
       });
       if (restored.video) {
@@ -103,8 +103,9 @@ export default function LocalMatchVideoButton({
     return (
       <button
         type="button"
-        onClick={connect}
-        title={`Vidéo locale connectée : ${connected.file.name}`}
+        onClick={() => void connect(true)}
+        title={`Relier un autre fichier local · ${connected.file.name}`}
+        disabled={busy}
         className="local-video-connected"
       >
         ✓ {compact ? "Vidéo" : connected.file.name}
@@ -115,7 +116,7 @@ export default function LocalMatchVideoButton({
   return (
     <button
       type="button"
-      onClick={connect}
+      onClick={() => void connect()}
       disabled={busy || !autoTried}
       className="local-video-reconnect"
     >

@@ -350,9 +350,7 @@ export default function PlaybookDetail({ id, onTeamChange }: {
 
           <PlaybookVideoExport playbook={playbook} systems={systems} />
 
-          <button type="button" onClick={() => window.print()}>
-            🖨️ Imprimer
-          </button>
+          <PlaybookPdfExport playbook={playbook} systems={systems} counts={counts} mode="print" triggerLabel="🖨️ Imprimer" />
 
           <button type="button" onClick={() => setShareOpen(true)}>
             ⇧ Partager
@@ -524,9 +522,9 @@ export default function PlaybookDetail({ id, onTeamChange }: {
                           <button
                             type="button"
                             onClick={() => renameSystem(system)}
-                            title="Modifier le nom"
+                            title="Renommer uniquement dans le playbook"
                           >
-                            <span>✎</span> Modifier
+                            <span>✎</span> Renommer le play
                           </button>
 
                           <button
@@ -613,13 +611,9 @@ export default function PlaybookDetail({ id, onTeamChange }: {
           <section className="pb-panel">
             <h2>Actions rapides</h2>
 
-            <button type="button" onClick={() => {}}>
-              📄 Exporter PDF
-            </button>
+            <PlaybookPdfExport playbook={playbook} systems={systems} counts={counts} />
 
-            <button type="button" onClick={() => window.print()}>
-              🖨️ Imprimer
-            </button>
+            <PlaybookPdfExport playbook={playbook} systems={systems} counts={counts} mode="print" triggerLabel="🖨️ Imprimer" />
 
             <button type="button" onClick={() => setShareOpen(true)}>
               ⇧ Partager le playbook
@@ -673,23 +667,19 @@ export default function PlaybookDetail({ id, onTeamChange }: {
             <h2>Partager le playbook</h2>
 
             <p>
-              Exporte ton playbook en PDF ou partage le lien par mail, WhatsApp
-              ou copier-coller.
+              Partage le fichier PDF depuis ton appareil ou envoie le lien.
             </p>
 
             <div className="pb-share-grid">
-              <button type="button" onClick={() => {}}>
-                <strong>📄 Exporter PDF</strong>
-                <span>Télécharger le playbook</span>
-              </button>
+              <PlaybookPdfExport playbook={playbook} systems={systems} counts={counts} mode="share" triggerLabel="Partager le fichier PDF" />
 
               <button type="button" onClick={shareByMail}>
-                <strong>✉️ Envoyer par mail</strong>
+                <strong>✉️ Envoyer le lien par mail</strong>
                 <span>Prépare un mail avec le lien</span>
               </button>
 
               <button type="button" onClick={shareByWhatsApp}>
-                <strong>💬 WhatsApp</strong>
+                <strong>💬 Envoyer le lien sur WhatsApp</strong>
                 <span>Partager rapidement</span>
               </button>
 

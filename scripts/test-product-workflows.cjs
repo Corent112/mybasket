@@ -233,6 +233,10 @@ const school = require("../lib/school-timetable.ts");
     analytics.matchMinutes({ per_q: { 1: {}, 2: {}, 3: {}, 4: {}, 5: {} } }),
     45,
   );
+  assert(calendar.isScoutedCalendarTeam({ team_type: "scout" }));
+  assert(calendar.isScoutedCalendarTeam({ metadata: { isScoutTeam: true } }));
+  assert(calendar.isScoutedCalendarTeam({ data: { teamType: "scout" } }));
+  assert(!calendar.isScoutedCalendarTeam({ team_type: "coached", metadata: { scout: false } }));
   const medical = {
     team_id: "t",
     event_type: "health",

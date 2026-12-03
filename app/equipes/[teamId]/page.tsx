@@ -27,6 +27,7 @@ import TeamForm from "@/components/equipes/TeamForm";
 import TeamStaffManager from "@/components/equipes/TeamStaffManager";
 import TeamMatchAnalysis from "@/components/equipes/TeamMatchAnalysis";
 import StatsJoueursModule from "@/components/management/StatsJoueursModule";
+import RotationModule from "@/components/management/RotationModule";
 import TeamAdvancedStats from "@/components/equipes/TeamAdvancedStats";
 import TeamShootingGrids from "@/components/equipes/TeamShootingGrids";
 import TeamAvailabilityLoad from "@/components/equipes/TeamAvailabilityLoad";
@@ -99,6 +100,7 @@ type TeamMainTab =
   | "attendance"
   | "profiling"
   | "self-evaluations"
+  | "rotation"
   | "shooting"
   | "load"
   | "playbooks"
@@ -1500,6 +1502,7 @@ export default function EquipeDetailPage({
             <Ic d={ICONS.filter} size={16} />
             Stats avancées {!canUseLiveStats && team.isShared ? "🔒" : ""}
           </button>
+          <button className={activeTab === "rotation" ? "active" : ""} onClick={() => setActiveTab("rotation")}>Rotation</button>
           <button className={activeTab === "analysis" ? "active" : ""} onClick={() => { if(canUseLiveStats) setActiveTab("analysis"); }}>📊 Analyse des matchs {!canUseLiveStats && team.isShared ? "🔒" : ""}</button>
         </section>
 
@@ -1797,6 +1800,8 @@ export default function EquipeDetailPage({
           </div>
         )}
 
+        {activeTab === "rotation" && <div className="team-tab-panel"><RotationModule fixedTeamId={linkedStatsTeamId} /></div>}
+
         {activeTab === "analysis" && canUseLiveStats && <div className="team-tab-panel stats-panel"><TeamMatchAnalysis teamId={linkedStatsTeamId} teamName={team.name}/></div>}
 
         {activeTab === "advanced" && (
@@ -1804,6 +1809,7 @@ export default function EquipeDetailPage({
             {(team.competitionSource!=="lnb"||showCodedStats)&&<StatsJoueursModule key={linkedStatsTeamId} initialTeamId={linkedStatsTeamId} codedOnly/>}
             {team.competitionSource === "lnb" && <button className="tl-btn" onClick={() => setShowCodedStats(v => !v)}>{showCodedStats ? "Voir les données LNB" : "Voir aussi l’analyse des matchs codés"}</button>}
             {team.competitionSource === "lnb" && !showCodedStats && <LnbPlayerStats initialView="complete" teamId={teamId} revision={competitionRevision} externalData={officialStats.data} externalLoading={officialStats.loading} externalError={officialStats.error} />}
+            {(team.competitionSource !== "lnb" || showCodedStats) && <TeamMatchAnalysis teamId={linkedStatsTeamId} teamName={team.name} overviewOnly />}
             {(team.competitionSource !== "lnb" || showCodedStats) && <TeamAdvancedStats
               teamId={linkedStatsTeamId}
               team={team}
@@ -4153,8 +4159,8 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
           font-size: 0.78rem;
         }
         th {
-          background: linear-gradient(#6b1a2c, #49101d);
-          color: white;
+          background: linear-gradient(#ff402d, #d72718);
+          color: #111;
           padding: 0.65rem 0.55rem;
           text-align: center;
           white-space: nowrap;
@@ -4169,7 +4175,7 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
           text-align: left;
         }
         th:first-child {
-          background: #6b1a2c;
+          background: #e93625;
         }
         td:first-child {
           background: #f8f8f8;
@@ -4188,7 +4194,7 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
           font-weight: 900;
         }
         .row-total td {
-          background: #fff7ec;
+          background: #f6d5d5;
           font-weight: 900;
         }
         .row-home_win td:first-child,

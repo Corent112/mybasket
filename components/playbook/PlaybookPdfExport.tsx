@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { exportPlaybookPdf, type PlaybookPdfExportOptions } from "@/lib/playbook-export";
+import { buildPlaybookPdf, type PlaybookPdfExportOptions } from "@/lib/playbook-export";
 import type { Playbook, PlaybookSystem } from "@/lib/playbook";
 
 type Props = {
@@ -10,6 +10,7 @@ type Props = {
   systems: PlaybookSystem[];
   counts: { total:number; demi:number; slob:number; blob:number; favoris:number };
   triggerLabel?: string;
+  mode?: "download" | "print" | "share";
 };
 
 type SortMode = "manual" | "man" | "zone" | "temps" | "profit";
@@ -23,7 +24,7 @@ function defenseScore(s: PlaybookSystem, kind: "man"|"zone") {
   return /homme|man.?to.?man|h2h|individuelle/.test(hay) ? 0 : 1;
 }
 
-export default function PlaybookPdfExport({ playbook, systems, counts, triggerLabel="📄 Exporter PDF" }: Props) {
+export default function PlaybookPdfExport({ playbook, systems, counts, triggerLabel="📄 Exporter PDF", mode="download" }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [open,setOpen]=useState(false);
   const [perRow,setPerRow]=useState<1|2|3|4>(2);
@@ -37,6 +38,8 @@ export default function PlaybookPdfExport({ playbook, systems, counts, triggerLa
   const [ppp,setPpp]=useState<Record<string,number>>({});
   const [dragId,setDragId]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
+  const [file,setFile]=useState<File|null>(null);
+  const [error,setError]=useState("");
 
   useEffect(()=>{
     setOrder(systems.map(s=>s.id));
@@ -104,6 +107,9 @@ export default function PlaybookPdfExport({ playbook, systems, counts, triggerLa
   async function generate(){
     const chosen=ordered.filter(s=>selected[s.id]);
     if(!chosen.length){ alert("Sélectionne au moins un système."); return; }
+    const preview = mode === "print" ? window.open("", "_blank") : null;
+    if (preview) preview.opener = null;
+    setError("");
     setBusy(true);
     try{
       const options:PlaybookPdfExportOptions={
@@ -114,16 +120,53 @@ export default function PlaybookPdfExport({ playbook, systems, counts, triggerLa
         comments,
         preserveOrder:true,
       };
-      await exportPlaybookPdf(playbook,chosen,{...counts,total:chosen.length},options);
+      const { pdf, fileName } = await buildPlaybookPdf(playbook, chosen, {...counts,total:chosen.length}, options);
+      if (mode === "share") {
+        setFile(new File([pdf.output("blob")], fileName, { type: "application/pdf" }));
+        return;
+      }
+      pdf.save(fileName);
+      if (preview) {
+        const url = URL.createObjectURL(pdf.output("blob"));
+        preview.location.href = url;
+        window.setTimeout(() => URL.revokeObjectURL(url), 120_000);
+      }
       setOpen(false);
+    } catch {
+      preview?.close();
+      setError("Impossible de générer le PDF. Réessaie.");
     } finally { setBusy(false); }
   }
 
+  async function shareFile() {
+    if (!file) return;
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: playbook.title });
+        setOpen(false);
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === "AbortError")) setError("Partage indisponible. Télécharge le PDF pour le joindre à ton message.");
+      }
+    }
+  }
+
+  function downloadFile() {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = file.name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
   return <>
-    <button type="button" onClick={()=>setOpen(true)}>{triggerLabel}</button>
+    <button type="button" onClick={()=>{setFile(null);setError("");setOpen(true)}}>{triggerLabel}</button>
     {open && <div className="px-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setOpen(false)}}>
       <div className="px-modal">
         <div className="px-head"><div><b>Préparer mon Playbook PDF</b><span>{playbook.title}</span></div><button onClick={()=>setOpen(false)}>×</button></div>
+        {error && <p role="alert">{error}</p>}
+        {file && <div className="px-foot">{navigator.canShare?.({files:[file]}) && <button onClick={shareFile}>Partager le fichier PDF</button>}<button onClick={downloadFile}>Télécharger le PDF</button></div>}
         <div className="px-grid">
           <section>
             <h3>Mise en page</h3>
@@ -156,7 +199,7 @@ export default function PlaybookPdfExport({ playbook, systems, counts, triggerLa
             </div>)}</div>
           </section>
         </div>
-        <div className="px-foot"><span>{ordered.filter(s=>selected[s.id]).length} système(s) sélectionné(s)</span><button onClick={()=>setOpen(false)}>Annuler</button><button className="primary" disabled={busy} onClick={generate}>{busy?"Génération…":"Générer le PDF"}</button></div>
+        <div className="px-foot"><span>{ordered.filter(s=>selected[s.id]).length} système(s) sélectionné(s)</span><button onClick={()=>setOpen(false)}>Annuler</button><button className="primary" disabled={busy} onClick={generate}>{busy?"Génération…":mode === "print" ? "Télécharger et ouvrir le PDF" : "Générer le PDF"}</button></div>
       </div>
       <style>{`
         .px-backdrop{position:fixed;inset:0;background:#0008;z-index:9999;display:grid;place-items:center;padding:20px}

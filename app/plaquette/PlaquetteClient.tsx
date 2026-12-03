@@ -5139,10 +5139,13 @@ const exportJson = () => {
     const idx = currentRef.current;
     const cur = phasesRef.current[idx];
     const fin = cur ? computePhaseFinalState(idx) : null;
+    const lastActorId = cur && [...orderedActions(cur)].reverse().find(line => line.sourcePlayerId)?.sourcePlayerId;
+    const shooter = fin?.players.find(player => player.id === lastActorId && player.team === "att" && !player.coach)
+      ?? fin?.players.find(player => player.team === "att" && !player.coach);
     const newPhase: Phase = fin
       ? {
           phaseId: uid(), option: cur?.option ? { ...cur.option } : undefined,
-          players: fin.players,
+          players: shootingGridPending ? (shooter ? [shooter] : []) : fin.players,
           // Le H et les textes sont propres au schéma courant : ils ne sont jamais
           // recopiés automatiquement dans le schéma suivant.
           objects: cur!.objects

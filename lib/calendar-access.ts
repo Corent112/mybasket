@@ -77,3 +77,10 @@ export async function verifiedPlayerMemberships(
       : [];
   });
 }
+
+export function isScoutedCalendarTeam(team: { team_type?: unknown; metadata?: unknown; data?: unknown }) {
+  const metadata = (team.metadata ?? team.data) as Record<string, unknown> | null;
+  return (team.team_type ?? metadata?.teamType ?? metadata?.team_type) === "scout"
+    || metadata?.isScoutTeam === true
+    || metadata?.scout === true;
+}

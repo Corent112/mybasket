@@ -13,7 +13,7 @@
   --gris-text:#6B6B6B;
   --rouge:#E63946;
   --bleu:#1B5E9C;
-  --varsity:var(--font-alfa, Arial), sans-serif;
+  --varsity:var(--font-roboto, Arial), sans-serif;
   --body:var(--font-roboto, Arial), sans-serif;
   --maxw:1200px;
 }
@@ -2268,7 +2268,7 @@ main{
   border-radius: 999px;
 }
 .page-title {
-  font-family: "Alfa Slab One", serif;
+  font-family: var(--font-roboto, Arial), sans-serif;
   font-size: clamp(1.8rem, 3.5vw, 2.6rem);
   letter-spacing: 0.04em;
   text-align: center;
@@ -2292,7 +2292,7 @@ main{
   align-items: center;
   justify-content: center;
   color: #d4a24c;
-  font-family: "Alfa Slab One", serif;
+  font-family: var(--font-roboto, Arial), sans-serif;
   font-size: 1.4rem;
   letter-spacing: 0.1em;
 }
@@ -3260,7 +3260,7 @@ body {
    ============================================================ */
 :root {
   --mb-font-body: var(--font-roboto, Arial), sans-serif;
-  --mb-font-display: var(--font-alfa, Arial), sans-serif;
+  --mb-font-display: var(--font-roboto, Arial), sans-serif;
   --mb-ink: #0F0F12;
   --mb-bordeaux: #6B1A2C;
   --mb-bordeaux-dark: #4A0F1E;

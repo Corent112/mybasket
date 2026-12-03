@@ -272,6 +272,86 @@ function buildMoments(actions: ActionRow[]) {
     .sort((a, b) => b.ppp - a.ppp);
 }
 
+export async function downloadMatchPdf(
+  supabase: ReturnType<typeof createClient>,
+  teamId: string,
+  match: Pick<MatchRow, "id" | "opponent" | "match_date" | "us_score" | "them_score" | "per_q" | "minutes_by_player">,
+  kind: "report" | "boxscore",
+) {
+  const [{ jsPDF }, response] = await Promise.all([
+    import("jspdf"),
+    supabase.from("match_player_stats").select("*").eq("team_id", teamId).eq("match_id", match.id),
+  ]);
+  if (response.error) throw response.error;
+  const rows = ((response.data ?? []) as PlayerStatRow[]).filter(row => row.present !== false);
+  const ids = [...new Set(rows.flatMap(row => row.player_id ? [row.player_id] : []))];
+  const names = new Map<string, string>();
+  if (ids.length) {
+    const players = await supabase.from("players").select("*").in("id", ids);
+    if (players.error) throw players.error;
+    for (const player of (players.data ?? []) as PlayerNameRow[]) names.set(player.id, playerName(player));
+  }
+  const label = (id: string | null) => names.get(id ?? "") || "Joueur à identifier";
+  const doc = new jsPDF(kind === "boxscore" ? "landscape" : "portrait");
+  doc.setTextColor("#6B1A2C"); doc.setFontSize(18);
+  const title = kind === "report" ? "Rapport du match" : "Box-score joueurs";
+  doc.text(title, 14, 17);
+  doc.setFontSize(12);
+  doc.text(`${match.opponent || "Adversaire"}  ·  ${n(match.us_score)}–${n(match.them_score)}  ·  ${formatDate(match.match_date)}`, 14, 26);
+  let lastTableY = 28;
+  function table({ startY, head, body }: { startY: number; head: string[][]; body: (string | number)[][] }) {
+    const pageWidth = doc.internal.pageSize.getWidth() - 28;
+    const pageHeight = doc.internal.pageSize.getHeight();
+    const columns = head[0].length;
+    const firstWidth = columns > 4 ? 47 : pageWidth / columns;
+    const otherWidth = (pageWidth - firstWidth) / (columns - 1);
+    let y = startY;
+    function draw(cells: (string | number)[], header: boolean) {
+      doc.setFontSize(columns > 4 ? 8 : 10);
+      doc.setFont("helvetica", header ? "bold" : "normal");
+      doc.setTextColor(header ? "#ffffff" : "#26202a");
+      if (header) { doc.setFillColor("#6B1A2C"); doc.rect(14, y, pageWidth, 7, "F"); }
+      for (const [index, cell] of cells.entries()) {
+        const x = index ? 14 + firstWidth + (index - 1) * otherWidth : 14;
+        const width = index ? otherWidth : firstWidth;
+        const line = doc.splitTextToSize(String(cell), width - 3)[0] ?? "";
+        doc.text(line, x + 1.5, y + 4.6);
+      }
+      y += 7;
+    }
+    if (y + 14 > pageHeight - 14) { doc.addPage(); y = 16; }
+    draw(head[0], true);
+    for (const row of body) {
+      if (y + 7 > pageHeight - 14) { doc.addPage(); y = 16; draw(head[0], true); }
+      draw(row, false);
+    }
+    lastTableY = y;
+  }
+  const total = addPlayerRows(rows);
+  if (kind === "report") {
+    const quarters = Object.entries(match.per_q ?? {}).sort(([a], [b]) => Number(a) - Number(b));
+    if (quarters.length) table({ startY: 33, head: [["Période", "Équipe", "Adversaire"]],
+      body: quarters.map(([period, q]) => [period, n(q.us), n(q.them)]) });
+    const y = lastTableY;
+    table({ startY: y + 6, head: [["Indicateur", "Équipe"]],
+      body: rows.length ? [["2 points", `${total.p2m}/${total.p2a}`], ["3 points", `${total.p3m}/${total.p3a}`],
+        ["Lancers francs", `${total.ftm}/${total.fta}`], ["Rebonds", total.reb], ["Passes décisives", total.ast],
+        ["Ballons perdus", total.turnovers], ["Interceptions", total.stl]]
+        : [["Box-score", "Aucune statistique joueur disponible"]],
+    });
+  } else {
+    table({ startY: 33, head: [["Joueur", "Temps", "PTS", "2 pts", "3 pts", "LF", "RO", "RD", "REB", "PD", "INT", "CTR", "BP", "FP"]],
+      body: [...rows].sort((a, b) => label(a.player_id).localeCompare(label(b.player_id), "fr")).map(row => [
+        label(row.player_id), formatBoxMinutes(row.player_id ? match.minutes_by_player?.[row.player_id] ?? row.minutes_seconds ?? null : row.minutes_seconds ?? null),
+        row.pts ?? "—", `${row.p2m ?? "—"}/${row.p2a ?? "—"}`, `${row.p3m ?? "—"}/${row.p3a ?? "—"}`, `${row.ftm ?? "—"}/${row.fta ?? "—"}`,
+        row.off_reb ?? "—", row.def_reb ?? "—", row.reb ?? "—", row.ast ?? "—", row.stl ?? "—", row.blk ?? "—", row.turnovers ?? "—", row.pf ?? "—",
+      ]) });
+    if (!rows.length) doc.text("Aucune statistique joueur disponible.", 14, 50);
+  }
+  const opponent = (match.opponent || "match").replace(/[^a-z0-9-]+/gi, "-");
+  doc.save(`${kind}-${opponent}-${match.match_date || "match"}.pdf`);
+}
+
 export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: string; onDeleted?: () => void }) {
   const supabase = createClient();
 
@@ -287,78 +367,7 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
     setExportingId(match.id);
     setExportError("");
     try {
-      const [{ jsPDF }, response] = await Promise.all([
-        import("jspdf"),
-        supabase.from("match_player_stats").select("*").eq("team_id", teamId).eq("match_id", match.id),
-      ]);
-      if (response.error) throw response.error;
-      const rows = ((response.data ?? []) as PlayerStatRow[]).filter(row => row.present !== false);
-      const ids = [...new Set(rows.flatMap(row => row.player_id ? [row.player_id] : []))];
-      const names = new Map<string, string>();
-      if (ids.length) {
-        const players = await supabase.from("players").select("*").in("id", ids);
-        if (players.error) throw players.error;
-        for (const player of (players.data ?? []) as PlayerNameRow[]) names.set(player.id, playerName(player));
-      }
-      const label = (id: string | null) => names.get(id ?? "") || "Joueur à identifier";
-      const doc = new jsPDF(kind === "boxscore" ? "landscape" : "portrait");
-      doc.setTextColor("#6B1A2C"); doc.setFontSize(18);
-      const title = kind === "report" ? "Rapport du match" : "Box-score joueurs";
-      doc.text(title, 14, 17);
-      doc.setFontSize(12);
-      doc.text(`${match.opponent || "Adversaire"}  ·  ${n(match.us_score)}–${n(match.them_score)}  ·  ${formatDate(match.match_date)}`, 14, 26);
-      let lastTableY = 28;
-      function table({ startY, head, body }: { startY: number; head: string[][]; body: (string | number)[][] }) {
-        const pageWidth = doc.internal.pageSize.getWidth() - 28;
-        const pageHeight = doc.internal.pageSize.getHeight();
-        const columns = head[0].length;
-        const firstWidth = columns > 4 ? 47 : pageWidth / columns;
-        const otherWidth = (pageWidth - firstWidth) / (columns - 1);
-        let y = startY;
-        function draw(cells: (string | number)[], header: boolean) {
-          doc.setFontSize(columns > 4 ? 8 : 10);
-          doc.setFont("helvetica", header ? "bold" : "normal");
-          doc.setTextColor(header ? "#ffffff" : "#26202a");
-          if (header) { doc.setFillColor("#6B1A2C"); doc.rect(14, y, pageWidth, 7, "F"); }
-          for (const [index, cell] of cells.entries()) {
-            const x = index ? 14 + firstWidth + (index - 1) * otherWidth : 14;
-            const width = index ? otherWidth : firstWidth;
-            const line = doc.splitTextToSize(String(cell), width - 3)[0] ?? "";
-            doc.text(line, x + 1.5, y + 4.6);
-          }
-          y += 7;
-        }
-        if (y + 14 > pageHeight - 14) { doc.addPage(); y = 16; }
-        draw(head[0], true);
-        for (const row of body) {
-          if (y + 7 > pageHeight - 14) { doc.addPage(); y = 16; draw(head[0], true); }
-          draw(row, false);
-        }
-        lastTableY = y;
-      }
-      const total = addPlayerRows(rows);
-      if (kind === "report") {
-        const quarters = Object.entries(match.per_q ?? {}).sort(([a], [b]) => Number(a) - Number(b));
-        if (quarters.length) table({ startY: 33, head: [["Période", "Équipe", "Adversaire"]],
-          body: quarters.map(([period, q]) => [period, n(q.us), n(q.them)]) });
-        const y = lastTableY;
-        table({ startY: y + 6, head: [["Indicateur", "Équipe"]],
-          body: rows.length ? [["2 points", `${total.p2m}/${total.p2a}`], ["3 points", `${total.p3m}/${total.p3a}`],
-            ["Lancers francs", `${total.ftm}/${total.fta}`], ["Rebonds", total.reb], ["Passes décisives", total.ast],
-            ["Ballons perdus", total.turnovers], ["Interceptions", total.stl]]
-            : [["Box-score", "Aucune statistique joueur disponible"]],
-        });
-      } else {
-        table({ startY: 33, head: [["Joueur", "Temps", "PTS", "2 pts", "3 pts", "LF", "RO", "RD", "REB", "PD", "INT", "CTR", "BP", "FP"]],
-          body: [...rows].sort((a, b) => label(a.player_id).localeCompare(label(b.player_id), "fr")).map(row => [
-            label(row.player_id), formatBoxMinutes(row.player_id ? match.minutes_by_player?.[row.player_id] ?? row.minutes_seconds ?? null : row.minutes_seconds ?? null),
-            row.pts ?? "—", `${row.p2m ?? "—"}/${row.p2a ?? "—"}`, `${row.p3m ?? "—"}/${row.p3a ?? "—"}`, `${row.ftm ?? "—"}/${row.fta ?? "—"}`,
-            row.off_reb ?? "—", row.def_reb ?? "—", row.reb ?? "—", row.ast ?? "—", row.stl ?? "—", row.blk ?? "—", row.turnovers ?? "—", row.pf ?? "—",
-          ]) });
-        if (!rows.length) doc.text("Aucune statistique joueur disponible.", 14, 50);
-      }
-      const opponent = (match.opponent || "match").replace(/[^a-z0-9-]+/gi, "-");
-      doc.save(`${kind}-${opponent}-${match.match_date || "match"}.pdf`);
+      await downloadMatchPdf(supabase, teamId, match, kind);
     } catch (error) {
       console.error("Export du match", error);
       setExportError("Le téléchargement a échoué. Réessaie.");
@@ -610,8 +619,8 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
                     <span aria-hidden="true">→</span>
                   </button>
                   <div className="match-downloads">
-                    <button type="button" className="summary-button" disabled={Boolean(exportingId)} onClick={() => void downloadMatch(match, "report")}>Rapport PDF</button>
-                    <button type="button" className="summary-button" disabled={Boolean(exportingId)} onClick={() => void downloadMatch(match, "boxscore")}>Box-score PDF</button>
+                    <button type="button" className="summary-button" disabled={Boolean(exportingId)} onClick={() => void downloadMatch(match, "report")} title="Télécharger le rapport PDF" aria-label="Télécharger le rapport PDF">📋 Rapport</button>
+                    <button type="button" className="summary-button" disabled={Boolean(exportingId)} onClick={() => void downloadMatch(match, "boxscore")} title="Télécharger le box-score PDF" aria-label="Télécharger le box-score PDF">📄 Box-score</button>
                   </div>
                   {onDeleted && <button type="button" className="delete-match-button" disabled={deletingId !== null}
                     onClick={() => void deleteMatch(match)} aria-label={`Supprimer le match contre ${match.opponent || "cet adversaire"}`}>

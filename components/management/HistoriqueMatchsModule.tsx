@@ -1,5 +1,7 @@
 "use client";
 
+import { downloadMatchPdf } from "@/components/equipes/TeamMatchHistoryBlock";
+import { fixtureOpponent } from "@/lib/match-fixture-identity";
 import { useEffect, useMemo, useState } from "react";
 import { matchCompetitionLabel } from "@/lib/live-system-layout";
 import { CODING_MODES } from "@/components/prise-stats-pro/coding-modes";
@@ -543,6 +545,21 @@ export default function HistoriqueMatchsModule() {
   const [sheetLines, setSheetLines] = useState<PlayerLine[]>([]);
   const [sheetActions, setSheetActions] = useState<MatchActionLine[]>([]);
   const [sheetLoading, setSheetLoading] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [exportError, setExportError] = useState("");
+  async function exportHistoryMatch(match: MatchRow, kind: "report" | "boxscore") {
+    if (!match.team_id) return;
+    setExportError("");
+    setDownloading(true);
+    try {
+      await downloadMatchPdf(supabase, match.team_id, {
+        id: match.id, opponent: match.opponent ?? null, match_date: match.match_date ?? null,
+        us_score: match.us_score ?? null, them_score: match.them_score ?? null,
+      }, kind);
+    } catch {
+      setExportError("Le téléchargement du match a échoué. Réessaie.");
+    } finally { setDownloading(false); }
+  }
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [teamNames, setTeamNames] = useState<Record<string, string>>({});
   const [playerNames, setPlayerNames] = useState<Record<string, string>>({});
@@ -641,7 +658,7 @@ export default function HistoriqueMatchsModule() {
       const key = [
         String(match.team_id || ""),
         String(match.match_date || ""),
-        String(match.opponent || "").trim().toLocaleLowerCase("fr"),
+        fixtureOpponent(match.opponent),
         match.home === false ? "away" : "home",
       ].join("|");
       const previous = byFixture.get(key);
@@ -1217,6 +1234,7 @@ export default function HistoriqueMatchsModule() {
 
       {loading && <div className="empty">Chargement de l’historique...</div>}
 
+      {exportError && <p role="alert">{exportError}</p>}
       {!loading && visibleMatches.length === 0 && (
         <div className="empty">Aucun match enregistré pour cette équipe.</div>
       )}
@@ -1267,6 +1285,8 @@ export default function HistoriqueMatchsModule() {
                   <button type="button" onClick={() => openSheet(match)}>
                     Boxscore complet
                   </button>
+                  <button type="button" disabled={downloading} aria-label="Télécharger le box-score PDF" title="Télécharger le box-score PDF" onClick={() => void exportHistoryMatch(match, "boxscore")}>📄</button>
+                  <button type="button" disabled={downloading} aria-label="Télécharger le rapport PDF" title="Télécharger le rapport PDF" onClick={() => void exportHistoryMatch(match, "report")}>📋</button>
 
                   <button
                     type="button"

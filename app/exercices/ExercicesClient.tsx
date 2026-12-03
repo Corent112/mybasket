@@ -29,6 +29,7 @@ const THEME_OPTIONS = [
   "Rebond",
   "Physique",
   "Adresse",
+  "Grille de tir",
   "Ludique",
 ];
 
@@ -346,6 +347,7 @@ export default function ExercicesClient() {
               </div>
 
               <div className="list-actions">
+                <Link href={user ? "/mon-compte?tab=papiers&document=shooting" : "/connexion"} className="btn btn-outline">Mes grilles de tir</Link>
                 <Link
                   href={user ? "/exercices/creer" : "/abonnements"}
                   className="btn btn-black"
