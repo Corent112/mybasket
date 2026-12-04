@@ -10,6 +10,7 @@ import ShootingComparison from "@/components/shooting/ShootingComparison";
 import { appendShootingGridSchemas, shootingGridImages, shootingGridSchemaForImage } from "@/lib/shooting-grid-media";
 import { shootingGridDrawingUrl } from "@/lib/shooting-grid-drawing-context";
 import { getPlaquetteTransfer, removePlaquetteTransfer } from "@/lib/plaquette-transfer";
+import ShootingGridTeamAssignments from "@/components/shooting/ShootingGridTeamAssignments";
 import PublicShootingGrids, { ShootingThemePills, specialties, type Specialty } from "@/components/shooting/PublicShootingGrids";
 import ShootingGridMedia from "@/components/shooting/ShootingGridMedia";
 
@@ -287,6 +288,7 @@ export default function TeamShootingGrids({
   const [shootingView,setShootingView]=useState<"editor"|"library">(personalLibrary ? "library" : "editor");
   const [createThemeOpen, setCreateThemeOpen] = useState(false);
   const [newSpecialty, setNewSpecialty] = useState<Specialty | "">("");
+  const [personalTheme, setPersonalTheme] = useState<Specialty | "">("");
   const [libraryTab, setLibraryTab] = useState<"public" | "mine">("mine");
   const [message,setMessage]=useState("");
   const [recapMode,setRecapMode]=useState<"average"|"total">("average");
@@ -350,7 +352,7 @@ export default function TeamShootingGrids({
       ? supabase.from(tables.grids).select("id,owner_id,name,description,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url,created_at,updated_at,specialty,is_published").eq("owner_id",user.id)
       : scopeType==="institution"
         ? supabase.from(tables.grids).select("id,structure_id,owner_id,name,description,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url,created_at,updated_at").eq("structure_id",effectiveScopeId)
-        : supabase.from(tables.grids).select("id,team_id,owner_id,name,description,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url,created_at,updated_at,share_token,share_enabled,public_source_id,specialty").eq("team_id",teamId);
+        : supabase.from(tables.grids).select("id,team_id,owner_id,name,description,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url,created_at,updated_at,share_token,share_enabled,public_source_id,specialty").eq("team_id",teamId).eq("assignment_active",true);
     const {data,error}=await gridQuery.order("updated_at",{ascending:false});
     if(error)throw error;
     const list=(data||[]) as Grid[];
@@ -1000,6 +1002,9 @@ export default function TeamShootingGrids({
         </div>
       </div>}
 
+      {personalLibrary && shootingView==="library" && <ShootingThemePills value={personalTheme} onChange={setPersonalTheme} filter />}
+
+
       {!grids.length?(
         <div style={empty}>
           <strong style={{color:BORDEAUX}}>{personalLibrary?"Aucune grille personnelle.":"Aucune grille pour cette équipe."}</strong>
@@ -1017,7 +1022,7 @@ export default function TeamShootingGrids({
               <div style={{...card,marginBottom:12,width:"100%",boxSizing:"border-box",gridColumn:"1 / -1"}}>
                 <h3 style={title}>{personalLibrary?"Mes grilles de tir":"Choisis une grille liée à cette équipe"}</h3>
                 <div className="shooting-library" style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(min(100%,265px),1fr))",gap:18}}>
-                  {grids.map(g=>(
+                  {grids.filter(g=>!personalLibrary || !personalTheme || g.specialty===personalTheme).map(g=>(
                     <article key={g.id} style={{position:"relative",textAlign:"left",border:`1px solid ${g.id===selectedGridId?GOLD:BORDER}`,borderRadius:16,background:g.id===selectedGridId?"#FFFCF5":"#fff",padding:18,minWidth:0}}>
                       <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"start"}}>
                         <div><h3 style={{color:BORDEAUX,fontSize:21,margin:"0 0 6px"}}>{g.name}</h3>{personalLibrary && g.is_published && <span style={{...chip,display:"inline-block",fontSize:10,marginBottom:6,marginRight:5}}>Publique</span>}{g.specialty && <span style={{...chip,display:"inline-block",fontSize:10,marginBottom:6}}>{specialties[g.specialty]}</span>}<p style={{color:MUTED,fontSize:12,margin:0,lineHeight:1.5}}>{g.description||"Aucune consigne"}</p></div>
@@ -1029,7 +1034,7 @@ export default function TeamShootingGrids({
                       <div style={{display:"flex",gap:8,flexWrap:"wrap"}}><button type="button" onClick={()=>{setSelectedGridId(g.id);void loadDetails(g.id);setShootingView("editor")}} style={{...primary,flex:"1 1 150px"}}>Ouvrir la grille →</button>{scopeType==="team"&&<button type="button" disabled={shareBusy} onClick={()=>void ensureShareLink(g)} style={{...secondary,flex:"1 1 150px"}}>{g.share_enabled?"Copier le lien joueur":"Générer le lien joueur"}</button>}</div>
                     </article>
                   ))}
-                  {!grids.length&&<div style={{color:MUTED,fontSize:11}}>Aucune grille créée.</div>}
+                  {personalLibrary && personalTheme && !grids.some(g=>g.specialty===personalTheme) && <p>Aucune grille personnelle pour ce thème.</p>}
                 </div>
               </div>
             )}
@@ -1054,6 +1059,10 @@ export default function TeamShootingGrids({
 
             </>)}
           </div>
+
+          {personalLibrary && !createThemeOpen && shootingView==="editor" && grid && userId && (
+        <ShootingGridTeamAssignments key={grid.id} gridId={grid.id} ownerId={userId} />
+      )}
 
           {shootingView==="editor"&&(<>
           {grid&&(
@@ -1271,7 +1280,7 @@ export default function TeamShootingGrids({
           .shooting-tabs button { flex: 1 1 150px; }
         }
       `}</style>
-      {personalLibrary && shootingView==="library" && <PublicShootingGrids ownerId={userId} favorites onOpenMine={openMine} />}
+      {personalLibrary && shootingView==="library" && <PublicShootingGrids ownerId={userId} favorites personalTheme={personalTheme} onOpenMine={openMine} />}
       </>}
     </section>
   );

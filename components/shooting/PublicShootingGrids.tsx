@@ -29,7 +29,7 @@ type Grid = {
 type Copy = Grid & { team_id: string; public_source_id: string };
 const columns = "id,owner_id,name,description,specialty,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url";
 
-export default function PublicShootingGrids({ ownerId, favorites = false, onOpenMine }: { ownerId: string; favorites?: boolean; onOpenMine: (id: string) => Promise<void> }) {
+export default function PublicShootingGrids({ ownerId, favorites = false, personalTheme = "", onOpenMine }: { ownerId: string; favorites?: boolean; personalTheme?: Specialty | ""; onOpenMine: (id: string) => Promise<void> }) {
   const [data, setData] = useState<{ teams: Team[]; grids: Grid[]; copies: Copy[] } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -50,7 +50,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, onOpen
       const teams: Team[] = result.data ?? [];
       const [catalog, copies] = await Promise.all([
         favorites ? Promise.resolve({ data: [], error: null }) : db.from("personal_shooting_grids").select(columns).eq("is_published", true).order("updated_at", { ascending: false }),
-        teams.length ? db.from("shooting_grids").select(`${columns},team_id,public_source_id`).in("team_id", teams.map(team => team.id)).not("public_source_id", "is", null) : Promise.resolve({ data: [], error: null }),
+        teams.length ? db.from("shooting_grids").select(`${columns},team_id,public_source_id`).in("team_id", teams.map(team => team.id)).not("public_source_id", "is", null).eq("assignment_active",true) : Promise.resolve({ data: [], error: null }),
       ]);
       if (catalog.error || copies.error) throw catalog.error ?? copies.error;
       if (active) setData({ teams, grids: (catalog.data ?? []) as unknown as Grid[], copies: (copies.data ?? []) as unknown as Copy[] });
@@ -116,7 +116,8 @@ export default function PublicShootingGrids({ ownerId, favorites = false, onOpen
   }
 
   if (!data) return error ? <p role="alert">{error}</p> : favorites ? null : <p role="status">Chargement des grilles…</p>;
-  const items = favorites ? data.copies : data.grids.filter(grid => !filter || grid.specialty === filter);
+  const selectedTheme = favorites ? personalTheme : filter;
+  const items = (favorites ? data.copies : data.grids).filter(grid => !selectedTheme || grid.specialty === selectedTheme);
   const objective = (grid: Grid) => `${grid.fixed_value} ${grid.input_mode === "fixed_makes" ? "paniers à marquer" : "tirs à tenter"} par position`;
   const teamGridUrl = (teamId: string, gridId: string) => `/equipes/${encodeURIComponent(teamId)}?tab=shooting&shootingGrid=${encodeURIComponent(gridId)}#shooting-grid-tool`;
   if (favorites && !items.length) return null;
