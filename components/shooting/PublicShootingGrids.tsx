@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Check, ChevronLeft } from "lucide-react";
+import { BookOpen, Check, ChevronLeft, Star } from "lucide-react";
 import ShootingGridMedia from "./ShootingGridMedia";
 import { shootingGridImages } from "@/lib/shooting-grid-media";
 import { createClient } from "@/lib/supabase/client";
@@ -33,6 +33,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
   const [data, setData] = useState<{ teams: Team[]; grids: Grid[]; copies: Copy[] } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [starred, setStarred] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState("");
   const spotRequest = useRef(0);
   const [opened, setOpened] = useState<Grid | null>(null);
@@ -48,12 +49,20 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
       const result = await db.from("teams").select("id,name").eq("user_id", ownerId).or("team_type.is.null,team_type.neq.scout").order("name");
       if (result.error) throw result.error;
       const teams: Team[] = result.data ?? [];
-      const [catalog, copies] = await Promise.all([
-        favorites ? Promise.resolve({ data: [], error: null }) : db.from("personal_shooting_grids").select(columns).eq("is_published", true).order("updated_at", { ascending: false }),
+      const [stars, copies] = await Promise.all([
+        db.from("shooting_grid_favorites").select("grid_id").eq("user_id", ownerId),
         teams.length ? db.from("shooting_grids").select(`${columns},team_id,public_source_id`).in("team_id", teams.map(team => team.id)).not("public_source_id", "is", null).eq("assignment_active",true) : Promise.resolve({ data: [], error: null }),
       ]);
-      if (catalog.error || copies.error) throw catalog.error ?? copies.error;
-      if (active) setData({ teams, grids: (catalog.data ?? []) as unknown as Grid[], copies: (copies.data ?? []) as unknown as Copy[] });
+      if (stars.error || copies.error) throw stars.error ?? copies.error;
+      const ids = new Set<string>((stars.data ?? []).map((row: { grid_id: string }) => row.grid_id));
+      let query = db.from("personal_shooting_grids").select(columns).eq("is_published", true).order("updated_at", { ascending: false });
+      if (favorites && ids.size) query = query.in("id", [...ids]);
+      const catalog = favorites && !ids.size ? { data: [], error: null } : await query;
+      if (catalog.error) throw catalog.error;
+      if (active) {
+        setStarred(ids);
+        setData({ teams, grids: (catalog.data ?? []) as unknown as Grid[], copies: (copies.data ?? []) as unknown as Copy[] });
+      }
     }
     void load().catch(() => { if (active) setError("Impossible de charger les grilles publiques."); });
     return () => { active = false; };
@@ -90,6 +99,36 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
     finally { setBusy(""); }
   }
 
+  async function toggleFavorite(gridId: string) {
+    if (busy) return;
+    const removing = starred.has(gridId);
+    setBusy("favorite");
+    setError("");
+    try {
+      const table = createClient().from("shooting_grid_favorites");
+      const { error: issue } = removing
+        ? await table.delete().eq("user_id",ownerId).eq("grid_id",gridId)
+        : await table.upsert({ user_id:ownerId, grid_id:gridId }, { onConflict:"user_id,grid_id", ignoreDuplicates:true });
+      if (issue) throw issue;
+      setStarred(previous => {
+        const next = new Set(previous);
+        if (removing) next.delete(gridId);
+        else next.add(gridId);
+        return next;
+      });
+    } catch { setError("Impossible de modifier ce favori."); }
+    finally { setBusy(""); }
+  }
+
+  function favoriteButton(grid: Grid) {
+    const isStarred = starred.has(grid.id);
+    const label = isStarred ? "Retirer des favoris" : "Ajouter à mes grilles de tir";
+    return <button type="button" className="favorite-star" title={label} aria-label={`${label} · ${grid.name}`}
+      aria-pressed={isStarred} disabled={Boolean(busy)} onClick={() => void toggleFavorite(grid.id)}>
+      <Star size={20} aria-hidden="true" fill={isStarred ? "currentColor" : "none"} />
+    </button>;
+  }
+
   async function openPersonalCopy(grid: Grid) {
     setBusy("copy");
     setError("");
@@ -117,19 +156,21 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
 
   if (!data) return error ? <p role="alert">{error}</p> : favorites ? null : <p role="status">Chargement des grilles…</p>;
   const selectedTheme = favorites ? personalTheme : filter;
-  const items = (favorites ? data.copies : data.grids).filter(grid => !selectedTheme || grid.specialty === selectedTheme);
+  const items = (favorites
+    ? [...data.grids.filter(grid => grid.owner_id !== ownerId && starred.has(grid.id)), ...data.copies]
+    : data.grids).filter(grid => !selectedTheme || grid.specialty === selectedTheme);
   const objective = (grid: Grid) => `${grid.fixed_value} ${grid.input_mode === "fixed_makes" ? "paniers à marquer" : "tirs à tenter"} par position`;
   const teamGridUrl = (teamId: string, gridId: string) => `/equipes/${encodeURIComponent(teamId)}?tab=shooting&shootingGrid=${encodeURIComponent(gridId)}#shooting-grid-tool`;
-  if (favorites && !items.length) return null;
-  const showPreviews = items.some(grid => shootingGridImages(grid).length > 0);
+  if (favorites && !items.length && !opened) return null;
   return <section className="public-grids">
     {error && <p role="alert">{error}</p>}
     {opened ? <div className="grid-detail">
       <div className="detail-actions">
       <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => {spotRequest.current++; setOpened(null); setError("");}}><ChevronLeft size={16}/> Toutes les grilles</button>
+      <div className="detail-actions">{favoriteButton(opened)}
       <button type="button" disabled={Boolean(busy) || (opened.owner_id !== ownerId && !spots?.length)} onClick={() => void openPersonalCopy(opened)}>
-        {opened.owner_id === ownerId ? "Ouvrir dans mes grilles de tir" : "Ajouter à mes grilles de tir"}
-      </button>
+        {opened.owner_id === ownerId ? "Ouvrir dans mes grilles de tir" : "Créer une copie modifiable"}
+      </button></div>
       </div>
       <header>
         {opened.specialty && <small className="theme-tag">{specialties[opened.specialty]}</small>}
@@ -157,22 +198,23 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
         <button type="button" disabled={!checked.length || Boolean(busy)} onClick={() => void assign(opened.id)}>{busy === "assign" ? "Affectation en cours…" : "Affecter aux équipes cochées"}</button>
       </fieldset>
     </div> : <>
-      {favorites ? <h3>Grilles affectées à mes équipes</h3> : <ShootingThemePills value={filter} onChange={setFilter} filter />}
+      {favorites ? <h3>Favoris et grilles affectées à mes équipes</h3> : <ShootingThemePills value={filter} onChange={setFilter} filter />}
       {!items.length && <p>Aucune grille publique pour ce filtre.</p>}
       <div className="grid-list">
         {items.map(grid => {
           const images = shootingGridImages(grid);
-          const assigned = favorites ? grid as Copy : null;
+          const assigned = "team_id" in grid ? grid : null;
           return <article key={grid.id}>
-            {showPreviews && <div className="preview-set" aria-hidden={images.length === 0 || undefined}>{images.slice(0,2).map((image,index) => <img key={image} className="preview" src={image} alt={`Schéma ${index+1} de ${grid.name}`} loading="lazy" />)}</div>}
-            <div className="info">
+            <div className="card-heading">
               <h4>{grid.name}</h4>
-              {grid.specialty && <small className="theme-tag">{specialties[grid.specialty]}</small>}
-              <p>{objective(grid)}</p>
-              <small>{images.length ? `${images.length} schéma${images.length>1 ? "s" : ""}` : "Aucun schéma publié"}</small>
-              {assigned ? <a className="card-action" href={teamGridUrl(assigned.team_id, grid.id)}>Ouvrir · {data.teams.find(team => team.id === assigned.team_id)?.name}</a> :
-                <button type="button" className="card-action" onClick={() => void openGrid(grid)}><BookOpen size={16}/> Voir la grille</button>}
+              {!assigned && favoriteButton(grid)}
             </div>
+            {grid.specialty && <small className="theme-tag">{specialties[grid.specialty]}</small>}
+            <p className="description">{grid.description || "Aucune consigne"}</p>
+            <ShootingGridMedia compact grid={{court_schema_url:grid.court_schema_url,court_schema_data:grid.court_schema_data}} />
+            <small className="description">{images.length} schéma{images.length > 1 ? "s" : ""}{grid.movement_video_url ? " · 1 vidéo" : ""}</small>
+            {assigned ? <a className="card-action" href={teamGridUrl(assigned.team_id, grid.id)}>Ouvrir · {data.teams.find(team => team.id === assigned.team_id)?.name}</a> :
+              <button type="button" className="card-action" onClick={() => void openGrid(grid)}><BookOpen size={16}/> Ouvrir la grille</button>}
           </article>;
         })}
       </div>
@@ -180,14 +222,17 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
     <style jsx>{`
       .public-grids, .grid-detail { display: grid; gap: 12px; }
       .detail-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-      .grid-list { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,235px),1fr)); gap: 14px; }
+      .grid-list { display: grid; }
       article, .grid-detail { border: 1px solid #eadfe2; border-radius: 14px; overflow: hidden; background: white; }
-      article { display: flex; flex-direction: column; }
-      .preview-set { display: flex; flex: 0 0 118px; background: #fbf7f3; }
-      .info { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 12px; }
-      .card-action { margin-top: auto; }
-      .preview { min-width:0; flex:1; display:block; height: 118px; width: 100%; object-fit: contain; background: #fbf7f3; }
-      .info, .grid-detail { padding: 16px; }
+      article { display: flex; flex-direction: column; min-width: 0; padding: 18px; border-radius: 16px; }
+      .grid-list { grid-template-columns: repeat(auto-fill,minmax(min(100%,265px),1fr)); gap: 18px; }
+      .card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+      .card-heading h4 { font-size: 21px; overflow-wrap: anywhere; }
+      .description { color: #756760; font-size: 12px; margin-bottom: 8px; }
+      .card-action { margin-top: auto; width: 100%; justify-content: center; }
+      .detail-actions .favorite-star, .card-heading .favorite-star { padding: 4px; background: transparent; color: #805406; }
+      .theme-tag { align-self: flex-start; margin-bottom: 6px; }
+      .grid-detail { padding: 16px; }
       h3, h4, p { margin: 0; }
       h3, h4, small, a { color: #6b1a2c; }
       .theme-tag { display: inline-block; justify-self: start; border-radius: 999px; padding: 3px 9px; background: #f7eee2; font-weight: 800; }
