@@ -125,7 +125,12 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
   return <section className="public-grids">
     {error && <p role="alert">{error}</p>}
     {opened ? <div className="grid-detail">
+      <div className="detail-actions">
       <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => {spotRequest.current++; setOpened(null); setError("");}}><ChevronLeft size={16}/> Toutes les grilles</button>
+      <button type="button" disabled={Boolean(busy) || (opened.owner_id !== ownerId && !spots?.length)} onClick={() => void openPersonalCopy(opened)}>
+        {opened.owner_id === ownerId ? "Ouvrir dans mes grilles de tir" : "Ajouter à mes grilles de tir"}
+      </button>
+      </div>
       <header>
         {opened.specialty && <small className="theme-tag">{specialties[opened.specialty]}</small>}
         <h3>{opened.name}</h3>
@@ -137,9 +142,6 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
         <h4>Positions de tir</h4>
         {!spots ? <p>{error ? "Positions indisponibles." : "Chargement des positions…"}</p> : spots.length ? <ol className="spots">{spots.map((spot, index) => <li key={index}>{spot.name}</li>)}</ol> : <p>Aucune position renseignée.</p>}
       </section>
-      <button type="button" disabled={Boolean(busy) || (opened.owner_id !== ownerId && !spots?.length)} onClick={() => void openPersonalCopy(opened)}>
-        {opened.owner_id === ownerId ? "Modifier ma grille" : "Ajouter à mes grilles"}
-      </button>
       <fieldset disabled={Boolean(busy)}>
         <legend>Affecter à mes équipes</legend>
         {data.teams.length ? <div className="team-list">{data.teams.map(team => {
@@ -177,6 +179,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
     </>}
     <style jsx>{`
       .public-grids, .grid-detail { display: grid; gap: 12px; }
+      .detail-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
       .grid-list { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,235px),1fr)); gap: 14px; }
       article, .grid-detail { border: 1px solid #eadfe2; border-radius: 14px; overflow: hidden; background: white; }
       article { display: flex; flex-direction: column; }
