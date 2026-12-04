@@ -203,7 +203,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
       <div className="grid-list">
         {items.map(grid => {
           const images = shootingGridImages(grid);
-          const assigned = "team_id" in grid ? grid : null;
+          const assigned = "team_id" in grid ? grid as Copy : null;
           return <article key={grid.id}>
             <div className="card-heading">
               <h4>{grid.name}</h4>
