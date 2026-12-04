@@ -121,6 +121,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
   const objective = (grid: Grid) => `${grid.fixed_value} ${grid.input_mode === "fixed_makes" ? "paniers à marquer" : "tirs à tenter"} par position`;
   const teamGridUrl = (teamId: string, gridId: string) => `/equipes/${encodeURIComponent(teamId)}?tab=shooting&shootingGrid=${encodeURIComponent(gridId)}#shooting-grid-tool`;
   if (favorites && !items.length) return null;
+  const showPreviews = items.some(grid => shootingGridImages(grid).length > 0);
   return <section className="public-grids">
     {error && <p role="alert">{error}</p>}
     {opened ? <div className="grid-detail">
@@ -161,24 +162,27 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
           const images = shootingGridImages(grid);
           const assigned = favorites ? grid as Copy : null;
           return <article key={grid.id}>
-            {images.length > 0 && <div className="preview-set">{images.slice(0,2).map((image,index) => <img key={image} className="preview" src={image} alt={`Schéma ${index+1} de ${grid.name}`} loading="lazy" />)}</div>}
+            {showPreviews && <div className="preview-set" aria-hidden={images.length === 0 || undefined}>{images.slice(0,2).map((image,index) => <img key={image} className="preview" src={image} alt={`Schéma ${index+1} de ${grid.name}`} loading="lazy" />)}</div>}
             <div className="info">
               <h4>{grid.name}</h4>
               {grid.specialty && <small className="theme-tag">{specialties[grid.specialty]}</small>}
               <p>{objective(grid)}</p>
               <small>{images.length ? `${images.length} schéma${images.length>1 ? "s" : ""}` : "Aucun schéma publié"}</small>
-              {assigned ? <a href={teamGridUrl(assigned.team_id, grid.id)}>Ouvrir · {data.teams.find(team => team.id === assigned.team_id)?.name}</a> :
-                <button type="button" onClick={() => void openGrid(grid)}><BookOpen size={16}/> Voir la grille</button>}
+              {assigned ? <a className="card-action" href={teamGridUrl(assigned.team_id, grid.id)}>Ouvrir · {data.teams.find(team => team.id === assigned.team_id)?.name}</a> :
+                <button type="button" className="card-action" onClick={() => void openGrid(grid)}><BookOpen size={16}/> Voir la grille</button>}
             </div>
           </article>;
         })}
       </div>
     </>}
     <style jsx>{`
-      .public-grids, .info, .grid-detail { display: grid; gap: 12px; }
+      .public-grids, .grid-detail { display: grid; gap: 12px; }
       .grid-list { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,235px),1fr)); gap: 14px; }
       article, .grid-detail { border: 1px solid #eadfe2; border-radius: 14px; overflow: hidden; background: white; }
-      .preview-set { display:flex; background:#fbf7f3; }
+      article { display: flex; flex-direction: column; }
+      .preview-set { display: flex; flex: 0 0 118px; background: #fbf7f3; }
+      .info { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 12px; }
+      .card-action { margin-top: auto; }
       .preview { min-width:0; flex:1; display:block; height: 118px; width: 100%; object-fit: contain; background: #fbf7f3; }
       .info, .grid-detail { padding: 16px; }
       h3, h4, p { margin: 0; }
