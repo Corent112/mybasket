@@ -1,6 +1,7 @@
 "use client";
 
 // components/club/ClubConvocationsSection.tsx
+import ClubMatchMessage from "@/components/club/ClubMatchMessage";
 import { useEffect, useMemo, useState } from "react";
 import type { ClubEvent } from "@/lib/club-engine";
 import type { ClubPlayer, ClubTeam } from "@/lib/club-core";
@@ -190,6 +191,8 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
                   <button disabled={saving || !recipients.length} onClick={send}>Marquer comme envoyé</button>
                 </div>
               </div>
+
+              {selectedEvent.eventType === "match" && <ClubMatchMessage key={selectedEvent.id} event={selectedEvent} team={selectedTeam?.name ?? ""} />}
 
               <div className="kpis">
                 <b>{roster.length}<small>effectif</small></b>

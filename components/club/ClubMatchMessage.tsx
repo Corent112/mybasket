@@ -1,0 +1,45 @@
+"use client";
+
+import { useState } from "react";
+import type { ClubEvent } from "@/lib/club-engine";
+
+export default function ClubMatchMessage({ event, team }: { event: ClubEvent; team: string }) {
+  const [meeting, setMeeting] = useState("");
+  const [draft, setDraft] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" })
+    .format(new Date(event.eventDate + "T12:00:00Z"));
+  const time = event.startMin == null ? "" :
+    `${Math.floor(event.startMin / 60)} h ${String(event.startMin % 60).padStart(2, "0")}`;
+  const message = draft ?? [
+    "Bonjour à tous,", "",
+    `Convocation ${team} · ${event.title}`,
+    `Match le ${date}${time ? ` à ${time}` : ""}.`,
+    ...(event.location ? [`Lieu : ${event.location}`] : []),
+    ...(meeting ? [`Rendez-vous : ${meeting}`] : []),
+    "", "Merci de confirmer la présence de votre enfant.", "Le staff",
+  ].join("\n");
+
+  return <section aria-label="Message de convocation" style={{ display: "grid", gap: 8, margin: "16px 0" }}>
+    <label htmlFor="club-match-meeting">Heure et lieu de rendez-vous</label>
+    <input id="club-match-meeting" value={meeting} onChange={(e) => setMeeting(e.target.value)} />
+    <label htmlFor="club-match-message">Message de convocation</label>
+    <textarea id="club-match-message" rows={8} value={message} onChange={(e) => {
+      setDraft(e.target.value);
+      setCopied(false);
+    }} />
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+      <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">Ouvrir WhatsApp</a>
+      <button type="button" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(message);
+          setCopied(true);
+        } catch {
+          document.getElementById("club-match-message")?.focus();
+        }
+      }}>Copier le message</button>
+      {draft !== null && <button type="button" onClick={() => { setDraft(null); setCopied(false); }}>Rétablir le modèle</button>}
+      {copied && <span role="status">Message copié</span>}
+    </div>
+  </section>;
+}
