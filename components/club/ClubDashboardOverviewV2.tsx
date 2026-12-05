@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { getClubStats } from "@/lib/club-dashboard";
 
 type TabKey =
+  | "licencies"
   | "equipes" | "coachs" | "planning" | "calendrier" | "convocations"
   | "drive" | "communication" | "mailing" | "cotisations" | "relances"
   | "finance" | "performance" | "audit" | "parametres";
@@ -101,7 +102,7 @@ export default function ClubDashboardOverviewV2({ clubId, clubName, logoUrl, onN
       </section>
 
       <section className="kpis">
-        <button onClick={() => onNavigate("equipes")}><i>👥</i><b>{stats?.playersCount ?? players.length}</b><small>Joueurs</small><em>Voir tous les joueurs →</em></button>
+        <button onClick={() => onNavigate("licencies")}><i>👥</i><b>{stats?.playersCount ?? players.length}</b><small>Joueurs</small><em>Voir tous les joueurs →</em></button>
         <button onClick={() => onNavigate("equipes")}><i>🏀</i><b>{stats?.teamsCount ?? teams.length}</b><small>Équipes</small><em>Voir toutes les équipes →</em></button>
         <button onClick={() => onNavigate("coachs")}><i>🧑‍🏫</i><b>{stats?.coachesCount ?? coaches.length}</b><small>Coachs</small><em>Gérer les coachs →</em></button>
         <button onClick={() => onNavigate("relances")}><i>⚠</i><b>{alerts.length}</b><small>Alertes</small><em>Traiter les alertes →</em></button>
@@ -137,7 +138,7 @@ export default function ClubDashboardOverviewV2({ clubId, clubName, logoUrl, onN
 
       <section className="bottom">
         <article className="card"><header><h2>Cotisations</h2></header><div className="money"><div className="ring"><strong>{players.length}</strong><span>dossiers</span></div><div><b>{players.filter((p) => ["paid","ok"].includes(String(p.payment_status||""))).length}</b><span> à jour</span><br/><b>{players.filter((p) => !["paid","ok"].includes(String(p.payment_status||""))).length}</b><span> à relancer</span></div></div><button className="link" onClick={() => onNavigate("cotisations")}>Voir le détail →</button></article>
-        <article className="card"><header><h2>Accès rapides</h2></header><div className="quick"><button onClick={() => onNavigate("calendrier")}>📅<span>Nouvel événement</span></button><button onClick={() => onNavigate("communication")}>✉️<span>Envoyer un email</span></button><button onClick={() => onNavigate("relances")}>€<span>Relancer cotisations</span></button><button onClick={() => onNavigate("equipes")}>👤＋<span>Ajouter un joueur</span></button></div></article>
+        <article className="card"><header><h2>Accès rapides</h2></header><div className="quick"><button onClick={() => onNavigate("calendrier")}>📅<span>Nouvel événement</span></button><button onClick={() => onNavigate("communication")}>✉️<span>Envoyer un email</span></button><button onClick={() => onNavigate("relances")}>€<span>Relancer cotisations</span></button><button onClick={() => onNavigate("licencies")}>👤＋<span>Importer les licenciés</span></button></div></article>
       </section>
 
       <style jsx>{`
