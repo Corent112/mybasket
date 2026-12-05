@@ -22,7 +22,7 @@ export function ShootingThemePills({ value, onChange, filter = false }: {
 
 type Team = { id: string; name: string };
 type Grid = {
-  id: string; owner_id: string; name: string; description: string | null; specialty: Specialty | null;
+  id: string; owner_id: string; catalog_only?: boolean; name: string; description: string | null; specialty: Specialty | null;
   input_mode: "fixed_attempts" | "fixed_makes"; fixed_value: number;
   court_schema_url: string | null; court_schema_data: unknown; movement_video_url: string | null;
 };
@@ -55,7 +55,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
       ]);
       if (stars.error || copies.error) throw stars.error ?? copies.error;
       const ids = new Set<string>((stars.data ?? []).map((row: { grid_id: string }) => row.grid_id));
-      let query = db.from("personal_shooting_grids").select(columns).eq("is_published", true).order("updated_at", { ascending: false });
+      let query = db.from("personal_shooting_grids").select(`${columns},catalog_only`).eq("is_published", true).order("updated_at", { ascending: false });
       if (favorites && ids.size) query = query.in("id", [...ids]);
       const catalog = favorites && !ids.size ? { data: [], error: null } : await query;
       if (catalog.error) throw catalog.error;
@@ -139,7 +139,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
       }
       if (!spots?.length) throw new Error("Cette grille ne contient aucune position à copier.");
       const db = createClient();
-      const { id: _source, owner_id: _author, ...definition } = grid;
+      const { id: _source, owner_id: _author, catalog_only: _origin, ...definition } = grid;
       const { data: copy, error: issue } = await db.from("personal_shooting_grids").insert({
         ...definition, owner_id: ownerId, description: grid.description ?? "", is_published: false,
       }).select("id").single();
@@ -157,7 +157,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
   if (!data) return error ? <p role="alert">{error}</p> : favorites ? null : <p role="status">Chargement des grilles…</p>;
   const selectedTheme = favorites ? personalTheme : filter;
   const items = (favorites
-    ? [...data.grids.filter(grid => grid.owner_id !== ownerId && starred.has(grid.id)), ...data.copies]
+    ? data.grids.filter(grid => (grid.owner_id !== ownerId || grid.catalog_only) && starred.has(grid.id))
     : data.grids).filter(grid => !selectedTheme || grid.specialty === selectedTheme);
   const objective = (grid: Grid) => `${grid.fixed_value} ${grid.input_mode === "fixed_makes" ? "paniers à marquer" : "tirs à tenter"} par position`;
   const teamGridUrl = (teamId: string, gridId: string) => `/equipes/${encodeURIComponent(teamId)}?tab=shooting&shootingGrid=${encodeURIComponent(gridId)}#shooting-grid-tool`;
@@ -169,7 +169,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
       <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => {spotRequest.current++; setOpened(null); setError("");}}><ChevronLeft size={16}/> Toutes les grilles</button>
       <div className="detail-actions">{favoriteButton(opened)}
       <button type="button" disabled={Boolean(busy) || (opened.owner_id !== ownerId && !spots?.length)} onClick={() => void openPersonalCopy(opened)}>
-        {opened.owner_id === ownerId ? "Ouvrir dans mes grilles de tir" : "Créer une copie modifiable"}
+        {opened.owner_id === ownerId ? "Modifier ma grille" : "Créer une copie modifiable"}
       </button></div>
       </div>
       <header>
@@ -198,23 +198,21 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
         <button type="button" disabled={!checked.length || Boolean(busy)} onClick={() => void assign(opened.id)}>{busy === "assign" ? "Affectation en cours…" : "Affecter aux équipes cochées"}</button>
       </fieldset>
     </div> : <>
-      {favorites ? <h3>Favoris et grilles affectées à mes équipes</h3> : <ShootingThemePills value={filter} onChange={setFilter} filter />}
+      {favorites ? <h3>Favoris</h3> : <ShootingThemePills value={filter} onChange={setFilter} filter />}
       {!items.length && <p>Aucune grille publique pour ce filtre.</p>}
       <div className="grid-list">
         {items.map(grid => {
           const images = shootingGridImages(grid);
-          const assigned = "team_id" in grid ? grid as Copy : null;
           return <article key={grid.id}>
             <div className="card-heading">
               <h4>{grid.name}</h4>
-              {!assigned && favoriteButton(grid)}
+              {favoriteButton(grid)}
             </div>
             {grid.specialty && <small className="theme-tag">{specialties[grid.specialty]}</small>}
             <p className="description">{grid.description || "Aucune consigne"}</p>
             <ShootingGridMedia compact grid={{court_schema_url:grid.court_schema_url,court_schema_data:grid.court_schema_data}} />
             <small className="description">{images.length} schéma{images.length > 1 ? "s" : ""}{grid.movement_video_url ? " · 1 vidéo" : ""}</small>
-            {assigned ? <a className="card-action" href={teamGridUrl(assigned.team_id, grid.id)}>Ouvrir · {data.teams.find(team => team.id === assigned.team_id)?.name}</a> :
-              <button type="button" className="card-action" onClick={() => void openGrid(grid)}><BookOpen size={16}/> Ouvrir la grille</button>}
+            <button type="button" className="card-action" onClick={() => void openGrid(grid)}><BookOpen size={16}/> Ouvrir la grille</button>
           </article>;
         })}
       </div>
