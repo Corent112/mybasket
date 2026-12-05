@@ -4,6 +4,7 @@ import {listClubPlayers,listClubTeams,updateClubPlayer,type ClubPlayer,type Club
 import {getCotisationsWorkspace,type PlayerCotisation} from "@/lib/club-cotisations";
 import {adminFileComplete,currentClubSeason,listAdminFiles,saveAdminFile,type AdminMap,type ClubAdminFile} from "@/lib/club-licensee-admin";
 import ClubA4Document from "./ClubA4Document";
+import ClubLicenseeImport from "./ClubLicenseeImport";
 
 const CHECKS=[
  ["identity_ok","Identité"],["registration_form_ok","Fiche inscription"],["photo_ok","Photo"],
@@ -28,6 +29,7 @@ export default function ClubLicenseesHub({clubId,clubName,onNavigate}:{clubId:st
  return <section className="hub">
   <div className="head"><div><p>GESTION ADMINISTRATIVE</p><h2>Licenciés</h2><span>Une seule fiche alimente dossier, licence, cotisation, équipe et relances.</span></div><button className="print" onClick={()=>setPrint(true)}>Imprimer / PDF</button></div>
   {err&&<div className="err">{err}</div>}
+  <ClubLicenseeImport clubId={clubId} teams={teams} onImported={load} />
   <div className="kpis">
    <button onClick={()=>setFilter("all")}><b>{stats.total}</b><span>Licenciés</span></button><button onClick={()=>setFilter("incomplete")}><b>{stats.complete}</b><span>Complets</span></button>
    <button onClick={()=>setFilter("docs")}><b>{stats.docs}</b><span>Dossiers incomplets</span></button><button onClick={()=>setFilter("license")}><b>{stats.license}</b><span>Licences à faire</span></button><button onClick={()=>setFilter("unpaid")}><b>{stats.unpaid}</b><span>Cotisations à suivre</span></button>
