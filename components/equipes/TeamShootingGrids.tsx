@@ -7,7 +7,7 @@ import type { Player } from "@/types/player";
 import ShotChart, { SHOT_ZONES, type ShotLike } from "@/components/prise-stats-pro/ShotChart";
 import ShootingComparison from "@/components/shooting/ShootingComparison";
 
-import { appendShootingGridSchemas, shootingGridImages, shootingGridSchemaForImage } from "@/lib/shooting-grid-media";
+import { appendShootingGridSchemas, shootingGridImages } from "@/lib/shooting-grid-media";
 import { shootingGridDrawingUrl } from "@/lib/shooting-grid-drawing-context";
 import { getPlaquetteTransfer, removePlaquetteTransfer } from "@/lib/plaquette-transfer";
 import ShootingGridTeamAssignments from "@/components/shooting/ShootingGridTeamAssignments";
@@ -648,11 +648,8 @@ export default function TeamShootingGrids({
     setShootingView("editor");
   }
 
-  function openPlaquette(schema?: Record<string, unknown>, target = grid){
+  function openPlaquette(imageIndex?: number, target = grid){
     if (!target || !canEdit || target.public_source_id) return;
-    const imageIndex = schema
-      ? shootingGridImages(target).findIndex(image => shootingGridSchemaForImage(target,image) === schema)
-      : undefined;
     window.location.assign(shootingGridDrawingUrl({
       id: target.id,
       scope: personalLibrary ? "personal" : scopeType,
@@ -1029,7 +1026,7 @@ export default function TeamShootingGrids({
                         {canEdit&&<details style={{position:"relative"}}><summary aria-label={`Options de ${g.name}`} style={{cursor:"pointer",fontSize:20,color:BORDEAUX,listStyle:"none"}}>⋯</summary><div style={{position:"absolute",right:0,top:26,zIndex:2,background:"white",padding:10,border:`1px solid ${BORDER}`,borderRadius:10,minWidth:150,display:"grid",gap:8}}>{scopeType==="team"&&g.share_enabled&&<button type="button" onClick={()=>void disableShareLink(g)} style={secondary}>Désactiver le lien</button>}<button type="button" onClick={()=>void deleteGrid(g)} style={danger}>Supprimer la grille</button></div></details>}
                       </div>
                       <ShootingGridMedia compact grid={{court_schema_url:g.court_schema_url,court_schema_data:g.court_schema_data}}
-                        onEdit={canEdit && !g.public_source_id ? schema=>void openPlaquette(schema,g) : undefined}/>
+                        onEdit={canEdit && !g.public_source_id ? imageIndex=>openPlaquette(imageIndex,g) : undefined}/>
                       <div style={{display:"flex",gap:8,margin:"12px 0",fontSize:11,color:MUTED}}><span>{shootingGridImages(g).length} schéma{shootingGridImages(g).length>1?"s":""}</span>{g.movement_video_url&&<span>· 1 vidéo</span>}</div>
                       <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:"auto"}}><button type="button" onClick={()=>{setSelectedGridId(g.id);void loadDetails(g.id);setShootingView("editor")}} style={{...primary,flex:"1 1 150px"}}>Ouvrir la grille →</button>{scopeType==="team"&&<button type="button" disabled={shareBusy} onClick={()=>void ensureShareLink(g)} style={{...secondary,flex:"1 1 150px"}}>{g.share_enabled?"Copier le lien joueur":"Générer le lien joueur"}</button>}</div>
                     </article>
