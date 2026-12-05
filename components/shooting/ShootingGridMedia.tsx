@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { shootingGridImages, shootingGridSchemaForImage } from "@/lib/shooting-grid-media";
 
 export default function ShootingGridMedia({ grid, onEdit, compact = false }: {
-  onEdit?: (schema: Record<string, unknown>) => void;
+  onEdit?: (imageIndex: number) => void;
   grid: { court_schema_url?: string | null; court_schema_data?: unknown; movement_video_url?: string | null };
   compact?: boolean;
 }) {
@@ -22,12 +22,19 @@ export default function ShootingGridMedia({ grid, onEdit, compact = false }: {
           const label = `Schéma ${index+1}`;
           const thumbnail = <img src={image} alt={label} loading="lazy" style={{display:"block",width:"100%",maxHeight:compact?105:340,objectFit:"contain",background:"#fbf7f3",borderRadius:8,border:"1px solid #eadfd9"}} />;
           return <figure key={image} style={{margin:0}}>
-            {schema && onEdit ? <button type="button" aria-label={`Modifier le schéma ${index+1} dans Plaquette`} onClick={()=>onEdit(schema)} style={{display:"block",width:"100%",padding:0,border:0,background:"transparent",cursor:"pointer"}}>{thumbnail}</button>
+            {schema && onEdit ? <button type="button" aria-label={`Modifier le schéma ${index+1} dans Plaquette`} onClick={()=>onEdit(index)} style={{display:"block",width:"100%",padding:0,border:0,background:"transparent",cursor:"pointer"}}>{thumbnail}</button>
               : <button type="button" aria-label={`Agrandir le schéma ${index+1}`} onClick={()=>{
                 setActiveImage({src:image,label});
                 viewer.current?.showModal();
               }} style={{display:"block",width:"100%",padding:0,border:0,background:"transparent",cursor:"zoom-in"}}>{thumbnail}</button>}
-            <figcaption style={{fontSize:12,marginTop:4}}>{label}{schema && onEdit ? " · Modifier dans Plaquette" : ""}</figcaption>
+            <figcaption style={{display:"grid",justifyItems:"start",gap:5,fontSize:12,marginTop:4}}>
+              {label}
+              {schema && onEdit && <button type="button" onClick={()=>onEdit(index)}
+                aria-label={`Modifier le schéma ${index+1} dans Dessin`}
+                style={{padding:"5px 8px",border:"1px solid #e4cdd3",borderRadius:7,background:"#fff",color:"#6b1a2c",fontSize:12,fontWeight:700,cursor:"pointer"}}>
+                Modifier le schéma
+              </button>}
+            </figcaption>
           </figure>;
         })}
       </div>
