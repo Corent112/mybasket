@@ -53,8 +53,9 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
     }
   }
 
-  return <section aria-label="Importer les licenciés" style={{display:"grid",gap:10}}>
-    <label>Importer un fichier Excel <input type="file" accept=".xlsx,.xls" disabled={busy} onChange={event => {
+  return <section aria-label="Importer les licenciés" style={{display:"grid",gap:10,padding:16,border:"1px solid #eaded8",borderRadius:14,background:"#fff"}}>
+    <h3 style={{margin:0,color:"#6b1a2c"}}>Importer des licenciés</h3>
+    <label>Choisir un fichier Excel <input type="file" accept=".xlsx,.xls" disabled={busy} onChange={event => {
       const file = event.currentTarget.files?.[0];
       event.currentTarget.value = "";
       if (file) void read(file);

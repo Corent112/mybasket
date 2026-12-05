@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import CreneauxPlanner from "@/components/club/CreneauxPlanner";
+import ClubLicenseesHub from "@/components/club/ClubLicenseesHub";
 import ClubTeamsActiveSection from "@/components/club/ClubTeamsActiveSection";
 import ClubCoachesSection from "@/components/club/ClubCoachesSection";
 import ClubCalendarEngineSection from "@/components/club/ClubCalendarEngineSection";
@@ -25,6 +26,7 @@ type Props = { clubId:string; clubName?:string|null; logoUrl?:string|null };
 const TABS = [
   { key:"intelligence", label:"Dashboard", icon:"📊" },
   { key:"equipes", label:"Équipes", icon:"🏀" },
+  { key:"licencies", label:"Licenciés", icon:"👥" },
   { key:"coachs", label:"Coachs", icon:"🧑‍🏫" },
   { key:"planning", label:"Créneaux", icon:"🗓️" },
   { key:"calendrier", label:"Calendrier", icon:"📅" },
@@ -151,6 +153,10 @@ export default function ClubManagementPro({ clubId, clubName, logoUrl }: Props) 
 
           {activeTab==="intelligence" && <ClubDashboardOverviewV2 clubId={clubId} clubName={name} logoUrl={logoUrl} onNavigate={(tab)=>changeTab(tab)} />}
           {activeTab==="equipes" && <ClubTeamsActiveSection clubId={clubId}/>}
+          {activeTab==="licencies" && <ClubLicenseesHub clubId={clubId} clubName={name} onNavigate={(tab)=>{
+            const target = TABS.find(item=>item.key===tab);
+            if (target) changeTab(target.key);
+          }} />}
           {activeTab==="coachs" && <ClubCoachesSection clubId={clubId} clubName={name}/>}
           {activeTab==="planning" && <CreneauxPlanner clubId={clubId}/>}
           {activeTab==="calendrier" && <ClubCalendarEngineSection clubId={clubId}/>}
