@@ -10,7 +10,7 @@ export async function syncClubFfbbCalendar(clubId: string, teams: ClubTeam[]) {
     .select("team_id,source_url,ffbb_team_name,competition_name")
     .in("team_id", teams.map(team => team.id));
   if (error) throw new Error(error.message);
-  const sources = (connections ?? []).filter(connection =>
+  const sources = (connections ?? []).filter((connection: {source_url: string}) =>
     /^https:\/\/competitions\.ffbb\.com\//i.test(connection.source_url ?? ""));
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
   const rows = new Map<string, Record<string, unknown>>();
