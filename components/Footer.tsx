@@ -9,7 +9,7 @@ import styles from "./Footer.module.css";
  * À COMPLÉTER par Charlène :
  *  - Remplacer les href="#" des réseaux sociaux par tes vraies URL.
  *  - Créer les pages légales listées dans "Service client" et le bas de page
- *    (/faq, /cgv, /confidentialite, /mentions-legales) — ou adapter les liens.
+ *    (/faq, /cgv, /confidentialite) — ou adapter les liens.
  */
 
 const SOCIALS = [
