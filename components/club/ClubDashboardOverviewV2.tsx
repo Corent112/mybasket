@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { getClubStats } from "@/lib/club-dashboard";
 
 type TabKey =
+  | "licencies"
   | "equipes" | "coachs" | "planning" | "calendrier" | "convocations"
   | "drive" | "communication" | "mailing" | "cotisations" | "relances"
   | "finance" | "performance" | "audit" | "parametres";
