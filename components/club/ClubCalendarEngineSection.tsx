@@ -2,6 +2,7 @@
 
 // components/club/ClubCalendarEngineSection.tsx
 import { useEffect, useMemo, useState } from "react";
+import { syncClubFfbbCalendar } from "@/lib/club-ffbb-calendar";
 import {
   createClubEvent,
   deleteClubEvent,
@@ -140,6 +141,26 @@ export default function ClubCalendarEngineSection({ clubId }: { clubId: string }
     return rows;
   }
 
+  async function syncFfbb() {
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await syncClubFfbbCalendar(clubId, teams);
+      if (!result.connections) {
+        setMessage("Relie d’abord une équipe du club à la FFBB depuis Mes équipes.");
+        return;
+      }
+      await load();
+      setMessage(`${result.matches} match(s) FFBB synchronisé(s).`);
+      if (result.failed) setError(`${result.failed} calendrier(s) FFBB indisponible(s).`);
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "Synchronisation FFBB impossible.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function saveEvent() {
     setError("");
     setMessage("");
@@ -252,6 +273,7 @@ export default function ClubCalendarEngineSection({ clubId }: { clubId: string }
           <h2>Moteur Club</h2>
           <span>Ce que tu crées ici est relié aux équipes, coachs et joueurs ciblés.</span>
         </div>
+        <button type="button" disabled={saving} onClick={() => void syncFfbb()}>Synchroniser les matchs FFBB</button>
       </div>
 
       {error && <div className="alert error">{error}</div>}

@@ -15,6 +15,7 @@ export default function ClubMatchMessage({ event, team }: { event: ClubEvent; te
     "Bonjour à tous,", "",
     `Convocation ${team} · ${event.title}`,
     `Match le ${date}${time ? ` à ${time}` : ""}.`,
+    ...(event.source === "ffbb" && event.description ? [event.description] : []),
     ...(event.location ? [`Lieu : ${event.location}`] : []),
     ...(meeting ? [`Rendez-vous : ${meeting}`] : []),
     "", "Merci de confirmer la présence de votre enfant.", "Le staff",
