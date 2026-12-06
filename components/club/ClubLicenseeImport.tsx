@@ -19,7 +19,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const groupOf = (row: ImportedLicensee) => row.category || row.birthdate?.slice(0, 4) || "";
-  const groups = [...new Set(rows.map(groupOf))].sort();
+  const groups = [...new Set(rows.map(groupOf))].sort((a, b) => a.localeCompare(b, "fr", { numeric: true }));
 
   function defaultTeam(group: string) {
     const matching = teams.filter(team => normalizeLicensee(team.category) === normalizeLicensee(group));
@@ -107,11 +107,11 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
               <option value="">Affecter plus tard</option>
               {teams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
             </select>
-            <details style={{borderTop:"1px solid #eee3e5",paddingTop:8}}>
-              <summary style={{cursor:"pointer",color:"#68172d",fontWeight:700,fontSize:14}}>Voir les joueurs et les affecter</summary>
-              <ul style={{display:"grid",gap:8,listStyle:"none",padding:0,margin:"8px 0 0"}}>
+            <details className={styles.members}>
+              <summary >Voir les joueurs et les affecter</summary>
+              <ul >
                 {members.map(({row, index}) => <li key={index}>
-                  <label style={{display:"grid",gap:4,fontSize:14,overflowWrap:"anywhere"}}>
+                  <label >
                     <span>{row.firstName} {row.lastName}</span>
                     <select value={playerAssignments[index] ?? ""} disabled={busy} onChange={event => {
                       const teamId = event.target.value;
