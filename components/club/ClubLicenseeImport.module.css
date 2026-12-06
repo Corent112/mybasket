@@ -30,13 +30,16 @@
 .preview { border-top: 1px solid #eee3e5; padding-top: 14px; }
 .groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: 10px;
 }
 .group {
   min-width: 0;
   display: grid;
-  gap: 8px;
+  grid-template-columns: minmax(100px, 1fr) minmax(200px, 360px);
+  align-items: center;
+  gap: 10px 16px;
   padding: 12px;
   border: 1px solid #eee3e5;
   border-radius: 12px;
@@ -54,7 +57,7 @@
 .panel .group select {
   min-width: 0;
   width: 100%;
-  min-height: 40px;
+  height: 40px;
   border: 1px solid #d5c6ca;
   border-radius: 8px;
   padding: 6px 9px;
@@ -79,4 +82,19 @@
 @media (max-width: 600px) {
   .panel .header { grid-template-columns: auto minmax(0, 1fr); }
   .header .secondary { grid-column: 1 / -1; justify-self: start; }
+}
+
+.members { grid-column: 1 / -1; border-top: 1px solid #eee3e5; padding-top: 8px; }
+.members summary { cursor: pointer; color: #68172d; font-weight: 700; font-size: .875rem; }
+.members ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.panel .members label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 360px);
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .group, .panel .members label { grid-template-columns: minmax(0, 1fr); gap: 5px; }
 }
