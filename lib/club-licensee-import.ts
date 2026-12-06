@@ -20,7 +20,7 @@ export function matchImportedLicensee(row: ImportedLicensee, players: ClubPlayer
   return matches[0];
 }
 
-export async function readLicenseeWorkbook(file: File) {
+export async function readLicenseeWorkbook(file: File, seasonStart: number) {
   if (file.size > 5 * 1024 * 1024) throw new Error("Le fichier Excel doit faire moins de 5 Mo.");
   const xlsx = await import("xlsx");
   const book = xlsx.read(await file.arrayBuffer(), { type: "array", cellDates: true, sheetRows: 1002 });
@@ -68,7 +68,8 @@ export async function readLicenseeWorkbook(file: File) {
       throw new Error(`${sheetName}, ligne ${index + 2} : nom, prénom ou date de naissance invalide.`);
     }
     const year = Number(date.slice(0, 4));
-    const category = year >= 2017 ? "U7" : year >= 2015 ? "U9" : year >= 2013 ? "U11" : row.category?.replace(/\s+/g, "").toUpperCase();
+    const age = seasonStart - year;
+    const category = age <= 6 ? "U7" : age <= 8 ? "U9" : age <= 10 ? "U11" : row.category?.replace(/\s+/g, "").toUpperCase();
     return [{ ...row, birthdate: date, ...(category ? { category: category === "U5" ? "U7" : category } : {}) }];
   });
 }
