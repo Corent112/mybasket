@@ -15,6 +15,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<Awaited<ReturnType<typeof readLicenseeWorkbook>>>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
+  const [playerAssignments, setPlayerAssignments] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const groupOf = (row: ImportedLicensee) => row.category || row.birthdate?.slice(0, 4) || "";
@@ -29,6 +30,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
     setFileName(file.name);
     setRows([]);
     setAssignments({});
+    setPlayerAssignments({});
     setStatus("");
     setBusy(true);
     try {
@@ -45,13 +47,13 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
     let completed = 0;
     try {
       const players = await listClubPlayers(clubId);
-      for (const row of rows) {
+      for (const [index, row] of rows.entries()) {
         const group = groupOf(row);
-        const team = teams.find(item => item.id === (assignments[group] ?? defaultTeam(group)));
+        const team = teams.find(item => item.id === (playerAssignments[index] ?? assignments[group] ?? defaultTeam(group)));
         const existing = matchImportedLicensee(row, players);
         const patch = {
           ...row,
-          ...(team ? { teamId: team.id, category: team.category } : {}),
+          ...(team ? { teamId: team.id, category: row.category || team.category } : {}),
         };
         const player = existing ? await updateClubPlayer(existing.id, patch) : await createClubPlayer(clubId, patch);
         if (existing) players[players.indexOf(existing)] = player;
@@ -93,7 +95,8 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
       </div>
       <div className={styles.groups}>
         {groups.map(group => {
-          const count = rows.filter(row => groupOf(row) === group).length;
+          const members = rows.map((row, index) => ({row, index})).filter(({row}) => groupOf(row) === group);
+          const count = members.length;
           return <div key={group} className={styles.group}>
             <div className={styles.groupHeader}>
               <span className={styles.badge}>{group}</span>
@@ -104,6 +107,28 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
               <option value="">Affecter plus tard</option>
               {teams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
             </select>
+            <details style={{borderTop:"1px solid #eee3e5",paddingTop:8}}>
+              <summary style={{cursor:"pointer",color:"#68172d",fontWeight:700,fontSize:14}}>Voir les joueurs et les affecter</summary>
+              <ul style={{display:"grid",gap:8,listStyle:"none",padding:0,margin:"8px 0 0"}}>
+                {members.map(({row, index}) => <li key={index}>
+                  <label style={{display:"grid",gap:4,fontSize:14,overflowWrap:"anywhere"}}>
+                    <span>{row.firstName} {row.lastName}</span>
+                    <select value={playerAssignments[index] ?? ""} disabled={busy} onChange={event => {
+                      const teamId = event.target.value;
+                      setPlayerAssignments(current => {
+                        const next = {...current};
+                        if (teamId) next[index] = teamId;
+                        else delete next[index];
+                        return next;
+                      });
+                    }}>
+                      <option value="">Suivre l’affectation du groupe</option>
+                      {teams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
+                    </select>
+                  </label>
+                </li>)}
+              </ul>
+            </details>
           </div>;
         })}
       </div>
