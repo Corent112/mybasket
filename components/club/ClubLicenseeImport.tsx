@@ -1,6 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { FileSpreadsheet, Upload } from "lucide-react";
+import styles from "./ClubLicenseeImport.module.css";
 import { createClubPlayer, listClubPlayers, updateClubPlayer, type ClubTeam } from "@/lib/club-core";
 import { matchImportedLicensee, normalizeLicensee, readLicenseeWorkbook, type ImportedLicensee } from "@/lib/club-licensee-import";
 
@@ -9,8 +11,11 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
   teams: ClubTeam[];
   onImported: () => Promise<void>;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<Awaited<ReturnType<typeof readLicenseeWorkbook>>>([]);
   const [assignments, setAssignments] = useState<Record<string, string>>({});
+  const [playerAssignments, setPlayerAssignments] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const groupOf = (row: ImportedLicensee) => row.category || row.birthdate?.slice(0, 4) || "";
@@ -22,8 +27,10 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
   }
 
   async function read(file: File) {
+    setFileName(file.name);
     setRows([]);
     setAssignments({});
+    setPlayerAssignments({});
     setStatus("");
     setBusy(true);
     try {
@@ -40,13 +47,13 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
     let completed = 0;
     try {
       const players = await listClubPlayers(clubId);
-      for (const row of rows) {
+      for (const [index, row] of rows.entries()) {
         const group = groupOf(row);
-        const team = teams.find(item => item.id === (assignments[group] ?? defaultTeam(group)));
+        const team = teams.find(item => item.id === (playerAssignments[index] ?? assignments[group] ?? defaultTeam(group)));
         const existing = matchImportedLicensee(row, players);
         const patch = {
           ...row,
-          ...(team ? { teamId: team.id, category: team.category } : {}),
+          ...(team ? { teamId: team.id, category: row.category || team.category } : {}),
         };
         const player = existing ? await updateClubPlayer(existing.id, patch) : await createClubPlayer(clubId, patch);
         if (existing) players[players.indexOf(existing)] = player;
@@ -54,6 +61,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
         completed++;
       }
       setRows([]);
+      setFileName("");
       setStatus(`${completed} ligne(s) importée(s).`);
     } catch (error) {
       setStatus(`${completed} ligne(s) enregistrée(s). ${error instanceof Error ? error.message : "Import interrompu."}`);
@@ -63,26 +71,73 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
     }
   }
 
-  return <section aria-label="Importer les licenciés" style={{display:"grid",gap:10,padding:16,border:"1px solid #eaded8",borderRadius:14,background:"#fff"}}>
-    <h3 style={{margin:0,color:"#6b1a2c"}}>Importer des licenciés</h3>
-    <label>Choisir un fichier Excel ou CSV <input type="file" accept=".xlsx,.xls,.csv" disabled={busy} onChange={event => {
-      const file = event.currentTarget.files?.[0];
-      event.currentTarget.value = "";
-      if (file) void read(file);
-    }} /></label>
-    {!!rows.length && <>
-      <p>{rows.length} lignes reconnues. Affecte un groupe à une équipe ou garde ses licenciés dans la catégorie pour les répartir ensuite.</p>
-      {groups.map(year => <label key={year} style={{display:"flex",gap:8}}>
-        {year}
-        <select value={assignments[year] ?? defaultTeam(year)} disabled={busy} onChange={event => setAssignments(current => ({...current, [year]:event.target.value}))}>
-          <option value="">Garder dans la catégorie</option>
-          {teams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
-        </select>
-      </label>)}
-      <button type="button" disabled={busy} onClick={() => void save()}>
-        {busy ? "Import en cours…" : "Importer les licenciés"}
+  return <section aria-labelledby="licensee-import-title" className={styles.panel}>
+    <header className={styles.header}>
+      <span className={styles.icon}><FileSpreadsheet size={22} aria-hidden="true" /></span>
+      <div>
+        <h3 id="licensee-import-title">Importer des licenciés</h3>
+        <p title={fileName || undefined}>{fileName || "Excel (.xlsx, .xls) ou CSV"}</p>
+      </div>
+      <input ref={inputRef} type="file" accept=".xlsx,.xls,.csv" hidden onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (file) void read(file);
+      }} />
+      <button type="button" className={styles.secondary} disabled={busy} onClick={() => inputRef.current?.click()}>
+        <Upload size={15} aria-hidden="true" />
+        {fileName ? "Changer de fichier" : "Choisir un fichier"}
       </button>
+    </header>
+    {!!rows.length && <>
+      <div className={styles.preview}>
+        <h4>Affecter les groupes</h4>
+        <p>{rows.length} licencié{rows.length > 1 ? "s" : ""} détecté{rows.length > 1 ? "s" : ""}</p>
+      </div>
+      <div className={styles.groups}>
+        {groups.map(group => {
+          const members = rows.map((row, index) => ({row, index})).filter(({row}) => groupOf(row) === group);
+          const count = members.length;
+          return <div key={group} className={styles.group}>
+            <div className={styles.groupHeader}>
+              <span className={styles.badge}>{group}</span>
+              <span>{count} joueur{count > 1 ? "s" : ""}</span>
+            </div>
+            <select aria-label={`Équipe pour le groupe ${group}`} value={assignments[group] ?? defaultTeam(group)} disabled={busy}
+              onChange={event => setAssignments(current => ({...current, [group]:event.target.value}))}>
+              <option value="">Affecter plus tard</option>
+              {teams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
+            </select>
+            <details style={{borderTop:"1px solid #eee3e5",paddingTop:8}}>
+              <summary style={{cursor:"pointer",color:"#68172d",fontWeight:700,fontSize:14}}>Voir les joueurs et les affecter</summary>
+              <ul style={{display:"grid",gap:8,listStyle:"none",padding:0,margin:"8px 0 0"}}>
+                {members.map(({row, index}) => <li key={index}>
+                  <label style={{display:"grid",gap:4,fontSize:14,overflowWrap:"anywhere"}}>
+                    <span>{row.firstName} {row.lastName}</span>
+                    <select value={playerAssignments[index] ?? ""} disabled={busy} onChange={event => {
+                      const teamId = event.target.value;
+                      setPlayerAssignments(current => {
+                        const next = {...current};
+                        if (teamId) next[index] = teamId;
+                        else delete next[index];
+                        return next;
+                      });
+                    }}>
+                      <option value="">Suivre l’affectation du groupe</option>
+                      {teams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
+                    </select>
+                  </label>
+                </li>)}
+              </ul>
+            </details>
+          </div>;
+        })}
+      </div>
+      <div className={styles.footer}>
+        <button type="button" className={styles.primary} disabled={busy} onClick={() => void save()}>
+          {busy ? "Import en cours…" : "Valider l’import"}
+        </button>
+      </div>
     </>}
-    {status && <p role="status">{status}</p>}
+    {status && <p className={styles.status} role="status">{status}</p>}
   </section>;
 }
