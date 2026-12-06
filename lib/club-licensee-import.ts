@@ -67,7 +67,8 @@ export async function readLicenseeWorkbook(file: File) {
     if (!row.firstName || !row.lastName || !date || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
       throw new Error(`${sheetName}, ligne ${index + 2} : nom, prénom ou date de naissance invalide.`);
     }
-    const category = row.category?.replace(/\s+/g, "").toUpperCase();
+    const year = Number(date.slice(0, 4));
+    const category = year >= 2017 ? "U7" : year >= 2015 ? "U9" : year >= 2013 ? "U11" : row.category?.replace(/\s+/g, "").toUpperCase();
     return [{ ...row, birthdate: date, ...(category ? { category: category === "U5" ? "U7" : category } : {}) }];
   });
 }
