@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { FileSpreadsheet, Upload } from "lucide-react";
+import { currentClubSeason } from "@/lib/club-licensee-admin";
 import styles from "./ClubLicenseeImport.module.css";
 import { createClubPlayer, listClubPlayers, updateClubPlayer, type ClubTeam } from "@/lib/club-core";
 import { matchImportedLicensee, normalizeLicensee, readLicenseeWorkbook, type ImportedLicensee } from "@/lib/club-licensee-import";
@@ -11,6 +12,10 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
   teams: ClubTeam[];
   onImported: () => Promise<void>;
 }) {
+  const [seasonStart] = useState(() => Number(currentClubSeason().split("-")[1]));
+  const season = `${seasonStart}-${seasonStart + 1}`;
+  const seasonTeams = teams.filter(team => team.season.replace(/[\s/–—]/g, "-").replace(/-+/g, "-") === season);
+  const [promotions, setPromotions] = useState<Record<number, string>>({});
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState<Awaited<ReturnType<typeof readLicenseeWorkbook>>>([]);
@@ -22,7 +27,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
   const groups = [...new Set(rows.map(groupOf))].sort((a, b) => a.localeCompare(b, "fr", { numeric: true }));
 
   function defaultTeam(group: string) {
-    const matching = teams.filter(team => normalizeLicensee(team.category) === normalizeLicensee(group));
+    const matching = seasonTeams.filter(team => normalizeLicensee(team.category) === normalizeLicensee(group));
     return matching.length === 1 ? matching[0].id : "";
   }
 
@@ -31,10 +36,21 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
     setRows([]);
     setAssignments({});
     setPlayerAssignments({});
+    setPromotions({});
     setStatus("");
     setBusy(true);
     try {
-      setRows(await readLicenseeWorkbook(file));
+      const [imported, existing] = await Promise.all([readLicenseeWorkbook(file, seasonStart), listClubPlayers(clubId)]);
+      const changes: Record<number, string> = {};
+      imported.forEach((row, index) => {
+        const previous = matchImportedLicensee(row, existing);
+        if (previous?.category && row.category &&
+          normalizeLicensee(previous.category) !== normalizeLicensee(row.category)) {
+          changes[index] = `${previous.category} → ${row.category}`;
+        }
+      });
+      setPromotions(changes);
+      setRows(imported);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Lecture du fichier impossible.");
     } finally {
@@ -49,7 +65,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
       const players = await listClubPlayers(clubId);
       for (const [index, row] of rows.entries()) {
         const group = groupOf(row);
-        const team = teams.find(item => item.id === (playerAssignments[index] ?? assignments[group] ?? defaultTeam(group)));
+        const team = seasonTeams.find(item => item.id === (playerAssignments[index] ?? assignments[group] ?? defaultTeam(group)));
         const existing = matchImportedLicensee(row, players);
         const patch = {
           ...row,
@@ -90,8 +106,10 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
     </header>
     {!!rows.length && <>
       <div className={styles.preview}>
-        <h4>Affecter les groupes</h4>
+        <h4>Affecter les groupes · Saison {season}</h4>
         <p>{rows.length} licencié{rows.length > 1 ? "s" : ""} détecté{rows.length > 1 ? "s" : ""}</p>
+        {!!Object.keys(promotions).length && <p>{Object.keys(promotions).length} changement(s) de catégorie prévu(s) sur les fiches existantes.</p>}
+        {!seasonTeams.length && <p>Aucune équipe créée pour {season}. Tu peux enregistrer les catégories et affecter les équipes plus tard.</p>}
       </div>
       <div className={styles.groups}>
         {groups.map(group => {
@@ -105,14 +123,14 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
             <select aria-label={`Équipe pour le groupe ${group}`} value={assignments[group] ?? defaultTeam(group)} disabled={busy}
               onChange={event => setAssignments(current => ({...current, [group]:event.target.value}))}>
               <option value="">Affecter plus tard</option>
-              {teams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
+              {seasonTeams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
             </select>
             <details className={styles.members}>
               <summary >Voir les joueurs et les affecter</summary>
               <ul >
                 {members.map(({row, index}) => <li key={index}>
                   <label >
-                    <span>{row.firstName} {row.lastName}</span>
+                    <span>{row.firstName} {row.lastName}{promotions[index] && <small style={{display:"block",color:"#68172d"}}>{promotions[index]} · Fiche existante</small>}</span>
                     <select value={playerAssignments[index] ?? ""} disabled={busy} onChange={event => {
                       const teamId = event.target.value;
                       setPlayerAssignments(current => {
@@ -123,7 +141,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
                       });
                     }}>
                       <option value="">Suivre l’affectation du groupe</option>
-                      {teams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
+                      {seasonTeams.map(team => <option key={team.id} value={team.id}>{team.name} {team.season}</option>)}
                     </select>
                   </label>
                 </li>)}
