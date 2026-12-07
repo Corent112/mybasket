@@ -55,25 +55,29 @@ const QUICK_TEMPLATES = [
     body: "Bonjour,\n\nUn document est encore manquant dans le dossier. Merci de nous le transmettre dès que possible.\n\nBien cordialement,\n{club}",
   },
   {
-    key: "convocation",
-    icon: "📣",
-    name: "Convocation",
-    subject: "Convocation – {club}",
-    body: "Bonjour,\n\nVous êtes convoqué(e) pour le prochain événement de votre équipe. Retrouvez les informations pratiques dans votre espace MyBasket ou contactez le club si nécessaire.\n\nMerci de confirmer votre présence.\n\n{club}",
+    key: "convocation", icon: "📣", name: "Convocation",
+    subject: "Convocation · [Équipe]",
+    body: "Bonjour,\n\nVotre enfant est convoqué pour [Motif].\n\nDate et heure : [Date et heure]\nLieu : [Lieu]\nRendez-vous : [Rendez-vous]\n\nMerci de nous confirmer sa disponibilité.\n\nMerci d’avance et bonne fin de journée.\n\nLe staff · {club}",
   },
   {
-    key: "horaire",
-    icon: "🕒",
-    name: "Changement d’horaire",
-    subject: "Modification d’horaire – {club}",
-    body: "Bonjour,\n\nAttention, un changement d’horaire ou de lieu concerne votre équipe. Merci de consulter le calendrier du club pour les informations à jour.\n\n{club}",
+    key: "ponctuel", icon: "📅", name: "Événement ponctuel",
+    subject: "Invitation · [Motif]",
+    body: "Bonjour,\n\nNous vous invitons à participer à [Motif].\n\nDate et heure : [Date et heure]\nLieu : [Lieu]\n\nMerci de nous confirmer votre participation.\n\nBonne fin de journée.\n\n{club}",
   },
   {
-    key: "general",
-    icon: "✉️",
-    name: "Information générale",
-    subject: "Information {club}",
-    body: "Bonjour,\n\nNous souhaitons vous transmettre l’information suivante :\n\n[Votre message]\n\nSportivement,\n{club}",
+    key: "relance", icon: "🔔", name: "Relance",
+    subject: "Rappel · [Motif]",
+    body: "Bonjour,\n\nNous revenons vers vous concernant [Motif]. Si vous avez déjà répondu, merci pour votre retour. Sinon, pourriez-vous nous répondre dès que possible ?\n\nMerci d’avance et bonne fin de journée.\n\n{club}",
+  },
+  {
+    key: "horaire", icon: "🕒", name: "Horaire ou lieu modifié",
+    subject: "Mise à jour · [Motif]",
+    body: "Bonjour,\n\nLes informations concernant [Motif] ont changé.\n\nNouvelle date et heure : [Date et heure]\nLieu : [Lieu]\n\nMerci de prendre en compte cette mise à jour.\n\nBonne fin de journée.\n\n{club}",
+  },
+  {
+    key: "general", icon: "✉️", name: "Information générale",
+    subject: "Information · [Motif]",
+    body: "Bonjour,\n\n[Motif]\n\nMerci de votre attention et bonne fin de journée.\n\n{club}",
   },
 ] as const;
 
@@ -123,6 +127,10 @@ export default function ClubCommunicationProSection({
   const [excludedEmails, setExcludedEmails] = useState<string[]>([]);
   const [, setListMembers] = useState<MailingListMember[]>([]);
   const [selectedListId, setSelectedListId] = useState("");
+  const [quickKey,setQuickKey] = useState("");
+  const [quickValues,setQuickValues] = useState<Record<string,string>>({});
+  const selectedQuick = QUICK_TEMPLATES.find(item=>item.key===quickKey);
+  const quickFields = [...new Set([...(selectedQuick?.subject ?? "").matchAll(/\[([^\]]+)\]/g), ...(selectedQuick?.body ?? "").matchAll(/\[([^\]]+)\]/g)].map(match=>match[1]))];
   const [templateId, setTemplateId] = useState("");
   const [recipients, setRecipients] = useState<ResolvedRecipient[]>([]);
   const [manualRecipients, setManualRecipients] = useState<ResolvedRecipient[]>([]);
@@ -231,6 +239,8 @@ export default function ClubCommunicationProSection({
   const selectedCampaign = campaigns.find((campaign) => campaign.id === selectedCampaignId) || null;
 
   function resetComposer() {
+    setQuickKey("");
+    setQuickValues({});
     setEditingCampaignId(null);
     setSelectedCampaignId("");
     setSelectedListId("");
@@ -245,6 +255,7 @@ export default function ClubCommunicationProSection({
   }
 
   function applyDatabaseTemplate(id: string) {
+    setQuickKey("");
     setTemplateId(id);
     const template = templates.find((item) => item.id === id);
     if (!template) return;
@@ -254,6 +265,8 @@ export default function ClubCommunicationProSection({
   }
 
   function applyQuickTemplate(template: (typeof QUICK_TEMPLATES)[number]) {
+    setQuickKey(template.key);
+    setQuickValues({});
     setTemplateId("");
     setTitle(template.name);
     setSubject(replaceClub(template.subject, clubName));
@@ -281,6 +294,10 @@ export default function ClubCommunicationProSection({
   }
 
   async function saveCampaign(sendNow = false) {
+    if (quickFields.some(field => (subject + body).includes(`[${field}]`))) {
+      setError("Complète les champs du modèle avant d’enregistrer ou d’envoyer.");
+      return;
+    }
     if (!subject.trim() || !body.trim()) {
       setError("Sujet et message obligatoires.");
       return;
@@ -321,6 +338,7 @@ export default function ClubCommunicationProSection({
   }
 
   function editCampaign(campaign: CommunicationCampaign) {
+    setQuickKey("");
     setEditingCampaignId(campaign.id);
     setSelectedCampaignId(campaign.id);
     setTitle(campaign.title || "Information club");
@@ -456,6 +474,15 @@ export default function ClubCommunicationProSection({
               {templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
             </select>
           </label>}
+          {selectedQuick && quickFields.map(field => <label key={field}>{field}
+            <input value={quickValues[field] ?? ""} onChange={event => {
+              const next = {...quickValues,[field]:event.target.value};
+              setQuickValues(next);
+              const populate = (value:string) => replaceClub(value,clubName).replace(/\[([^\]]+)\]/g,(token,key:string)=>next[key]?.trim() || token);
+              setSubject(populate(selectedQuick.subject));
+              setBody(populate(selectedQuick.body));
+            }} />
+          </label>)}
           <label>Nom interne<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
           <label>Objet de l’email<input value={subject} onChange={(e) => setSubject(e.target.value)} /></label>
           <label>Message<textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Écris ton message..." /></label>
