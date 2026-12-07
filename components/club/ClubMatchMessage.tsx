@@ -6,6 +6,7 @@ import type { ClubEvent } from "@/lib/club-engine";
 
 export default function ClubMatchMessage({ event, team, canShare, recipients }: { event: ClubEvent; team: string; canShare: boolean; recipients: ResolvedRecipient[] }) {
   const [template,setTemplate] = useState("convocation");
+  const [leadMinutes,setLeadMinutes] = useState(30);
   const [meeting, setMeeting] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
   const [sending,setSending] = useState(false);
@@ -15,13 +16,18 @@ export default function ClubMatchMessage({ event, team, canShare, recipients }: 
     .format(new Date(event.eventDate + "T12:00:00Z"));
   const time = event.startMin == null ? "" :
     `${Math.floor(event.startMin / 60)} h ${String(event.startMin % 60).padStart(2, "0")}`;
+  const rendezVous = event.startMin == null
+    ? ""
+    : new Intl.DateTimeFormat("fr-FR", {dateStyle:"long",timeStyle:"short",timeZone:"UTC"})
+        .format(new Date(new Date(event.eventDate + "T00:00:00Z").getTime() + (event.startMin - leadMinutes) * 60000));
   const message = draft ?? [
-    "Bonjour à tous,", "",
-    `${template === "rappel" ? "Rappel du match" : "Convocation"} · ${team} · ${event.title}`,
-    `Match le ${date}${time ? ` à ${time}` : ""}.`,
-    ...(event.location ? [`Lieu : ${event.location}`] : []),
-    ...(meeting ? [`Rendez-vous : ${meeting}`] : []),
-    "", "Merci de confirmer la présence de votre enfant.", "Le staff",
+    "Bonjour,", "",
+    template === "rappel" ? `Petit rappel concernant le match de l’équipe ${team}.` : `Votre enfant est convoqué pour le match de l’équipe ${team}.`,
+    `${event.title} · ${date}${time ? ` à ${time}` : ""}.`,
+    ...(event.location ? [`Le match se jouera à l’adresse suivante : ${event.location}.`] : []),
+    ...(rendezVous || meeting ? [`Rendez-vous ${[rendezVous,meeting].filter(Boolean).join(" · ")}.`] : []),
+    "", "Merci de nous confirmer la disponibilité de votre enfant.", "",
+    "Merci d’avance et bonne fin de journée.", "", "Le staff",
   ].join("\n");
 
   async function sendEmail() {
@@ -29,7 +35,7 @@ export default function ClubMatchMessage({ event, team, canShare, recipients }: 
     setSending(true);
     setFeedback("");
     try {
-      const subject = `Convocation · ${team} · ${event.title}`;
+      const subject = `${template === "rappel" ? "Rappel" : "Convocation"} · ${team} · ${event.title}`;
       const campaign = await createCommunicationCampaign({
         clubId:event.clubId,title:subject,subject,body:message,
         filters:{target:"parents",teamId:event.teamId},recipients,
@@ -44,7 +50,11 @@ export default function ClubMatchMessage({ event, team, canShare, recipients }: 
     <label>Modèle de message <select value={template} onChange={event => {setTemplate(event.target.value);setDraft(null);setCopied(false);}}>
       <option value="convocation">Convocation de match</option><option value="rappel">Rappel de match</option>
     </select></label>
-    <label htmlFor="club-match-meeting">Heure et lieu de rendez-vous</label>
+    <label>Délai avant le coup d’envoi <select value={leadMinutes} disabled={event.startMin == null} onChange={event => setLeadMinutes(Number(event.target.value))}>
+      {[0,15,20,30,45,60,75,90,120].map(minutes=><option key={minutes} value={minutes}>{minutes} min avant le match</option>)}
+    </select></label>
+    {rendezVous && <small>Rendez-vous calculé : {rendezVous}</small>}
+    <label htmlFor="club-match-meeting">{event.startMin == null ? "Heure et lieu de rendez-vous" : "Lieu du rendez-vous (facultatif)"}</label>
     <input id="club-match-meeting" value={meeting} onChange={(e) => setMeeting(e.target.value)} />
     <label htmlFor="club-match-message">Message de convocation</label>
     <textarea id="club-match-message" rows={8} value={message} onChange={(e) => {
