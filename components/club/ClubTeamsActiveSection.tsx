@@ -189,7 +189,7 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
     return teams.filter((team) => {
       if (!q) return true;
       return `${team.name} ${team.category} ${team.gender} ${team.level}`.toLowerCase().includes(q);
-    });
+    }).sort((a,b) => a.category.localeCompare(b.category, "fr", {numeric:true}) || a.name.localeCompare(b.name, "fr", {numeric:true}));
   }, [teams, query]);
 
   const teamPlayers = useMemo(() => {
@@ -210,7 +210,7 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
 
     try {
       const payload: Partial<ClubTeam> = {
-        name: `${teamForm.category} Équipe ${teamForm.teamNumber || "1"}`.trim(),
+        name: `${teamForm.category} ${teamForm.level === "Loisirs" ? "Loisirs" : "Équipe"} ${teamForm.teamNumber || "1"}`.trim(),
         teamNumber: Number(teamForm.teamNumber || "1"),
         category: teamForm.category,
         gender: teamForm.gender,
@@ -313,7 +313,12 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
 
   const dossierSeason = selectedTeam?.season || currentClubSeason();
   const [dossiers, setDossiers] = useState<AdminMap>({});
-  const [canEditDossier, setCanEditDossier] = useState(false);
+  const [dossierMember, setDossierMember] = useState<{id:string;role:string} | null>(null);
+  const canEditDossier = !!dossierMember && (
+    ["owner","admin","direction_technique","secretariat"].includes(dossierMember.role) ||
+    (dossierMember.role === "coach" && [selectedTeam?.coachId, selectedTeam?.assistantId].some(id =>
+      id === dossierMember.id || coaches.some(coach => coach.id === id && coach.userId === dossierMember.id)))
+  );
   const [dossierBusy, setDossierBusy] = useState(false);
   useEffect(() => {
     let active = true;
@@ -326,7 +331,7 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
     void db.auth.getUser().then(async ({data:{user}}: {data:{user:{id:string}|null}}) => {
       if (!user || !active) return;
       const {data} = await db.from("club_members").select("role").eq("club_id",clubId).eq("user_id",user.id).eq("status","active").maybeSingle();
-      if (active) setCanEditDossier(["owner","admin","direction_technique","secretariat"].includes(data?.role ?? ""));
+      if (active) setDossierMember(data?.role ? {id:user.id,role:data.role} : null);
     });
     const timer = window.setInterval(refresh, 10000);
     window.addEventListener("focus", refresh);
@@ -341,6 +346,19 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
     } catch (issue) {
       setError(issue instanceof Error ? issue.message : "Impossible d’enregistrer le dossier.");
     } finally { setDossierBusy(false); }
+  }
+
+  async function assignExisting(playerId: string) {
+    if (!selectedTeam || !playerId) return;
+    setBusy(true);
+    setError("");
+    try {
+      await updateClubPlayer(playerId, { teamId: selectedTeam.id });
+      await load();
+      setMessage("Affectation enregistrée.");
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "Affectation impossible.");
+    } finally { setBusy(false); }
   }
 
   async function detachPlayer(player: ClubPlayer) {
@@ -408,7 +426,7 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
                     <span><b>{team.matchesCount ?? 0}</b><small>Matchs</small></span>
                     <span><b>{team.season || "—"}</b><small>Saison</small></span>
                   </span>
-                  <span className="teamCoach">{coachName(team.coachId)}</span>
+                  <span className="teamCoach"><small>Staff</small><span><b>Coach :</b> {coachName(team.coachId)}</span></span>
                   <span className="teamOpen">{selectedTeam?.id === team.id ? "Fiche ouverte" : "Ouvrir la fiche →"}</span>
                 </span>
               </button>
@@ -448,7 +466,7 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
               <section className="grid2">
                 <article className="panel">
                   <h4>Staff</h4>
-                  <div className="line"><span>Coach principal</span><b>{coachName(selectedTeam.coachId)}</b></div>
+                  <div className="line"><span>Coach :</span><b>{coachName(selectedTeam.coachId)}</b></div>
                   <div className="line"><span>Assistant</span><b>{coachName(selectedTeam.assistantId)}</b></div>
                   <div className="line"><span>Saison</span><b>{selectedTeam.season || "—"}</b></div>
                   <p>{selectedTeam.notes || "Aucune note."}</p>
@@ -469,6 +487,14 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
                   <button onClick={() => setPlayerForm(emptyPlayer(selectedTeam))}>+ Joueur</button>
                 </div>
 
+                <label className="assignExisting">Affecter un licencié existant
+                  <select value="" disabled={busy} onChange={event => void assignExisting(event.target.value)}>
+                    <option value="">Choisir un joueur du club</option>
+                    {players.filter(player => player.teamId !== selectedTeam.id).map(player => <option key={player.id} value={player.id}>
+                      {player.firstName} {player.lastName} · {player.category || "Catégorie non renseignée"}{player.teamId ? ` · depuis ${teams.find(team => team.id === player.teamId)?.name || "une autre équipe"}` : ""}
+                    </option>)}
+                  </select>
+                </label>
                 <div className="rosterTable">
                   <table>
                     <thead><tr><th scope="col">Joueur</th>
@@ -537,7 +563,7 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
               <label>Prénom<input value={playerForm.firstName} onChange={(e) => setPlayerForm({ ...playerForm, firstName: e.target.value })} /></label>
               <label>Nom<input value={playerForm.lastName} onChange={(e) => setPlayerForm({ ...playerForm, lastName: e.target.value })} /></label>
               <label>Équipe<select value={playerForm.teamId} onChange={(e) => setPlayerForm({ ...playerForm, teamId: e.target.value })}><option value="">Sans équipe</option>{teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-              <label>Catégorie<select value={playerForm.category} onChange={(e) => setPlayerForm({ ...playerForm, category: e.target.value })}>{CATEGORIES.map((x) => <option key={x}>{x}</option>)}</select></label>
+              <label>Catégorie d’âge<select value={playerForm.category} onChange={(e) => setPlayerForm({ ...playerForm, category: e.target.value })}>{CATEGORIES.map((x) => <option key={x}>{x}</option>)}</select></label>
               <label>Sexe<select value={playerForm.gender} onChange={(e) => setPlayerForm({ ...playerForm, gender: e.target.value })}>{GENDERS.map((x) => <option key={x}>{x}</option>)}</select></label>
               <label>N° licence<input value={playerForm.licenseNumber} onChange={(e) => setPlayerForm({ ...playerForm, licenseNumber: e.target.value })} /></label>
               <label>Licence<select value={playerForm.licenseStatus} onChange={(e) => setPlayerForm({ ...playerForm, licenseStatus: e.target.value })}><option value="pending">En attente</option><option value="valid">Validée</option><option value="missing">Manquante</option></select></label>
@@ -563,18 +589,19 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
         .top{display:flex;justify-content:space-between;gap:20px;align-items:center;padding:24px;background:linear-gradient(135deg,#fff,#fff5e8);border-bottom:1px solid #eadfd5}.top p{margin:0 0 6px;color:#d4a24c;font-size:.72rem;font-weight:900;letter-spacing:.12em}.top h2{margin:0;color:#6b1a2c;font-family:var(--font-roboto, Arial), sans-serif;font-weight:700}.top span{color:#6b7280;font-weight:700}
         button{border:1px solid #eadfd5;background:#6b1a2c;color:white;border-radius:999px;padding:10px 14px;font-weight:900;cursor:pointer}.ghost{background:#fffaf2;color:#6b1a2c}.danger{background:#fff0f0;color:#b91c1c;border-color:#f1d3cf}
         .alert{margin:16px;padding:12px 14px;border-radius:14px;font-weight:900}.alert.error{background:#fff0f0;color:#b91c1c}.alert.ok{background:#f0fff4;color:#15803d}
+        .assignExisting{display:grid;gap:6px;max-width:520px;margin:12px 0;font-weight:700;color:#561628}.assignExisting select{min-height:40px;width:100%;font-size:1rem}
         .rosterTable{overflow-x:auto;border:1px solid #ecdfdc;border-radius:12px}
-        .rosterTable table{width:100%;min-width:850px;border-collapse:collapse;font-size:.81rem}
-        .rosterTable th,.rosterTable td{padding:10px 8px;border-bottom:1px solid #f1e7e5;text-align:center}
+        .rosterTable table{width:100%;min-width:850px;border-collapse:collapse;font-size:.92rem}
+        .rosterTable th,.rosterTable td{padding:12px 9px;border-bottom:1px solid #f1e7e5;text-align:center}
         .rosterTable thead th{background:#faf4f1;color:#561628}
         .rosterTable tbody th,.rosterTable thead th:first-child{text-align:left}
-        .rosterTable input[type=checkbox]{width:17px;height:17px;accent-color:#6b1a2c}
+        .rosterTable input[type=checkbox]{width:20px;height:20px;accent-color:#6b1a2c}
         .rosterIdentity{display:flex;align-items:center;gap:8px;min-width:170px}
         .rosterIdentity .avatar{flex:0 0 34px;width:34px;height:34px;border-radius:50%;overflow:hidden}
         .rosterIdentity img{width:100%;height:100%;object-fit:cover}
         .rosterIdentity small{display:block;color:#6f5c60;font-weight:400}
         .rosterTable .cardActions{display:flex;gap:4px;justify-content:center;flex-wrap:nowrap}
-        .rosterTable .cardActions button{padding:6px 7px;font-size:.68rem}
+        .rosterTable .cardActions button{padding:6px 7px;font-size:.78rem}
         .rosterTable p{padding:12px}
         .teamsActive .layout{grid-template-columns:minmax(0,1fr);min-height:0}
         .teamsActive .side{border-right:0;border-bottom:1px solid #eadfd5}
@@ -586,7 +613,7 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
         .teamLogo{display:grid;place-items:center;flex:0 0 46px;height:46px;border-radius:11px;background:#fff}.teamLogo img{width:38px;height:38px;object-fit:contain}
         .teamBody{display:grid;gap:10px;padding:14px}.teamBody>strong{font-size:.98rem}
         .teamFacts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;text-align:center;background:#faf5f2;border-radius:8px;padding:8px 3px}
-        .teamFacts small,.teamFacts b{display:block}.teamFacts small,.teamCoach{color:#6f5c60!important}.teamFacts b{font-size:.72rem;overflow-wrap:anywhere}
+        .teamCoach small,.teamCoach>span,.teamFacts small,.teamFacts b{display:block}.teamFacts small,.teamCoach{color:#6f5c60!important}.teamFacts b{font-size:.86rem;overflow-wrap:anywhere}
         .teamOpen{color:#6b1a2c!important;font-weight:800}
         .layout{display:grid;grid-template-columns:310px 1fr;min-height:720px}.side{border-right:1px solid #eef2f7;background:#fffdf8;padding:16px}.search input{width:100%;border:1px solid #eadfd5;border-radius:16px;padding:12px;font:inherit}.teamList{display:grid;gap:10px;margin-top:14px}.teamMini{text-align:left;background:#fff;color:#111827;border-radius:18px;display:grid;gap:4px}.teamMini.active{background:#6b1a2c;color:white}.teamMini span{font-size:.78rem;color:inherit;opacity:.78}
         .main{padding:18px;display:grid;gap:18px;align-content:start}.empty{border:1px dashed #eadfd5;border-radius:24px;padding:40px;text-align:center}.teamHero{display:flex;justify-content:space-between;gap:18px;border-radius:28px;background:linear-gradient(135deg,#6b1a2c,#35101a);color:white;padding:24px}.teamHero p{margin:0;color:#d4a24c;font-weight:900;letter-spacing:.12em}.teamHero h3{margin:6px 0;font-family:var(--font-roboto, Arial), sans-serif;font-size:2rem;font-weight:400}.teamHero span{font-weight:800;color:#f8e8c8}.heroActions{display:flex;gap:8px;align-items:flex-start}
