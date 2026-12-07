@@ -205,7 +205,11 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
                     </label>)}
                   </div>
                 </fieldset>
-                <ClubMatchMessage key={selectedEvent.id} event={selectedEvent} team={selectedTeam?.name ?? ""} canShare={playerIds.length > 0} />
+                <ClubMatchMessage key={selectedEvent.id} event={selectedEvent} team={selectedTeam?.name ?? ""} canShare={playerIds.length > 0}
+                  recipients={Array.from(new Map(roster.filter(player => playerIds.includes(player.id) && player.parentEmail?.trim()).map(player => [
+                    player.parentEmail!.trim().toLowerCase(),
+                    {type:"parent" as const,playerId:player.id,name:player.parentName || "",email:player.parentEmail!.trim()},
+                  ])).values())} />
               </>}
 
               <div className="kpis">

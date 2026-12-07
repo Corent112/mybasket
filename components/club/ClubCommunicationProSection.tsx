@@ -265,7 +265,7 @@ export default function ClubCommunicationProSection({
     }
   }
 
-  async function saveCampaign() {
+  async function saveCampaign(sendNow = false) {
     if (!subject.trim() || !body.trim()) {
       setError("Sujet et message obligatoires.");
       return;
@@ -288,15 +288,16 @@ export default function ClubCommunicationProSection({
         recipients: finalRecipients,
       };
 
-      if (editingCampaignId) {
-        const updated = await updateCommunicationCampaign({ ...payload, campaignId: editingCampaignId });
-        setSelectedCampaignId(updated.id);
-        setMessage("Brouillon mis à jour.");
-      } else {
-        const created = await createCommunicationCampaign(payload);
-        setEditingCampaignId(created.id);
-        setSelectedCampaignId(created.id);
-        setMessage("Brouillon enregistré.");
+      const campaign = editingCampaignId
+        ? await updateCommunicationCampaign({ ...payload, campaignId: editingCampaignId })
+        : await createCommunicationCampaign(payload);
+      setEditingCampaignId(campaign.id);
+      setSelectedCampaignId(campaign.id);
+      setMessage("Brouillon enregistré.");
+      if (sendNow) {
+        await sendCommunicationCampaign(campaign.id);
+        setEditingCampaignId("");
+        setMessage("Envoi terminé. Consulte le statut dans Campagnes.");
       }
       await load();
     } catch (e: unknown) {
@@ -386,16 +387,16 @@ export default function ClubCommunicationProSection({
                 {TARGETS.map((target) => <option key={target.value} value={target.value}>{target.label}</option>)}
               </select>
             </label>
-            <label>Équipe
-              <select value={filters.teamId || ""} onChange={(e) => setFilters({ ...filters, teamId: e.target.value || null })}>
-                <option value="">Tout le club</option>
-                {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-              </select>
-            </label>
             <label>Catégorie
               <select value={filters.category || ""} onChange={(e) => setFilters({ ...filters, category: e.target.value || null })}>
                 <option value="">Toutes</option>
                 {categories.map((category) => <option key={category}>{category}</option>)}
+              </select>
+            </label>
+            <label>Équipe
+              <select value={filters.teamId || ""} onChange={(e) => setFilters({ ...filters, teamId: e.target.value || null })}>
+                <option value="">Tout le club</option>
+                {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
               </select>
             </label>
             <label>Licence
@@ -437,7 +438,7 @@ export default function ClubCommunicationProSection({
           <label>Message<textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="Écris ton message..." /></label>
           <div className="composerActions">
             <button className="ghost" type="button" onClick={resetComposer}>Réinitialiser</button>
-            <button className="primary" type="button" onClick={saveCampaign}>{editingCampaignId ? "Mettre à jour le brouillon" : "Enregistrer le brouillon"}</button>
+            <button className="primary" type="button" onClick={() => void saveCampaign()}>{editingCampaignId ? "Mettre à jour le brouillon" : "Enregistrer le brouillon"}</button>
           </div>
         </main>
 
@@ -450,7 +451,11 @@ export default function ClubCommunicationProSection({
             <div className="mailFooter">Message envoyé par {clubName} via MyBasket</div>
           </div>
           <div className="sendSummary"><span>{validRecipients.length} email(s) prêt(s)</span><span>{finalRecipients.length - validRecipients.length} sans email</span></div>
-          {selectedCampaign && selectedCampaign.status === "draft" && <button className="sendBtn" disabled={sending} type="button" onClick={() => sendCampaign(selectedCampaign)}>{sending ? "Envoi..." : `Envoyer à ${selectedCampaign.recipientsCount} destinataire(s)`}</button>}
+          <button className="sendBtn" disabled={sending || !validRecipients.length || !subject.trim() || !body.trim()} type="button" onClick={async () => {
+            if (!window.confirm(`Envoyer cet e-mail à ${validRecipients.length} destinataire(s) ?`)) return;
+            setSending(true);
+            try { await saveCampaign(true); } finally { setSending(false); }
+          }}>{sending ? "Envoi…" : "Envoyer par e-mail"}</button>
         </aside>
       </div>
 
