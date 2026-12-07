@@ -17,6 +17,8 @@ export type EventRecipient = {
   status: string;
   response: string | null;
   responseAt: string | null;
+  transportResponse: string | null;
+  transportSeats: number | null;
   sentAt: string | null;
 };
 
@@ -50,6 +52,8 @@ function rowToRecipient(row: any): EventRecipient {
     status: row.status ?? "pending",
     response: row.response ?? null,
     responseAt: row.response_at ?? null,
+    transportResponse: row.transport_response ?? null,
+    transportSeats: row.transport_seats ?? null,
     sentAt: row.sent_at ?? null,
   };
 }
