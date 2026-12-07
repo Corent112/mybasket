@@ -8,6 +8,9 @@ export default function ClubMatchMessage({ event, team, canShare, recipients }: 
   const [template,setTemplate] = useState("convocation");
   const [leadMinutes,setLeadMinutes] = useState(30);
   const [meeting, setMeeting] = useState("");
+  const [matchLocation,setMatchLocation] = useState(event.location);
+  const [away,setAway] = useState(/\bextérieur\b/i.test(event.description) || /\s@\s/.test(event.title));
+  const [directTravel,setDirectTravel] = useState(true);
   const [draft, setDraft] = useState<string | null>(null);
   const [sending,setSending] = useState(false);
   const [feedback,setFeedback] = useState("");
@@ -24,14 +27,18 @@ export default function ClubMatchMessage({ event, team, canShare, recipients }: 
     "Bonjour,", "",
     template === "rappel" ? `Petit rappel concernant le match de l’équipe ${team}.` : `Votre enfant est convoqué pour le match de l’équipe ${team}.`,
     `${event.title} · ${date}${time ? ` à ${time}` : ""}.`,
-    ...(event.location ? [`Le match se jouera à l’adresse suivante : ${event.location}.`] : []),
+    ...(matchLocation.trim() ? [`Lieu du match : ${matchLocation.trim()}`] : []),
     ...(rendezVous || meeting ? [`Rendez-vous ${[rendezVous,meeting].filter(Boolean).join(" · ")}.`] : []),
-    "", "Merci de nous confirmer la disponibilité de votre enfant.", "",
+    "", "Merci de nous confirmer la disponibilité de votre enfant.",
+    ...(away ? [
+      "", directTravel ? "Vous pouvez vous rendre directement au lieu du match. Merci de nous prévenir si vous le faites." : "Le départ se fait avec le groupe depuis le lieu de rendez-vous indiqué ci-dessus.",
+      "Pour organiser le déplacement, merci de nous préciser si vous pouvez emmener d’autres joueurs (et combien de places vous avez), ou si votre enfant a besoin d’être emmené.",
+    ] : []), "",
     "Merci d’avance et bonne fin de journée.", "", "Le staff",
   ].join("\n");
 
   async function sendEmail() {
-    if (!recipients.length || sending || !window.confirm(`Envoyer la convocation à ${recipients.length} adresse(s) parent ?`)) return;
+    if (!recipients.length || !matchLocation.trim() || sending || !window.confirm(`Envoyer la convocation à ${recipients.length} adresse(s) parent ?`)) return;
     setSending(true);
     setFeedback("");
     try {
@@ -50,6 +57,9 @@ export default function ClubMatchMessage({ event, team, canShare, recipients }: 
     <label>Modèle de message <select value={template} onChange={event => {setTemplate(event.target.value);setDraft(null);setCopied(false);}}>
       <option value="convocation">Convocation de match</option><option value="rappel">Rappel de match</option>
     </select></label>
+    <label>Lieu du match <input value={matchLocation} onChange={event => setMatchLocation(event.target.value)} placeholder="Nom du gymnase et adresse" required /></label>
+    <label><input type="checkbox" checked={away} onChange={event => setAway(event.target.checked)} /> Match à l’extérieur</label>
+    {away && <label><input type="checkbox" checked={directTravel} onChange={event => setDirectTravel(event.target.checked)} /> Les familles peuvent aller directement au gymnase</label>}
     <label>Délai avant le coup d’envoi <select value={leadMinutes} disabled={event.startMin == null} onChange={event => setLeadMinutes(Number(event.target.value))}>
       {[0,15,20,30,45,60,75,90,120].map(minutes=><option key={minutes} value={minutes}>{minutes} min avant le match</option>)}
     </select></label>
@@ -63,7 +73,7 @@ export default function ClubMatchMessage({ event, team, canShare, recipients }: 
     }} />
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
       {canShare ? <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">Ouvrir WhatsApp</a> : <span>Sélectionne les joueurs pour ouvrir WhatsApp.</span>}
-      <button type="button" disabled={sending || !recipients.length || !message.trim()} onClick={() => void sendEmail()}>
+      <button type="button" disabled={sending || !recipients.length || !matchLocation.trim() || !message.trim()} onClick={() => void sendEmail()}>
         {sending ? "Envoi…" : `Envoyer par e-mail (${recipients.length})`}
       </button>
       {feedback && <span role="status">{feedback}</span>}
