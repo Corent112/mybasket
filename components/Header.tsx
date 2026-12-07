@@ -233,7 +233,7 @@ export default function Header() {
                 <div className="account-dropdown">
                   <Link href="/mon-compte?tab=profil">MON PROFIL</Link>
                   <Link href="/mon-compte?tab=equipes">MES ÉQUIPES</Link>
-                  <Link href="/mon-compte?tab=management">MANAGEMENT</Link>
+                  <Link href="/mon-compte?tab=management">ANALYSES</Link>
                   <Link href="/mon-compte?tab=messagerie">MESSAGERIE</Link>
                   <button type="button" onClick={signOut}>
                     DÉCONNEXION
@@ -285,7 +285,7 @@ export default function Header() {
               <>
                 <Link href="/mon-compte?tab=profil" onClick={closeMobile}>MON PROFIL</Link>
                 <Link href="/mon-compte?tab=equipes" onClick={closeMobile}>MES ÉQUIPES</Link>
-                <Link href="/mon-compte?tab=management" onClick={closeMobile}>MANAGEMENT</Link>
+                <Link href="/mon-compte?tab=management" onClick={closeMobile}>ANALYSES</Link>
                 <button type="button" className="mobile-signout" onClick={signOut}>DÉCONNEXION</button>
               </>
             ) : (

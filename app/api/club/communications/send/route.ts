@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createConvocationToken } from "@/lib/club-convocation-response-server";
 import { createClient } from "@/lib/supabase/server";
 
 function escapeHtml(value: unknown) {
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
 
     const { data: campaign } = await supabase
       .from("club_communication_campaigns")
-      .select("id,club_id,subject,body,status")
+      .select("id,club_id,subject,body,status,filters")
       .eq("id", campaignId)
       .maybeSingle();
 
@@ -64,7 +65,7 @@ export async function POST(request: NextRequest) {
           .maybeSingle(),
         supabase
           .from("club_communication_recipients")
-          .select("id,email,name,status")
+          .select("id,email,name,status,player_id,recipient_type")
           .eq("campaign_id", campaign.id)
           .eq("club_id", campaign.club_id),
       ]);
@@ -89,6 +90,11 @@ export async function POST(request: NextRequest) {
     const signatureText = settings?.signature_text || "";
     const signatureImage = settings?.signature_image_url || "";
 
+    const eventId: string | undefined = campaign.filters?.convocationEventId;
+    const event = eventId ? (await supabase.from("club_events").select("id,team_id")
+      .eq("club_id",campaign.club_id).eq("id",eventId).eq("event_type","match").maybeSingle()).data : null;
+    if (eventId && !event?.team_id) return NextResponse.json({error:"Match de convocation introuvable."},{status:400});
+
     let sent = 0;
     let failed = 0;
 
@@ -100,6 +106,33 @@ export async function POST(request: NextRequest) {
           .update({ status: "missing_email", error: "Email manquant" })
           .eq("id", recipient.id);
         continue;
+      }
+
+      let responseLink = "";
+      let eventRecipientId: string | undefined;
+      if (event) {
+        const {data:player} = await supabase.from("club_players").select("id,first_name,last_name,parent_email")
+          .eq("club_id",campaign.club_id).eq("team_id",event.team_id).eq("id",recipient.player_id || null).maybeSingle();
+        if (recipient.recipient_type !== "parent" || !player || player.parent_email?.trim().toLowerCase() !== recipient.email.trim().toLowerCase()) {
+          failed++;
+          await supabase.from("club_communication_recipients").update({status:"failed",error:"Adresse parent ou effectif modifié."}).eq("id",recipient.id);
+          continue;
+        }
+        const {error:insertError} = await supabase.from("club_event_recipients").upsert({
+          club_id:campaign.club_id,event_id:event.id,player_id:player.id,team_id:event.team_id,recipient_type:"player",status:"pending",
+        },{onConflict:"event_id,player_id,recipient_type",ignoreDuplicates:true});
+        const {data:target} = await supabase.from("club_event_recipients").select("id")
+          .eq("club_id",campaign.club_id).eq("event_id",event.id).eq("player_id",player.id).eq("recipient_type","player").maybeSingle();
+        if (insertError || !target) {
+          failed++;
+          await supabase.from("club_communication_recipients").update({status:"failed",error:"Lien de réponse indisponible."}).eq("id",recipient.id);
+          continue;
+        }
+        eventRecipientId = target.id;
+        const token = createConvocationToken(target.id,campaign.filters?.askTransport === true,campaign.filters?.allowDirect === true);
+        const url = new URL("/convocation-club/reponse",process.env.NEXT_PUBLIC_SITE_URL || "https://mybasket.vercel.app");
+        url.searchParams.set("t",token);
+        responseLink = `<p style="margin:18px 0"><a style="color:#6b1a2c;font-weight:bold" href="${escapeHtml(url.toString())}">Répondre pour ${escapeHtml(player.first_name)} ${escapeHtml(player.last_name)}</a></p>`;
       }
 
       const recipientName = recipient.name ? `Bonjour ${escapeHtml(recipient.name)},` : "Bonjour,";
@@ -126,8 +159,8 @@ export async function POST(request: NextRequest) {
             <div style="padding:26px 28px">
               <div style="font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:${escapeHtml(secondary)}">${escapeHtml(clubName)}</div>
               <h1 style="margin:8px 0 24px;font-size:25px;line-height:1.2;color:${escapeHtml(primary)}">${escapeHtml(campaign.subject)}</h1>
-              <p style="margin:0 0 18px;font-size:15px;line-height:1.65">${recipientName}</p>
-              <div style="font-size:16px;line-height:1.65;color:#352d29">${emailBody(campaign.body)}</div>
+              ${/^\s*bonjour\b/i.test(String(campaign.body ?? "")) ? "" : `<p style="margin:0 0 18px;font-size:15px;line-height:1.65">${recipientName}</p>`}
+              <div style="font-size:16px;line-height:1.65;color:#352d29">${responseLink ? (() => { const end = String(campaign.body).search(/\n\s*Merci d’avance/i); return end === -1 ? emailBody(campaign.body) + responseLink : emailBody(String(campaign.body).slice(0,end)) + responseLink + emailBody(String(campaign.body).slice(end).trim()); })() : emailBody(campaign.body)}</div>
               ${signature}
             </div>
             <div style="padding:16px 28px 24px;text-align:center;color:#6f625c;font-size:12px">
@@ -156,6 +189,7 @@ export async function POST(request: NextRequest) {
 
       if (response.ok) {
         sent += 1;
+        if (eventRecipientId) await supabase.from("club_event_recipients").update({status:"sent",sent_at:new Date().toISOString()}).eq("id",eventRecipientId).eq("club_id",campaign.club_id);
         await supabase
           .from("club_communication_recipients")
           .update({ status: "sent", sent_at: new Date().toISOString(), error: null })

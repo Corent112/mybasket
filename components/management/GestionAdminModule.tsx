@@ -20,6 +20,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { listClubTeams } from "@/lib/club-core";
 import { getTeams } from "@/lib/equipes-store";
 
 /* ----------------------------- Types ----------------------------------- */
@@ -253,9 +254,9 @@ export default function GestionAdminModule({ clubId }: { clubId: string }) {
       setLoading(true);
 
       try {
-        const loadedTeams = (await getTeams()).filter(team =>
-          !team.isShared && !team.isScoutTeam && (!team.clubId || team.clubId === clubId)
-        );
+        const [visibleTeams, clubTeams] = await Promise.all([getTeams(), listClubTeams(clubId)]);
+        const clubTeamIds = new Set(clubTeams.map(team => team.id));
+        const loadedTeams = visibleTeams.filter(team => !team.isScoutTeam && clubTeamIds.has(team.id));
 
         setTeams(loadedTeams);
 

@@ -203,6 +203,25 @@ export async function createClubEvent(input: {
   return event;
 }
 
+export async function listClubEventTargets(clubId: string, eventId: string) {
+  const {data,error} = await sb().from("club_event_recipients").select("player_id,coach_id,recipient_type")
+    .eq("club_id",clubId).eq("event_id",eventId);
+  if (error) throw normalizeError(error);
+  return data ?? [];
+}
+
+export async function updateManualClubEvent(
+  id: string, input: Parameters<typeof createClubEvent>[0],
+) {
+  const {data,error} = await sb().from("club_events").update({
+    team_id:input.teamId || null, coach_id:input.coachId || null, title:input.title,
+    description:input.description || "", event_type:input.eventType,
+    event_date:input.eventDate, start_min:input.startMin, end_min:input.endMin,
+    location:input.location || "",
+  }).eq("club_id",input.clubId).eq("id",id).eq("source","manual").select("id").single();
+  if (error || !data) throw normalizeError(error);
+}
+
 export async function deleteClubEvent(eventId: string, clubId?: string): Promise<void> {
   const supabase = sb();
 
