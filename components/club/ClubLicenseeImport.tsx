@@ -12,7 +12,9 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
   teams: ClubTeam[];
   onImported: () => Promise<void>;
 }) {
-  const [seasonStart] = useState(() => Number(currentClubSeason().split("-")[1]));
+  const [currentSeasonStart] = useState(() => Number(currentClubSeason().split("-")[0]));
+  const [seasonStart, setSeasonStart] = useState(currentSeasonStart);
+  const [excluded, setExcluded] = useState<Record<number, boolean>>({});
   const season = `${seasonStart}-${seasonStart + 1}`;
   const seasonTeams = teams.filter(team => team.season.replace(/[\s/–—]/g, "-").replace(/-+/g, "-") === season);
   const [promotions, setPromotions] = useState<Record<number, string>>({});
@@ -37,6 +39,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
     setAssignments({});
     setPlayerAssignments({});
     setPromotions({});
+    setExcluded({});
     setStatus("");
     setBusy(true);
     try {
@@ -64,6 +67,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
     try {
       const players = await listClubPlayers(clubId);
       for (const [index, row] of rows.entries()) {
+        if (excluded[index]) continue;
         const group = groupOf(row);
         const team = seasonTeams.find(item => item.id === (playerAssignments[index] ?? assignments[group] ?? defaultTeam(group)));
         const existing = matchImportedLicensee(row, players);
@@ -104,6 +108,15 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
         {fileName ? "Changer de fichier" : "Choisir un fichier"}
       </button>
     </header>
+    <label> Saison d’inscription <select value={seasonStart} disabled={busy} onChange={event => {
+      setSeasonStart(Number(event.target.value));
+      setRows([]);
+      setFileName("");
+      setStatus("");
+    }}>
+      <option value={currentSeasonStart}>{currentSeasonStart}–{currentSeasonStart + 1}</option>
+      <option value={currentSeasonStart + 1}>{currentSeasonStart + 1}–{currentSeasonStart + 2}</option>
+    </select></label>
     {!!rows.length && <>
       <div className={styles.preview}>
         <h4>Affecter les groupes · Saison {season}</h4>
@@ -130,8 +143,8 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
               <ul >
                 {members.map(({row, index}) => <li key={index}>
                   <label >
-                    <span>{row.firstName} {row.lastName}{promotions[index] && <small style={{display:"block",color:"#68172d"}}>{promotions[index]} · Fiche existante</small>}</span>
-                    <select value={playerAssignments[index] ?? ""} disabled={busy} onChange={event => {
+                    <span><input type="checkbox" aria-label={`Importer ${row.firstName} ${row.lastName}`} checked={!excluded[index]} disabled={busy} onChange={event => { const checked = event.target.checked; setExcluded(current => ({...current, [index]: !checked})); }} /> {row.firstName} {row.lastName}{promotions[index] && <small style={{display:"block",color:"#68172d"}}>{promotions[index]} · Fiche existante</small>}</span>
+                    <select value={playerAssignments[index] ?? ""} disabled={busy || excluded[index]} onChange={event => {
                       const teamId = event.target.value;
                       setPlayerAssignments(current => {
                         const next = {...current};
@@ -151,7 +164,7 @@ export default function ClubLicenseeImport({ clubId, teams, onImported }: {
         })}
       </div>
       <div className={styles.footer}>
-        <button type="button" className={styles.primary} disabled={busy} onClick={() => void save()}>
+        <button type="button" className={styles.primary} disabled={busy || rows.every((_, index) => excluded[index])} onClick={() => void save()}>
           {busy ? "Import en cours…" : "Valider l’import"}
         </button>
       </div>

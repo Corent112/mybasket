@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
       const recipientName = recipient.name ? `Bonjour ${escapeHtml(recipient.name)},` : "Bonjour,";
       const logo = logoUrl
         ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(clubName)}" style="max-height:82px;max-width:190px;object-fit:contain;background:#fff;border-radius:18px;padding:8px" />`
-        : `<div style="font-weight:900;font-size:28px">${escapeHtml(clubName)}</div>`;
+        : `<div style="font-weight:900;font-size:24px;color:#fff">${escapeHtml(clubName)}</div>`;
 
       const signature = signatureText || signatureImage
         ? `
@@ -119,18 +119,18 @@ export async function POST(request: NextRequest) {
       const html = `
         <div style="margin:0;padding:32px 14px;background:#f5f1ed;font-family:Arial,Helvetica,sans-serif;color:#211b19">
           <div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:24px;overflow:hidden;box-shadow:0 18px 50px rgba(45,25,20,.10)">
-            <div style="background:${escapeHtml(primary)};padding:28px 34px;display:flex;align-items:center;gap:18px">
+            <div style="background:${escapeHtml(primary)};padding:24px 28px;text-align:center">
               ${logo}
             </div>
             <div style="height:5px;background:${escapeHtml(secondary)}"></div>
-            <div style="padding:34px 38px">
+            <div style="padding:26px 28px">
               <div style="font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:${escapeHtml(secondary)}">${escapeHtml(clubName)}</div>
               <h1 style="margin:8px 0 24px;font-size:25px;line-height:1.2;color:${escapeHtml(primary)}">${escapeHtml(campaign.subject)}</h1>
               <p style="margin:0 0 18px;font-size:15px;line-height:1.65">${recipientName}</p>
-              <div style="font-size:15px;line-height:1.72;color:#352d29">${emailBody(campaign.body)}</div>
+              <div style="font-size:16px;line-height:1.65;color:#352d29">${emailBody(campaign.body)}</div>
               ${signature}
             </div>
-            <div style="padding:16px 28px 24px;text-align:center;color:#9a8e88;font-size:11px">
+            <div style="padding:16px 28px 24px;text-align:center;color:#6f625c;font-size:12px">
               Message envoyé par ${escapeHtml(clubName)} via MyBasket
             </div>
           </div>

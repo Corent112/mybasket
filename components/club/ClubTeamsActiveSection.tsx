@@ -15,7 +15,14 @@ import {
   updateClubPlayer,
   updateClubTeam,
 } from "@/lib/club-core";
+import { currentClubSeason, listAdminFiles, saveAdminFile, type AdminMap } from "@/lib/club-licensee-admin";
+import { createClient } from "@/lib/supabase/client";
 import { deleteEntity } from "@/lib/club-crud-actions";
+
+const DOSSIER_CHECKS = [
+  ["identity_ok", "Identité"], ["registration_form_ok", "Inscription"], ["photo_ok", "Photo"],
+  ["license_file_ok", "Dossier licence"], ["medical_ok", "Médical"], ["parental_ok", "Autorisation parentale"],
+] as const;
 
 const CATEGORIES = ["U5", "U7", "U9", "U11", "U13", "U15", "U18", "U21", "Seniors"];
 const GENDERS = ["Mixte", "M", "F"];
@@ -290,6 +297,50 @@ export default function ClubTeamsActiveSection({ clubId }: { clubId: string }) {
     }
   }
 
+  const dossierSeason = selectedTeam?.season || currentClubSeason();
+  const [dossiers, setDossiers] = useState<AdminMap>({});
+  const [canEditDossier, setCanEditDossier] = useState(false);
+  const [dossierBusy, setDossierBusy] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setDossiers({});
+    const refresh = () => void listAdminFiles(clubId, dossierSeason).then(files => {
+      if (active) setDossiers(files);
+    }).catch(() => undefined);
+    refresh();
+    const db = createClient();
+    void db.auth.getUser().then(async ({data:{user}}) => {
+      if (!user || !active) return;
+      const {data} = await db.from("club_members").select("role").eq("club_id",clubId).eq("user_id",user.id).eq("status","active").maybeSingle();
+      if (active) setCanEditDossier(["owner","admin","direction_technique","secretariat"].includes(data?.role ?? ""));
+    });
+    const timer = window.setInterval(refresh, 10000);
+    window.addEventListener("focus", refresh);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [clubId, dossierSeason]);
+
+  async function changeDossier(player: ClubPlayer, key: typeof DOSSIER_CHECKS[number][0], checked: boolean) {
+    setDossierBusy(true);
+    try {
+      const file = await saveAdminFile(clubId, player.id, {[key]:checked}, dossierSeason);
+      setDossiers(current => ({...current, [player.id]:file}));
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "Impossible d’enregistrer le dossier.");
+    } finally { setDossierBusy(false); }
+  }
+
+  async function detachPlayer(player: ClubPlayer) {
+    setBusy(true);
+    setError("");
+    try {
+      await updateClubPlayer(player.id, { teamId: null });
+      await load();
+      setMessage("Joueur retiré de l’effectif. Sa fiche reste dans Licenciés.");
+    } catch (issue) {
+      setError(issue instanceof Error ? issue.message : "Impossible de retirer le joueur.");
+    } finally { setBusy(false); }
+  }
+
   async function removePlayer(player: ClubPlayer) {
     if (!confirm(`Supprimer ${player.firstName} ${player.lastName} ?`)) return;
     setBusy(true);
@@ -332,8 +383,9 @@ export default function ClubTeamsActiveSection({ clubId }: { clubId: string }) {
                 className={selectedTeam?.id === team.id ? "teamMini active" : "teamMini"}
                 onClick={() => setSelectedTeamId(team.id)}
               >
+                <span className="teamCategory">{team.category}</span>
                 <strong>{team.name}</strong>
-                <span>{team.category} · {team.gender} · {team.playersCount ?? players.filter((p) => p.teamId === team.id).length} joueurs</span>
+                <span>{team.gender} · {team.season} · {team.playersCount ?? players.filter((p) => p.teamId === team.id).length} joueurs</span>
               </button>
             ))}
           </div>
@@ -402,8 +454,15 @@ export default function ClubTeamsActiveSection({ clubId }: { clubId: string }) {
                       </div>
                       <div className="cardActions">
                         <button className="ghost" onClick={() => setPlayerForm(playerToForm(player))}>Modifier</button>
-                        <button className="danger" onClick={() => removePlayer(player)}>Supprimer</button>
+                        <button className="ghost" disabled={busy} onClick={() => void detachPlayer(player)}>Retirer de l’effectif</button>
+                        <button className="danger" onClick={() => removePlayer(player)}>Supprimer la fiche</button>
                       </div>
+                      <details className="dossier">
+                        <summary>Dossier · {DOSSIER_CHECKS.filter(([key]) => dossiers[player.id]?.[key]).length}/{DOSSIER_CHECKS.length}</summary>
+                        <div style={{display:"flex",gap:12,flexWrap:"wrap",paddingTop:8}}>
+                          {DOSSIER_CHECKS.map(([key,label]) => <label key={key}><input type="checkbox" checked={Boolean(dossiers[player.id]?.[key])} disabled={dossierBusy || !canEditDossier} onChange={event => void changeDossier(player,key,event.target.checked)} /> {label}</label>)}
+                        </div>
+                      </details>
                     </article>
                   ))}
                 </div>
@@ -473,6 +532,12 @@ export default function ClubTeamsActiveSection({ clubId }: { clubId: string }) {
         .top{display:flex;justify-content:space-between;gap:20px;align-items:center;padding:24px;background:linear-gradient(135deg,#fff,#fff5e8);border-bottom:1px solid #eadfd5}.top p{margin:0 0 6px;color:#d4a24c;font-size:.72rem;font-weight:900;letter-spacing:.12em}.top h2{margin:0;color:#6b1a2c;font-family:var(--font-roboto, Arial), sans-serif;font-weight:700}.top span{color:#6b7280;font-weight:700}
         button{border:1px solid #eadfd5;background:#6b1a2c;color:white;border-radius:999px;padding:10px 14px;font-weight:900;cursor:pointer}.ghost{background:#fffaf2;color:#6b1a2c}.danger{background:#fff0f0;color:#b91c1c;border-color:#f1d3cf}
         .alert{margin:16px;padding:12px 14px;border-radius:14px;font-weight:900}.alert.error{background:#fff0f0;color:#b91c1c}.alert.ok{background:#f0fff4;color:#15803d}
+        .dossier{grid-column:1 / -1;border-top:1px solid #ecdfdc;padding-top:10px}.dossier summary{cursor:pointer;color:#6b1a2c;font-weight:800}
+        .teamsActive .layout{grid-template-columns:minmax(0,1fr);min-height:0}
+        .teamsActive .side{border-right:0;border-bottom:1px solid #eadfd5}
+        .teamsActive .teamList{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
+        .teamsActive .teamMini{display:grid;align-content:start;gap:8px;padding:16px;min-height:112px}
+        .teamCategory{justify-self:start;padding:3px 8px;border-radius:20px;background:#f8eadd;color:#642034;font-weight:800}
         .layout{display:grid;grid-template-columns:310px 1fr;min-height:720px}.side{border-right:1px solid #eef2f7;background:#fffdf8;padding:16px}.search input{width:100%;border:1px solid #eadfd5;border-radius:16px;padding:12px;font:inherit}.teamList{display:grid;gap:10px;margin-top:14px}.teamMini{text-align:left;background:#fff;color:#111827;border-radius:18px;display:grid;gap:4px}.teamMini.active{background:#6b1a2c;color:white}.teamMini span{font-size:.78rem;color:inherit;opacity:.78}
         .main{padding:18px;display:grid;gap:18px;align-content:start}.empty{border:1px dashed #eadfd5;border-radius:24px;padding:40px;text-align:center}.teamHero{display:flex;justify-content:space-between;gap:18px;border-radius:28px;background:linear-gradient(135deg,#6b1a2c,#35101a);color:white;padding:24px}.teamHero p{margin:0;color:#d4a24c;font-weight:900;letter-spacing:.12em}.teamHero h3{margin:6px 0;font-family:var(--font-roboto, Arial), sans-serif;font-size:2rem;font-weight:400}.teamHero span{font-weight:800;color:#f8e8c8}.heroActions{display:flex;gap:8px;align-items:flex-start}
         .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.kpis b{border:1px solid #eadfd5;border-radius:18px;background:#fff8ee;padding:14px;text-align:center;color:#6b1a2c;font-size:1.3rem}.kpis small{display:block;color:#6b7280;font-size:.72rem}

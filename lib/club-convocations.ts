@@ -103,8 +103,10 @@ export async function generateEventRecipients(input: {
   clubId: string;
   eventId: string;
   teamId: string;
+  playerIds?: string[];
 }): Promise<EventRecipient[]> {
-  const players = await listClubPlayers(input.clubId, { teamId: input.teamId });
+  const roster = await listClubPlayers(input.clubId, { teamId: input.teamId });
+  const players = input.playerIds ? roster.filter(player => input.playerIds?.includes(player.id)) : roster;
 
   if (!players.length) return [];
 
@@ -119,18 +121,19 @@ export async function generateEventRecipients(input: {
 
   const { data, error } = await sb()
     .from("club_event_recipients")
-    .upsert(rows, { onConflict: "event_id,player_id,recipient_type" })
+    .upsert(rows, { onConflict: "event_id,player_id,recipient_type", ignoreDuplicates: true })
     .select("*");
 
   if (error) throw fail(error);
-  return (data ?? []).map(rowToRecipient);
+  return listEventRecipients(input.clubId, input.eventId);
 }
 
 export async function markConvocationsSent(input: {
   clubId: string;
   eventId: string;
+  playerIds?: string[];
 }): Promise<void> {
-  const { error } = await sb()
+  const query = sb()
     .from("club_event_recipients")
     .update({
       status: "sent",
@@ -139,6 +142,7 @@ export async function markConvocationsSent(input: {
     .eq("club_id", input.clubId)
     .eq("event_id", input.eventId);
 
+  const {error} = await (input.playerIds ? query.in("player_id",input.playerIds) : query);
   if (error) throw fail(error);
 }
 

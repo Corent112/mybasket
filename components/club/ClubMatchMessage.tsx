@@ -3,7 +3,8 @@
 import { useState } from "react";
 import type { ClubEvent } from "@/lib/club-engine";
 
-export default function ClubMatchMessage({ event, team }: { event: ClubEvent; team: string }) {
+export default function ClubMatchMessage({ event, team, canShare }: { event: ClubEvent; team: string; canShare: boolean }) {
+  const [template,setTemplate] = useState("convocation");
   const [meeting, setMeeting] = useState("");
   const [draft, setDraft] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -13,7 +14,7 @@ export default function ClubMatchMessage({ event, team }: { event: ClubEvent; te
     `${Math.floor(event.startMin / 60)} h ${String(event.startMin % 60).padStart(2, "0")}`;
   const message = draft ?? [
     "Bonjour à tous,", "",
-    `Convocation ${team} · ${event.title}`,
+    `${template === "rappel" ? "Rappel du match" : "Convocation"} · ${team} · ${event.title}`,
     `Match le ${date}${time ? ` à ${time}` : ""}.`,
     ...(event.location ? [`Lieu : ${event.location}`] : []),
     ...(meeting ? [`Rendez-vous : ${meeting}`] : []),
@@ -21,6 +22,9 @@ export default function ClubMatchMessage({ event, team }: { event: ClubEvent; te
   ].join("\n");
 
   return <section aria-label="Message de convocation" style={{ display: "grid", gap: 8, margin: "16px 0" }}>
+    <label>Modèle de message <select value={template} onChange={event => {setTemplate(event.target.value);setDraft(null);setCopied(false);}}>
+      <option value="convocation">Convocation de match</option><option value="rappel">Rappel de match</option>
+    </select></label>
     <label htmlFor="club-match-meeting">Heure et lieu de rendez-vous</label>
     <input id="club-match-meeting" value={meeting} onChange={(e) => setMeeting(e.target.value)} />
     <label htmlFor="club-match-message">Message de convocation</label>
@@ -29,7 +33,7 @@ export default function ClubMatchMessage({ event, team }: { event: ClubEvent; te
       setCopied(false);
     }} />
     <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
-      <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">Ouvrir WhatsApp</a>
+      {canShare ? <a href={`https://wa.me/?text=${encodeURIComponent(message)}`} target="_blank" rel="noopener noreferrer">Ouvrir WhatsApp</a> : <span>Sélectionne les joueurs pour ouvrir WhatsApp.</span>}
       <button type="button" onClick={async () => {
         try {
           await navigator.clipboard.writeText(message);

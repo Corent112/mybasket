@@ -1,6 +1,7 @@
 "use client";
 
 // components/club/ClubCoachesSection.tsx
+import { createClient } from "@/lib/supabase/client";
 import { useEffect, useMemo, useState } from "react";
 import {
   type ClubCoach,
@@ -56,6 +57,7 @@ export default function ClubCoachesSection({
   clubId: string;
   clubName: string;
 }) {
+  const [avatars, setAvatars] = useState<Record<string, string>>({});
   const [coaches, setCoaches] = useState<ClubCoach[]>([]);
   const [teams, setTeams] = useState<ClubTeam[]>([]);
   const [query, setQuery] = useState("");
@@ -78,6 +80,13 @@ export default function ClubCoachesSection({
 
       setCoaches(coachRows);
       setTeams(teamRows);
+      const ids = coachRows.flatMap(coach => coach.userId ? [coach.userId] : []);
+      if (ids.length) {
+        const { data } = await createClient().from("profiles").select("id,avatar_url").in("id", ids);
+        setAvatars(Object.fromEntries((data ?? []).flatMap((profile: {id:string;avatar_url:string|null}) =>
+          profile.avatar_url ? [[profile.id, profile.avatar_url]] : [])));
+      } else setAvatars({});
+
     } catch (e: any) {
       setError(e?.message || "Coachs impossibles à charger.");
     }
@@ -274,7 +283,11 @@ export default function ClubCoachesSection({
 
               return (
                 <article className="coachCard" key={coach.id}>
-                  <div className="avatar">{coach.name.slice(0, 2).toUpperCase()}</div>
+                  <div className="avatar" style={{overflow:"hidden"}}>
+                    {coach.userId && avatars[coach.userId]
+                      ? <img src={avatars[coach.userId]} alt="" style={{width:"100%",height:"100%",objectFit:"cover"}} />
+                      : (coach.firstName[0] || coach.name[0] || "") + (coach.lastName[0] || "")}
+                  </div>
                   <div>
                     <strong>{coach.name}</strong>
                     <span>{roleLabel(coach.role)} · {coach.status}</span>

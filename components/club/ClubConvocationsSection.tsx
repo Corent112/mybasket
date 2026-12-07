@@ -30,6 +30,7 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
   const [events, setEvents] = useState<ClubEvent[]>([]);
   const [teams, setTeams] = useState<ClubTeam[]>([]);
   const [players, setPlayers] = useState<ClubPlayer[]>([]);
+  const [playerIds, setPlayerIds] = useState<string[]>([]);
   const [eventId, setEventId] = useState("");
   const [recipients, setRecipients] = useState<EventRecipient[]>([]);
   const [attendances, setAttendances] = useState<EventAttendance[]>([]);
@@ -97,6 +98,7 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
         clubId,
         eventId: selectedEvent.id,
         teamId: selectedEvent.teamId,
+        playerIds: selectedEvent.eventType === "match" ? playerIds : undefined,
       });
       setRecipients(rows);
       setMessage("Convocations générées depuis l’effectif.");
@@ -114,7 +116,7 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
     setMessage("");
 
     try {
-      await markConvocationsSent({ clubId, eventId: selectedEvent.id });
+      await markConvocationsSent({ clubId, eventId: selectedEvent.id, playerIds: selectedEvent.eventType === "match" ? playerIds : undefined });
       await loadEventDetails(selectedEvent.id);
       setMessage("Convocations marquées comme envoyées.");
     } catch (e: any) {
@@ -169,7 +171,7 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
             <button
               key={event.id}
               className={event.id === eventId ? "active" : ""}
-              onClick={() => setEventId(event.id)}
+              onClick={() => { setEventId(event.id); setPlayerIds([]); }}
             >
               <strong>{event.title}</strong>
               <span>{event.eventDate} · {event.eventType}</span>
@@ -187,12 +189,24 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
                   <span>{selectedEvent.eventDate} · {selectedTeam?.name || "Sans équipe"}</span>
                 </div>
                 <div className="actions">
-                  <button disabled={saving} onClick={generate}>Générer</button>
-                  <button disabled={saving || !recipients.length} onClick={send}>Marquer comme envoyé</button>
+                  <button disabled={saving || (selectedEvent.eventType === "match" && !playerIds.length)} onClick={generate}>Générer</button>
+                  <button disabled={saving || !recipients.length || (selectedEvent.eventType === "match" && !recipients.some(recipient => playerIds.includes(recipient.playerId)))} onClick={send}>Marquer comme envoyé</button>
                 </div>
               </div>
 
-              {selectedEvent.eventType === "match" && <ClubMatchMessage key={selectedEvent.id} event={selectedEvent} team={selectedTeam?.name ?? ""} />}
+              {selectedEvent.eventType === "match" && <>
+                <fieldset><legend>Joueurs convoqués</legend>
+                  <div style={{display:"flex",gap:12,flexWrap:"wrap"}}>
+                    {roster.map(player => <label key={player.id}>
+                      <input type="checkbox" checked={playerIds.includes(player.id)} disabled={saving} onChange={event => {
+                        const checked = event.target.checked;
+                        setPlayerIds(current => checked ? [...current, player.id] : current.filter(id => id !== player.id));
+                      }} /> {player.firstName} {player.lastName}
+                    </label>)}
+                  </div>
+                </fieldset>
+                <ClubMatchMessage key={selectedEvent.id} event={selectedEvent} team={selectedTeam?.name ?? ""} canShare={playerIds.length > 0} />
+              </>}
 
               <div className="kpis">
                 <b>{roster.length}<small>effectif</small></b>
