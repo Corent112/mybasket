@@ -297,6 +297,20 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
     }
   }
 
+  const [playerPhotos, setPlayerPhotos] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let active = true;
+    setPlayerPhotos({});
+    if (!selectedTeam?.id) return;
+    const loadPhotos = async () => {
+      const {data} = await createClient().from("players").select("id,photo_url").eq("team_id", selectedTeam.id);
+      if (active) setPlayerPhotos(Object.fromEntries((data ?? []).flatMap((player: {id:string; photo_url:string|null}) =>
+        player.photo_url ? [[player.id, player.photo_url]] : [])));
+    };
+    void loadPhotos();
+    return () => {active = false;};
+  }, [selectedTeam?.id]);
+
   const dossierSeason = selectedTeam?.season || currentClubSeason();
   const [dossiers, setDossiers] = useState<AdminMap>({});
   const [canEditDossier, setCanEditDossier] = useState(false);
@@ -455,27 +469,33 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
                   <button onClick={() => setPlayerForm(emptyPlayer(selectedTeam))}>+ Joueur</button>
                 </div>
 
-                <div className="players">
-                  {teamPlayers.map((player) => (
-                    <article className="playerCard" key={player.id} onDoubleClick={() => setPlayerForm(playerToForm(player))}>
-                      <div className="avatar">{player.firstName.slice(0, 1)}{player.lastName.slice(0, 1)}</div>
-                      <div>
-                        <strong>{player.lastName} {player.firstName}</strong>
-                        <span>{player.category} · Licence {statusLabel(player.licenseStatus)} · Paiement {statusLabel(player.paymentStatus)}</span>
-                      </div>
-                      <div className="cardActions">
-                        <button className="ghost" onClick={() => setPlayerForm(playerToForm(player))}>Modifier</button>
-                        <button className="ghost" disabled={busy} onClick={() => void detachPlayer(player)}>Retirer de l’effectif</button>
-                        <button className="danger" onClick={() => removePlayer(player)}>Supprimer la fiche</button>
-                      </div>
-                      <details className="dossier">
-                        <summary>Dossier · {DOSSIER_CHECKS.filter(([key]) => dossiers[player.id]?.[key]).length}/{DOSSIER_CHECKS.length}</summary>
-                        <div style={{display:"flex",gap:12,flexWrap:"wrap",paddingTop:8}}>
-                          {DOSSIER_CHECKS.map(([key,label]) => <label key={key}><input type="checkbox" checked={Boolean(dossiers[player.id]?.[key])} disabled={dossierBusy || !canEditDossier} onChange={event => void changeDossier(player,key,event.target.checked)} /> {label}</label>)}
-                        </div>
-                      </details>
-                    </article>
-                  ))}
+                <div className="rosterTable">
+                  <table>
+                    <thead><tr><th scope="col">Joueur</th>
+                      {DOSSIER_CHECKS.map(([key,label]) => <th key={key} scope="col">{label}</th>)}
+                      <th scope="col">Actions</th>
+                    </tr></thead>
+                    <tbody>{teamPlayers.map(player => (
+                      <tr key={player.id}>
+                        <th scope="row"><div className="rosterIdentity">
+                          <span className="avatar">{playerPhotos[player.id] ? <img src={playerPhotos[player.id]} alt="" /> : `${player.firstName[0] ?? ""}${player.lastName[0] ?? ""}`}</span>
+                          <span><strong>{player.firstName} {player.lastName}</strong>
+                            <small>{player.category} · Licence {statusLabel(player.licenseStatus)} · Paiement {statusLabel(player.paymentStatus)}</small></span>
+                        </div></th>
+                        {DOSSIER_CHECKS.map(([key,label]) => <td key={key}>
+                          <input type="checkbox" aria-label={`${label} de ${player.firstName} ${player.lastName}`}
+                            checked={Boolean(dossiers[player.id]?.[key])} disabled={dossierBusy || !canEditDossier}
+                            onChange={event => void changeDossier(player,key,event.target.checked)} />
+                        </td>)}
+                        <td><div className="cardActions">
+                          <button className="ghost" onClick={() => setPlayerForm(playerToForm(player))}>Modifier</button>
+                          <button className="ghost" disabled={busy} onClick={() => void detachPlayer(player)}>Retirer</button>
+                          <button className="danger" onClick={() => removePlayer(player)}>Supprimer</button>
+                        </div></td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                  {!teamPlayers.length && <p>Aucun joueur dans l’effectif.</p>}
                 </div>
               </section>
             </>
@@ -543,7 +563,19 @@ export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: st
         .top{display:flex;justify-content:space-between;gap:20px;align-items:center;padding:24px;background:linear-gradient(135deg,#fff,#fff5e8);border-bottom:1px solid #eadfd5}.top p{margin:0 0 6px;color:#d4a24c;font-size:.72rem;font-weight:900;letter-spacing:.12em}.top h2{margin:0;color:#6b1a2c;font-family:var(--font-roboto, Arial), sans-serif;font-weight:700}.top span{color:#6b7280;font-weight:700}
         button{border:1px solid #eadfd5;background:#6b1a2c;color:white;border-radius:999px;padding:10px 14px;font-weight:900;cursor:pointer}.ghost{background:#fffaf2;color:#6b1a2c}.danger{background:#fff0f0;color:#b91c1c;border-color:#f1d3cf}
         .alert{margin:16px;padding:12px 14px;border-radius:14px;font-weight:900}.alert.error{background:#fff0f0;color:#b91c1c}.alert.ok{background:#f0fff4;color:#15803d}
-        .dossier{grid-column:1 / -1;border-top:1px solid #ecdfdc;padding-top:10px}.dossier summary{cursor:pointer;color:#6b1a2c;font-weight:800}
+        .rosterTable{overflow-x:auto;border:1px solid #ecdfdc;border-radius:12px}
+        .rosterTable table{width:100%;min-width:850px;border-collapse:collapse;font-size:.81rem}
+        .rosterTable th,.rosterTable td{padding:10px 8px;border-bottom:1px solid #f1e7e5;text-align:center}
+        .rosterTable thead th{background:#faf4f1;color:#561628}
+        .rosterTable tbody th,.rosterTable thead th:first-child{text-align:left}
+        .rosterTable input[type=checkbox]{width:17px;height:17px;accent-color:#6b1a2c}
+        .rosterIdentity{display:flex;align-items:center;gap:8px;min-width:170px}
+        .rosterIdentity .avatar{flex:0 0 34px;width:34px;height:34px;border-radius:50%;overflow:hidden}
+        .rosterIdentity img{width:100%;height:100%;object-fit:cover}
+        .rosterIdentity small{display:block;color:#6f5c60;font-weight:400}
+        .rosterTable .cardActions{display:flex;gap:4px;justify-content:center;flex-wrap:nowrap}
+        .rosterTable .cardActions button{padding:6px 7px;font-size:.68rem}
+        .rosterTable p{padding:12px}
         .teamsActive .layout{grid-template-columns:minmax(0,1fr);min-height:0}
         .teamsActive .side{border-right:0;border-bottom:1px solid #eadfd5}
         .teamsActive .teamList{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
