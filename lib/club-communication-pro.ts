@@ -9,6 +9,9 @@ export type CommunicationTarget = "players" | "parents" | "coaches" | "custom";
 
 export type CommunicationFilters = {
   target: CommunicationTarget;
+  convocationEventId?: string;
+  askTransport?: boolean;
+  allowDirect?: boolean;
   teamId?: string | null;
   category?: string | null;
   gender?: string | null;
