@@ -52,35 +52,6 @@ function fromTime(value: string) {
   return h * 60 + m;
 }
 
-function calendarDateTime(date: string, minutes: number) {
-  return `${date.replaceAll("-","")}T${toTime(minutes).replace(":","")}00`;
-}
-
-function googleCalendarUrl(event: ClubEvent) {
-  const start = event.startMin ?? 0;
-  const dates = `${calendarDateTime(event.eventDate,start)}/${calendarDateTime(event.eventDate,event.endMin ?? Math.min(1439,start + 60))}`;
-  return `https://calendar.google.com/calendar/render?${new URLSearchParams({
-    action:"TEMPLATE", text:event.title, dates, ctz:"Europe/Paris", location:event.location, details:event.description,
-  })}`;
-}
-
-function downloadCalendarEvent(event: ClubEvent) {
-  const escape = (value: string) => value.replace(/\\/g,"\\\\").replace(/\r?\n|\r/g,"\\n").replace(/[,;]/g,"\\$&");
-  const start = event.startMin ?? 0;
-  const content = [
-    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MyBasket//Calendrier Club//FR", "BEGIN:VEVENT",
-    `UID:${event.id}@mybasket.fr`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d{3}/g,"")}`,
-    `DTSTART:${calendarDateTime(event.eventDate,start)}`,
-    `DTEND:${calendarDateTime(event.eventDate,event.endMin ?? Math.min(1439,start + 60))}`,
-    `SUMMARY:${escape(event.title)}`, `LOCATION:${escape(event.location)}`, `DESCRIPTION:${escape(event.description)}`,
-    "END:VEVENT", "END:VCALENDAR", "",
-  ].join("\r\n");
-  const url = URL.createObjectURL(new Blob([content],{type:"text/calendar;charset=utf-8"}));
-  const link = document.createElement("a");
-  link.href = url; link.download = "mybasket-evenement.ics"; link.click();
-  window.setTimeout(()=>URL.revokeObjectURL(url),1000);
-}
-
 export default function ClubCalendarEngineSection({ clubId }: { clubId: string }) {
   const [events, setEvents] = useState<ClubEvent[]>([]);
   const [teams, setTeams] = useState<ClubTeam[]>([]);
@@ -455,8 +426,6 @@ export default function ClubCalendarEngineSection({ clubId }: { clubId: string }
                   <div className="eventActions">
                     {event.source === "manual" && <button className="ghost" disabled={saving} onClick={() => void editEvent(event)}>Modifier</button>}
                     <button className="ghost" onClick={() => regenerateRecipients(event)}>Cibler équipe</button>
-                    <a href={googleCalendarUrl(event)} target="_blank" rel="noopener noreferrer">Google Agenda</a>
-                    <button type="button" className="ghost" onClick={() => downloadCalendarEvent(event)}>Apple Calendrier (.ics)</button>
                     <button className="danger" onClick={() => removeEvent(event)}>Supprimer</button>
                   </div>
                 </article>
