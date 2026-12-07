@@ -4320,7 +4320,10 @@ export default function PriseStatsProPage() {
     if (sharedFollowerRef.current && sharedLiveRef.current?.currentOffense && c !== (sharedLiveRef.current.currentOffense === 'us' ? 'attaque' : 'defense')) { flash('La possession est pilotée par LiveStats individuel'); return; }
     if (c === 'defense') markClipEndNow();
     possessionStartRef.current = getRawCodingTime(); // AJOUT · début de possession (temps source)
-    setDraft({ ...draft, context: c, systemeJeu: '', tempsFort: '', coverage: '' });
+    setDraft({
+      ...draft, context: c, systemeJeu: '', tempsFort: '', coverage: '',
+      ...(draft.context !== c ? { playerId: null, pickHandlerId: null, pickRollerId: null, pickCoverageSkipped: false } : {}),
+    });
     setStage(stageAfterContext(c));
   };
   const inboundPick = (t: string) => {
@@ -5844,22 +5847,23 @@ export default function PriseStatsProPage() {
       ? ['context', ...(workflowPrefs.system ? ['systeme'] : []), ...(workflowPrefs.temps ? ['temps'] : []), 'result', 'ft', 'rebound']
       : ['context', ...(workflowPrefs.system ? ['systeme'] : []), ...(workflowPrefs.temps ? ['temps'] : []), ...(workflowPrefs.coverage ? ['coverage'] : []), ...(workflowPrefs.player ? ['player'] : []), 'action', 'faute', 'result', 'ft', ...(workflowPrefs.zone ? ['zone'] : []), ...(workflowPrefs.rebound ? ['rebound'] : []), ...(workflowPrefs.assist ? ['assist'] : [])];
 
+  const isDefensivePossession = draft.context === 'defense';
   const activeCrumbs = codingMode === 'live-individual'
-    ? ['Contexte', 'Joueur / Résultat', ...(workflowPrefs.zone ? ['Shot chart'] : []), ...(workflowPrefs.rebound ? ['Rebond'] : []), ...(workflowPrefs.assist ? ['PD'] : [])]
+    ? ['Contexte', isDefensivePossession ? (stage === 'player' ? 'Joueur en défense' : 'Résultat') : 'Joueur / Résultat', ...(workflowPrefs.zone ? ['Shot chart'] : []), ...(workflowPrefs.rebound ? ['Rebond'] : []), ...(!isDefensivePossession && workflowPrefs.assist ? ['PD'] : [])]
     : codingMode === 'live'
       ? ['Contexte', ...(workflowPrefs.system ? ['Système'] : []), ...(workflowPrefs.temps ? ['Temps fort'] : []), 'Résultat']
-      : ['Contexte', ...(workflowPrefs.system ? ['Système'] : []), ...(workflowPrefs.temps ? ['Temps fort'] : []), ...(workflowPrefs.player ? ['Joueur'] : []), 'Action', 'Résultat', ...(workflowPrefs.zone ? ['Shot chart'] : []), ...(workflowPrefs.rebound ? ['Rebond'] : []), ...(workflowPrefs.assist ? ['PD'] : [])];
+      : ['Contexte', ...(workflowPrefs.system ? ['Système'] : []), ...(workflowPrefs.temps ? ['Temps fort'] : []), ...(isDefensivePossession ? (stage === 'player' ? ['Joueur en défense'] : []) : (workflowPrefs.player ? ['Joueur'] : [])), ...(!isDefensivePossession || stage === 'action' || stage === 'faute' ? ['Action'] : []), 'Résultat', ...(workflowPrefs.zone ? ['Shot chart'] : []), ...(workflowPrefs.rebound ? ['Rebond'] : []), ...(!isDefensivePossession && workflowPrefs.assist ? ['PD'] : [])];
 
   const currentCrumbLabel = codingMode === 'live-individual'
     ? (stage === 'context' ? 'Contexte'
       : stage === 'zone' ? 'Shot chart'
         : stage === 'rebound' ? 'Rebond'
           : stage === 'assist' ? 'PD'
-            : 'Joueur / Résultat')
+            : isDefensivePossession ? (stage === 'player' ? 'Joueur en défense' : 'Résultat') : 'Joueur / Résultat')
     : (stage === 'context' ? 'Contexte'
       : stage === 'systeme' || stage === 'inbound' ? 'Système'
       : stage === 'temps' || stage === 'coverage' ? 'Temps fort'
-      : stage === 'player' ? 'Joueur'
+      : stage === 'player' ? (isDefensivePossession ? 'Joueur en défense' : 'Joueur')
       : stage === 'action' || stage === 'faute' ? 'Action'
       : stage === 'result' || stage === 'ft' ? 'Résultat'
       : stage === 'zone' ? 'Shot chart'
@@ -7625,7 +7629,8 @@ export default function PriseStatsProPage() {
     if (sharedFollower && !['context','systeme','inbound','temps','coverage'].includes(stage)) {
       return <div className="tip"><p>Le résultat est codé dans LiveStats individuel.</p><button className="qbtn" onClick={() => commit(draft)}>✓ Ajouter ce marqueur</button><button className="qbtn" onClick={() => setStage('temps')}>Choisir un temps fort</button></div>;
     }
-    switch (stage) {
+    const displayedStage = draft.context === 'defense' && (stage === 'pick-details' || stage === 'assist') ? 'result' : stage;
+    switch (displayedStage) {
       case 'context':
         return <>{head(codingMode === 'live-individual' ? 'Phase individuelle' : 'Contexte de possession', codingMode === 'live-individual' ? 'Attaque : choisis d’abord le joueur · Défense : choisis d’abord le résultat' : 'Choix uniquement au début du quart-temps')}<div className="grid c2 big">
           <button className={`bt ${draft.context === 'attaque' ? 'active' : ''}`} onClick={() => ctxPick('attaque')}><span className="ic">↗</span><span className="lbl">ATTAQUE</span></button>
