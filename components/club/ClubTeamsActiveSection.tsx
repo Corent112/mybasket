@@ -141,7 +141,7 @@ function statusLabel(value: string) {
   return value || "—";
 }
 
-export default function ClubTeamsActiveSection({ clubId }: { clubId: string }) {
+export default function ClubTeamsActiveSection({ clubId, logoUrl }: { clubId: string; logoUrl?: string | null }) {
   const [teams, setTeams] = useState<ClubTeam[]>([]);
   const [players, setPlayers] = useState<ClubPlayer[]>([]);
   const [coaches, setCoaches] = useState<ClubCoach[]>([]);
@@ -383,9 +383,20 @@ export default function ClubTeamsActiveSection({ clubId }: { clubId: string }) {
                 className={selectedTeam?.id === team.id ? "teamMini active" : "teamMini"}
                 onClick={() => setSelectedTeamId(team.id)}
               >
-                <span className="teamCategory">{team.category}</span>
-                <strong>{team.name}</strong>
-                <span>{team.gender} · {team.season} · {team.playersCount ?? players.filter((p) => p.teamId === team.id).length} joueurs</span>
+                <span className="teamBanner">
+                  <span className="teamLogo">{logoUrl ? <img src={logoUrl} alt="" /> : "🏀"}</span>
+                  <span><strong>{team.category || "Équipe"}</strong><small>{team.level || team.gender}</small></span>
+                </span>
+                <span className="teamBody">
+                  <strong>{team.name}</strong>
+                  <span className="teamFacts">
+                    <span><b>{team.playersCount ?? players.filter(player => player.teamId === team.id).length}</b><small>Joueurs</small></span>
+                    <span><b>{team.matchesCount ?? 0}</b><small>Matchs</small></span>
+                    <span><b>{team.season || "—"}</b><small>Saison</small></span>
+                  </span>
+                  <span className="teamCoach">{coachName(team.coachId)}</span>
+                  <span className="teamOpen">{selectedTeam?.id === team.id ? "Fiche ouverte" : "Ouvrir la fiche →"}</span>
+                </span>
               </button>
             ))}
           </div>
@@ -536,8 +547,15 @@ export default function ClubTeamsActiveSection({ clubId }: { clubId: string }) {
         .teamsActive .layout{grid-template-columns:minmax(0,1fr);min-height:0}
         .teamsActive .side{border-right:0;border-bottom:1px solid #eadfd5}
         .teamsActive .teamList{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
-        .teamsActive .teamMini{display:grid;align-content:start;gap:8px;padding:16px;min-height:112px}
-        .teamCategory{justify-self:start;padding:3px 8px;border-radius:20px;background:#f8eadd;color:#642034;font-weight:800}
+        .teamsActive .teamMini{display:grid;align-content:start;gap:0;padding:0;min-width:0;overflow:hidden;border:1px solid #eadfd5;background:#fff;color:#421322}
+        .teamsActive .teamMini.active{outline:2px solid #6b1a2c;outline-offset:1px}
+        .teamBanner{display:flex;align-items:center;gap:12px;padding:15px;color:#fff!important;background:repeating-linear-gradient(130deg,transparent 0 22px,#ffffff14 22px 23px),var(--club-primary,#6b1a2c)}
+        .teamBanner strong{display:block;font-size:1.35rem}.teamBanner small{color:#fff}
+        .teamLogo{display:grid;place-items:center;flex:0 0 46px;height:46px;border-radius:11px;background:#fff}.teamLogo img{width:38px;height:38px;object-fit:contain}
+        .teamBody{display:grid;gap:10px;padding:14px}.teamBody>strong{font-size:.98rem}
+        .teamFacts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;text-align:center;background:#faf5f2;border-radius:8px;padding:8px 3px}
+        .teamFacts small,.teamFacts b{display:block}.teamFacts small,.teamCoach{color:#6f5c60!important}.teamFacts b{font-size:.72rem;overflow-wrap:anywhere}
+        .teamOpen{color:#6b1a2c!important;font-weight:800}
         .layout{display:grid;grid-template-columns:310px 1fr;min-height:720px}.side{border-right:1px solid #eef2f7;background:#fffdf8;padding:16px}.search input{width:100%;border:1px solid #eadfd5;border-radius:16px;padding:12px;font:inherit}.teamList{display:grid;gap:10px;margin-top:14px}.teamMini{text-align:left;background:#fff;color:#111827;border-radius:18px;display:grid;gap:4px}.teamMini.active{background:#6b1a2c;color:white}.teamMini span{font-size:.78rem;color:inherit;opacity:.78}
         .main{padding:18px;display:grid;gap:18px;align-content:start}.empty{border:1px dashed #eadfd5;border-radius:24px;padding:40px;text-align:center}.teamHero{display:flex;justify-content:space-between;gap:18px;border-radius:28px;background:linear-gradient(135deg,#6b1a2c,#35101a);color:white;padding:24px}.teamHero p{margin:0;color:#d4a24c;font-weight:900;letter-spacing:.12em}.teamHero h3{margin:6px 0;font-family:var(--font-roboto, Arial), sans-serif;font-size:2rem;font-weight:400}.teamHero span{font-weight:800;color:#f8e8c8}.heroActions{display:flex;gap:8px;align-items:flex-start}
         .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.kpis b{border:1px solid #eadfd5;border-radius:18px;background:#fff8ee;padding:14px;text-align:center;color:#6b1a2c;font-size:1.3rem}.kpis small{display:block;color:#6b7280;font-size:.72rem}
