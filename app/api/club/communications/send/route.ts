@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
 
     const { data: campaign } = await supabase
       .from("club_communication_campaigns")
-      .select("id,club_id,subject,body,status,filters")
+      .select("id,club_id,subject,body,status,filters,created_by")
       .eq("id", campaignId)
       .maybeSingle();
 
@@ -47,8 +47,35 @@ export async function POST(request: NextRequest) {
       .eq("status", "active")
       .maybeSingle();
 
-    if (!member || !["owner", "admin", "direction_technique", "secretariat"].includes(member.role)) {
+    const isClubAdmin = member && ["owner", "admin", "direction_technique", "secretariat"].includes(member.role);
+    const isCoach = member?.role === "coach" && campaign.created_by === userData.user.id;
+    if (!isClubAdmin && !isCoach) {
       return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
+    }
+
+    const eventId: string | undefined = campaign.filters?.convocationEventId;
+    const event = eventId ? (await supabase.from("club_events").select("id,team_id")
+      .eq("club_id",campaign.club_id).eq("id",eventId).eq("event_type","match").maybeSingle()).data : null;
+    if (eventId && !event?.team_id) return NextResponse.json({error:"Match de convocation introuvable."},{status:400});
+
+    if (isCoach) {
+      if (!event?.team_id) {
+        return NextResponse.json({ error: "Choisis un match de ton équipe pour envoyer une convocation." }, { status: 403 });
+      }
+
+      const [{ data: coaches }, { data: team }] = await Promise.all([
+        supabase.from("club_coaches").select("id,team_ids").eq("club_id", campaign.club_id)
+          .eq("user_id", userData.user.id).eq("status", "active"),
+        supabase.from("club_teams").select("id,coach_id,assistant_id")
+          .eq("club_id", campaign.club_id).eq("id", event.team_id).maybeSingle(),
+      ]);
+      const assigned = team && coaches?.some(coach =>
+        team.coach_id === coach.id || team.assistant_id === coach.id
+        || (Array.isArray(coach.team_ids) && coach.team_ids.includes(team.id)),
+      );
+      if (!assigned) {
+        return NextResponse.json({ error: "Ce match ne concerne pas une équipe qui t’est attribuée." }, { status: 403 });
+      }
     }
 
     const [{ data: club }, { data: settings }, { data: recipients, error: recipientsError }] =
@@ -89,11 +116,6 @@ export async function POST(request: NextRequest) {
       undefined;
     const signatureText = settings?.signature_text || "";
     const signatureImage = settings?.signature_image_url || "";
-
-    const eventId: string | undefined = campaign.filters?.convocationEventId;
-    const event = eventId ? (await supabase.from("club_events").select("id,team_id")
-      .eq("club_id",campaign.club_id).eq("id",eventId).eq("event_type","match").maybeSingle()).data : null;
-    if (eventId && !event?.team_id) return NextResponse.json({error:"Match de convocation introuvable."},{status:400});
 
     let sent = 0;
     let failed = 0;
