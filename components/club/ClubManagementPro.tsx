@@ -152,7 +152,7 @@ export default function ClubManagementPro({ clubId, clubName, logoUrl }: Props) 
           )}
 
           {activeTab==="intelligence" && <ClubDashboardOverviewV2 clubId={clubId} clubName={name} logoUrl={logoUrl} onNavigate={(tab)=>changeTab(tab)} />}
-          {activeTab==="equipes" && <ClubTeamsActiveSection clubId={clubId}/>}
+          {activeTab==="equipes" && <ClubTeamsActiveSection clubId={clubId} logoUrl={logoUrl}/>}
           {activeTab==="licencies" && <ClubLicenseesHub clubId={clubId} clubName={name} onNavigate={(tab)=>{
             const target = TABS.find(item=>item.key===tab);
             if (target) changeTab(target.key);
