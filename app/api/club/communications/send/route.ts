@@ -126,7 +126,7 @@ export async function POST(request: NextRequest) {
             <div style="padding:26px 28px">
               <div style="font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:${escapeHtml(secondary)}">${escapeHtml(clubName)}</div>
               <h1 style="margin:8px 0 24px;font-size:25px;line-height:1.2;color:${escapeHtml(primary)}">${escapeHtml(campaign.subject)}</h1>
-              <p style="margin:0 0 18px;font-size:15px;line-height:1.65">${recipientName}</p>
+              ${/^\s*bonjour\b/i.test(String(campaign.body ?? "")) ? "" : `<p style="margin:0 0 18px;font-size:15px;line-height:1.65">${recipientName}</p>`}
               <div style="font-size:16px;line-height:1.65;color:#352d29">${emailBody(campaign.body)}</div>
               ${signature}
             </div>
