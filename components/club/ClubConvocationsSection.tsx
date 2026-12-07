@@ -206,24 +206,27 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
                   </div>
                 </fieldset>
                 <ClubMatchMessage key={selectedEvent.id} event={selectedEvent} team={selectedTeam?.name ?? ""} canShare={playerIds.length > 0}
-                  recipients={Array.from(new Map(roster.filter(player => playerIds.includes(player.id) && player.parentEmail?.trim()).map(player => [
-                    player.parentEmail!.trim().toLowerCase(),
-                    {type:"parent" as const,playerId:player.id,name:player.parentName || "",email:player.parentEmail!.trim()},
-                  ])).values())} />
+                  recipients={roster.flatMap(player => {
+                    const email = player.parentEmail?.trim();
+                    return playerIds.includes(player.id) && email
+                      ? [{type:"parent" as const,playerId:player.id,name:player.parentName || "",email}]
+                      : [];
+                  })} />
               </>}
 
+              <button type="button" onClick={() => void loadEventDetails(selectedEvent.id)}>Actualiser les réponses</button>
               <div className="kpis">
                 <b>{roster.length}<small>effectif</small></b>
                 <b>{recipients.length}<small>convoqués</small></b>
-                <b>{attendances.filter((a) => a.status === "present").length}<small>présents</small></b>
-                <b>{attendances.filter((a) => a.status === "absent").length}<small>absents</small></b>
-                <b>{Math.max(0, recipients.length - attendances.length)}<small>sans réponse</small></b>
+                <b>{recipients.filter(recipient => recipient.response === "present").length}<small>disponibles</small></b>
+                <b>{recipients.filter(recipient => recipient.response === "absent").length}<small>indisponibles</small></b>
+                <b>{recipients.filter(recipient => recipient.sentAt && !recipient.response).length}<small>sans réponse</small></b>
               </div>
 
               <div className="table">
                 <div className="row head">
                   <span>Joueur</span>
-                  <span>Convocation</span>
+                  <span>Réponse parent</span>
                   <span>Présence</span>
                   <span>Actions</span>
                 </div>
@@ -239,6 +242,8 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
                   response: null,
                   responseAt: null,
                   sentAt: null,
+                  transportResponse: null,
+                  transportSeats: null,
                 }))).map((recipient) => {
                   const player = getRecipientPlayer(recipient as EventRecipient, players);
                   if (!player) return null;
@@ -246,7 +251,12 @@ export default function ClubConvocationsSection({ clubId }: { clubId: string }) 
                   return (
                     <div className="row" key={recipient.id}>
                       <span>{player.lastName} {player.firstName}</span>
-                      <span>{recipient.status}</span>
+                      <span>{recipient.response === "present" ? "Disponible" : recipient.response === "absent" ? "Non disponible" : recipient.sentAt ? "En attente" : recipient.status}
+                        {recipient.transportResponse && <small style={{display:"block"}}>{
+                          recipient.transportResponse === "offer" ? `${recipient.transportSeats} place(s) proposée(s)`
+                            : recipient.transportResponse === "need" ? "A besoin d’être emmené"
+                              : recipient.transportResponse === "direct" ? "Va directement au gymnase" : "Rejoint le groupe"
+                        }</small>}</span>
                       <span>{currentStatus(player.id) || "—"}</span>
                       <span className="buttons">
                         {STATUS.map((item) => (
