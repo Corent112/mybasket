@@ -309,7 +309,7 @@ export default function ClubTeamsActiveSection({ clubId }: { clubId: string }) {
     }).catch(() => undefined);
     refresh();
     const db = createClient();
-    void db.auth.getUser().then(async ({data:{user}}) => {
+    void db.auth.getUser().then(async ({data:{user}}: {data:{user:{id:string}|null}}) => {
       if (!user || !active) return;
       const {data} = await db.from("club_members").select("role").eq("club_id",clubId).eq("user_id",user.id).eq("status","active").maybeSingle();
       if (active) setCanEditDossier(["owner","admin","direction_technique","secretariat"].includes(data?.role ?? ""));
