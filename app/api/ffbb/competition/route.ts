@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchFfbbCompetitionChoices, fetchTeamFromFfbbApi } from "@/lib/ffbb-api";
+import { fetchFfbbClubTeams, fetchFfbbCompetitionChoices, fetchTeamFromFfbbApi, searchFfbbClubs } from "@/lib/ffbb-api";
 import { readLnbCalendar } from "@/lib/lnb-calendar";
 
 type Game = {
@@ -423,6 +423,17 @@ async function fetchFfbbPage(target: string, headers: Record<string, string>): P
 export async function GET(req: NextRequest) {
   const url = req.nextUrl.searchParams.get("url") || "";
   const requestedTeam = req.nextUrl.searchParams.get("team") || "";
+
+  const clubSearch = req.nextUrl.searchParams.get("clubSearch");
+  const clubCode = req.nextUrl.searchParams.get("clubCode");
+  if (clubSearch !== null || clubCode !== null) {
+    try {
+      const result = clubCode !== null ? await fetchFfbbClubTeams(clubCode) : await searchFfbbClubs(clubSearch || "");
+      return NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "Annuaire FFBB indisponible." }, { status: 502 });
+    }
+  }
 
   let validatedUrl: URL;
   try {

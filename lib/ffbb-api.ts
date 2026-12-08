@@ -55,7 +55,7 @@ type ApiEngagement = {
   numeroEquipe?: string | number | null;
   idOrganisme?: { code?: string | null } | null;
   idPoule?: { id: string; nom?: string | null } | null;
-  idCompetition?: { id?: string; nom?: string | null } | null;
+  idCompetition?: { id?: string; nom?: string | null; saison?: string | null } | null;
 };
 
 type ApiClassement = {
@@ -165,6 +165,60 @@ function apiTime(value: string | null | undefined) {
   return m ? `${m[1]}:${m[2]}` : "";
 }
 
+const FFBB_COMPETITIONS_ORIGIN = "https://competitions.ffbb.com";
+
+function engagementChoice(engagement: ApiEngagement, phaseId?: string) {
+  const code = String(engagement.idOrganisme?.code || "").toLowerCase();
+  const club = code.match(/^([a-z]+)(\d{4})[a-z0-9]+$/);
+  if (!club || !/^\d+$/.test(engagement.id) || !engagement.nom) return null;
+
+  const url = new URL(`/ligues/${club[1]}/comites/${club[2]}/clubs/${code}/equipes/${engagement.id}`, FFBB_COMPETITIONS_ORIGIN);
+  if (phaseId) url.searchParams.set("phase", phaseId);
+  return {
+    name: [engagement.nom, Number(engagement.numeroEquipe) > 1 ? engagement.numeroEquipe : null].filter(Boolean).join(" - "),
+    url: url.toString(),
+  };
+}
+
+export type FfbbClub = { code: string; name: string };
+export type FfbbClubTeam = { name: string; url: string; competition: string; pool: string };
+
+export async function searchFfbbClubs(search: string): Promise<FfbbClub[]> {
+  const term = search.trim();
+  if (term.length < 3 || term.length > 100) throw new Error("Recherche FFBB : saisis entre 3 et 100 caractères.");
+  const query = new URLSearchParams({
+    fields: "nom,code",
+    "filter[_or][0][nom][_icontains]": term,
+    "filter[_or][1][code][_eq]": term.toUpperCase(),
+    sort: "nom",
+    limit: "50",
+  });
+  const result = await ffbbApiGet(`/items/ffbbserver_organismes?${query}`, await ffbbApiToken());
+  const rows = Array.isArray(result.data) ? result.data as { code?: string; nom?: string }[] : [];
+  return rows.flatMap(row => row.code && /^[a-z]+\d{7}$/i.test(row.code) && row.nom
+    ? [{ code: row.code, name: row.nom }]
+    : []);
+}
+
+export async function fetchFfbbClubTeams(code: string): Promise<FfbbClubTeam[]> {
+  if (!/^[a-z]+\d{7}$/i.test(code)) throw new Error("Code club FFBB invalide.");
+  const query = new URLSearchParams({
+    fields: "id,nom,numeroEquipe,idOrganisme.code,idPoule.id,idPoule.nom,idCompetition.id,idCompetition.nom,idCompetition.saison",
+    "filter[idOrganisme][code][_eq]": code.toUpperCase(),
+    "filter[idPoule][_nnull]": "true",
+    sort: "-idCompetition.saison,-id",
+    limit: "100",
+  });
+  const result = await ffbbApiGet(`/items/ffbbserver_engagements?${query}`, await ffbbApiToken());
+  const rows = Array.isArray(result.data) ? result.data as ApiEngagement[] : [];
+  const season = rows[0]?.idCompetition?.saison;
+  return rows.flatMap(row => {
+    if (!row.idPoule?.id || !row.idCompetition?.nom || row.idCompetition.saison !== season) return [];
+    const team = engagementChoice(row, row.idCompetition.id);
+    return team ? [{ ...team, competition: row.idCompetition.nom, pool: row.idPoule.nom || "" }] : [];
+  }).sort((a, b) => a.competition.localeCompare(b.competition, "fr"));
+}
+
 type FfbbPool = { id: string; nom: string };
 type FfbbPhase = { id: string; nom: string; poules?: FfbbPool[] };
 
@@ -213,16 +267,8 @@ export async function fetchFfbbCompetitionChoices(sourceUrl: URL, slug: string):
     const details = await ffbbApiGet(`/items/ffbbserver_poules/${encodeURIComponent(pool.id)}?${poolQuery}`, token);
     const engagements = Array.isArray(details.data?.engagements) ? details.data.engagements as ApiEngagement[] : [];
     for (const engagement of engagements) {
-      const code = String(engagement.idOrganisme?.code || "").toLowerCase();
-      const club = code.match(/^([a-z]+)(\d{4})[a-z0-9]+$/);
-      if (!club || !/^\d+$/.test(engagement.id) || !engagement.nom) continue;
-
-      const url = new URL(`/ligues/${club[1]}/comites/${club[2]}/clubs/${code}/equipes/${engagement.id}`, sourceUrl.origin);
-      url.searchParams.set("phase", phase.id);
-      teams.push({
-        name: [engagement.nom, Number(engagement.numeroEquipe) > 1 ? engagement.numeroEquipe : null].filter(Boolean).join(" - "),
-        url: url.toString(),
-      });
+      const team = engagementChoice(engagement, phase.id);
+      if (team) teams.push(team);
     }
   }
 
