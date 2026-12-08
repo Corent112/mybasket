@@ -1,7 +1,7 @@
 "use client";
 
 // app/equipes/[teamId]/page.tsx
-import { oneProjectPerFixture } from "@/lib/match-fixture-identity";
+import { oneProjectPerFixture, phaseFixtureKey, type FixtureFilter } from "@/lib/match-fixture-identity";
 import { currentBasketballSeason, linkedCompetitionSeason } from "@/lib/team-season";
 import TrainingAttendance from "@/components/management/TrainingAttendance";
 import HistoricalBoxscoreImport from "@/components/equipes/HistoricalBoxscoreImport";
@@ -363,7 +363,9 @@ function getAttendancePct(
 
 
 type FfbbBannerSummary = {
+  statsPhases?: { id: string; label: string; fixtures: Set<string> }[];
   seasonLabel?: string;
+  phaseLabel?: string;
   loading: boolean;
   connected: boolean;
   ranking: string;
@@ -520,37 +522,36 @@ function useFfbbBannerSummary(teamId: string, source: "ffbb" | "lnb" = "ffbb", r
           (row: any) => ffbbCompetitionKind(row, connectionById) === "championship"
         );
 
-        const playedOfficial = officialRows.filter((row: any) =>
-          ffbbScore(row, "us") !== null && ffbbScore(row, "them") !== null
+        const championshipConnections = selectedConnections.filter((connection: any) =>
+          ffbbCompetitionKind({ connection_id: connection.id }, connectionById) === "championship"
         );
-        const playedChampionship = championshipRows.filter((row: any) =>
-          ffbbScore(row, "us") !== null && ffbbScore(row, "them") !== null
-        );
-
-        // Bilan + moyennes : championnat uniquement.
-        let wins = playedChampionship.filter((row: any) => ffbbScore(row, "us")! > ffbbScore(row, "them")!).length;
-        let losses = playedChampionship.filter((row: any) => ffbbScore(row, "us")! < ffbbScore(row, "them")!).length;
-        let pointsForAverage = playedChampionship.length
-          ? playedChampionship.reduce((sum: number, row: any) => sum + (ffbbScore(row, "us") || 0), 0) / playedChampionship.length
+        const rankingConnection = source === "ffbb"
+          ? championshipConnections.at(-1) || primary
+          : championshipConnections[0] || primary;
+        const hasMultiplePhases = source === "ffbb" && championshipConnections.length > 1;
+        const phaseRows = hasMultiplePhases
+          ? championshipRows.filter((row: any) => String(row.connection_id) === String(rankingConnection.id))
+          : championshipRows;
+        const isPlayed = (row: any) => ffbbScore(row, "us") !== null && ffbbScore(row, "them") !== null;
+        const played = phaseRows.filter(isPlayed);
+        let games = hasMultiplePhases ? played.length : officialRows.filter(isPlayed).length;
+        let wins = played.filter((row: any) => ffbbScore(row, "us")! > ffbbScore(row, "them")!).length;
+        let losses = played.filter((row: any) => ffbbScore(row, "us")! < ffbbScore(row, "them")!).length;
+        let pointsForAverage = played.length
+          ? played.reduce((sum: number, row: any) => sum + ffbbScore(row, "us")!, 0) / played.length
           : null;
-        let pointsAgainstAverage = playedChampionship.length
-          ? playedChampionship.reduce((sum: number, row: any) => sum + (ffbbScore(row, "them") || 0), 0) / playedChampionship.length
+        let pointsAgainstAverage = played.length
+          ? played.reduce((sum: number, row: any) => sum + ffbbScore(row, "them")!, 0) / played.length
           : null;
 
-        const today = new Date().toISOString().slice(0, 10);
+        const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
         let upcoming = officialRows.find((row: any) =>
-          String(row.match_date || "") >= today &&
-          (ffbbScore(row, "us") === null || ffbbScore(row, "them") === null)
+          String(row.match_date || "") >= today && !isPlayed(row)
         );
 
         let seasonLabel: string | undefined;
         let ranking = "—";
-        let pool = String(primary.pool || primary.pool_name || "").trim();
-        const rankingConnection =
-          selectedConnections.find((row: any) => {
-            const kind = normalizeFfbbText(String(row.competition_kind || row.kind || row.competition || ""));
-            return !kind.includes("cup") && !kind.includes("coupe");
-          }) || primary;
+        let pool = String(rankingConnection.pool || rankingConnection.pool_name || "").trim();
 
         if (rankingConnection?.source_url) {
           try {
@@ -607,8 +608,11 @@ function useFfbbBannerSummary(teamId: string, source: "ffbb" | "lnb" = "ffbb", r
                   losses = officialStats.losses != null && Number.isFinite(officialLosses) ? officialLosses : losses;
                   if (officialPlayed > 0 && officialStats.pointsFor != null && Number.isFinite(officialFor)) pointsForAverage = officialFor / officialPlayed;
                   if (officialPlayed > 0 && officialStats.pointsAgainst != null && Number.isFinite(officialAgainst)) pointsAgainstAverage = officialAgainst / officialPlayed;
-                  playedChampionship.splice(0, playedChampionship.length, ...Array.from({ length: officialPlayed }, () => ({})));
-                  playedOfficial.splice(0, playedOfficial.length, ...Array.from({ length: officialPlayed }, () => ({})));
+                  games = officialPlayed;
+                  if (officialPlayed === 0) {
+                    pointsForAverage = null;
+                    pointsAgainstAverage = null;
+                  }
                 }
               }
 
@@ -643,15 +647,14 @@ function useFfbbBannerSummary(teamId: string, source: "ffbb" | "lnb" = "ffbb", r
                   ffbbScore(row, "them") === null
                 );
 
-                if (!officialStats && directPlayed.length > playedOfficial.length) {
-                  playedOfficial.splice(0, playedOfficial.length, ...directPlayed);
-                  playedChampionship.splice(0, playedChampionship.length, ...directPlayed);
+                if (!officialStats && directPlayed.length >= games) {
+                  games = directPlayed.length;
                   wins = directWins;
                   losses = directLosses;
                   pointsForAverage = directFor;
                   pointsAgainstAverage = directAgainst;
                 }
-                if (directUpcoming) upcoming = directUpcoming;
+                if (directUpcoming && (!hasMultiplePhases || !upcoming || directUpcoming.match_date <= upcoming.match_date)) upcoming = directUpcoming;
               }
             }
           } catch {
@@ -665,7 +668,17 @@ function useFfbbBannerSummary(teamId: string, source: "ffbb" | "lnb" = "ffbb", r
           seasonLabel,
           ranking,
           pool,
-          games: playedOfficial.length, // Championnat + coupe, jamais les amicaux.
+          statsPhases: hasMultiplePhases ? championshipConnections.map((connection: any, index: number) => ({
+            id: String(connection.id),
+            label: `Phase ${index + 1}`,
+            fixtures: new Set<string>(championshipRows.flatMap((row: any) => {
+              if (String(row.connection_id) !== String(connection.id)) return [];
+              const key = phaseFixtureKey(row.match_date, row.opponent);
+              return key ? [key] : [];
+            })),
+          })) : undefined,
+          phaseLabel: hasMultiplePhases ? `Phase ${championshipConnections.length}` : undefined,
+          games,
           wins,
           losses,
           pointsForAverage,
@@ -711,11 +724,11 @@ function computeLinkedKpis(
 
   return [
     { ic: "users", val: String(team.players.length), lbl: "Effectif", hint: "Joueurs" },
-    { ic: "trophy", val: loading ? "…" : connected ? ffbb.ranking : dash, lbl: "Classement", hint: loading ? `Chargement ${provider}…` : connected ? (ffbb.pool ? `Poule ${ffbb.pool}` : provider) : `${provider} non connecté` },
+    { ic: "trophy", val: loading ? "…" : connected ? ffbb.ranking : dash, lbl: "Classement", hint: loading ? `Chargement ${provider}…` : connected ? ([ffbb.phaseLabel, ffbb.pool ? `Poule ${ffbb.pool.replace(/^poule\s+/i, "")}` : ""].filter(Boolean).join(" · ") || provider) : `${provider} non connecté` },
     { ic: "shirt", val: loading ? "…" : connected ? String(ffbb.games) : dashboard.loading ? "…" : String(fallbackMatches.length || local.matchsJoues), lbl: "Matchs joués", hint: connected ? provider : "MyBasket" },
     { ic: "trophy", val: loading ? "…" : connected ? `${ffbb.wins} / ${ffbb.losses}` : dashboard.loading ? "…" : `${fallbackWins} / ${fallbackLosses}`, lbl: "V / D", hint: connected ? provider : "MyBasket" },
-    { ic: "star", val: loading ? "…" : connected ? (ffbb.pointsForAverage === null ? "—" : ffbb.pointsForAverage.toFixed(1).replace(".", ",")) : Number(fallbackFor || 0).toFixed(1).replace(".", ","), lbl: "Pts marqués", hint: "Moy. / match" },
-    { ic: "bars", val: loading ? "…" : connected ? (ffbb.pointsAgainstAverage === null ? "—" : ffbb.pointsAgainstAverage.toFixed(1).replace(".", ",")) : fallbackAgainst === null ? "—" : fallbackAgainst.toFixed(1).replace(".", ","), lbl: "Pts encaissés", hint: "Moy. / match" },
+    { ic: "star", val: loading ? "…" : connected ? (ffbb.pointsForAverage === null ? "—" : ffbb.pointsForAverage.toFixed(1).replace(".", ",")) : Number(fallbackFor || 0).toFixed(1).replace(".", ","), lbl: "Pts marqués", hint: ffbb.phaseLabel ? `${ffbb.phaseLabel} · Moy. / match` : "Moy. / match" },
+    { ic: "bars", val: loading ? "…" : connected ? (ffbb.pointsAgainstAverage === null ? "—" : ffbb.pointsAgainstAverage.toFixed(1).replace(".", ",")) : fallbackAgainst === null ? "—" : fallbackAgainst.toFixed(1).replace(".", ","), lbl: "Pts encaissés", hint: ffbb.phaseLabel ? `${ffbb.phaseLabel} · Moy. / match` : "Moy. / match" },
     { ic: "cal", val: connected && ffbb.nextMatch
       ? `${ffbb.nextMatch.date}${ffbb.nextMatch.time ? ` · ${ffbb.nextMatch.time}` : ""}|||${ffbb.nextMatch.place}|||${ffbb.nextMatch.opponent}`
       : dash, lbl: "Prochain match", hint: connected ? provider : `${provider} non connecté` },
@@ -793,6 +806,7 @@ export default function EquipeDetailPage({
   const [managing, setManaging] = useState(false);
   const [activeTab, setActiveTab] = useState<TeamMainTab>("presentation");
   const [teamStatsView,setTeamStatsView]=useState<"players"|"team"|"highlights"|"advanced">("players");
+  const [statsPhase, setStatsPhase] = useState("season");
   const [statsMatchCategory, setStatsMatchCategory] = useState<MatchCategoryFilter>("championship");
   const [nextCalendarEvents, setNextCalendarEvents] = useState<Array<any>>([]);
 
@@ -1150,6 +1164,29 @@ export default function EquipeDetailPage({
   // initial de l'équipe. Sinon React détecte un changement d'ordre des hooks.
   const linkedStatsTeamId = dashboard.resolvedTeamId || teamId;
   const ffbbBanner = useFfbbBannerSummary(teamId, team?.competitionSource || "ffbb", competitionRevision);
+  const statsPhases = team?.competitionSource === "lnb" ? undefined : ffbbBanner.statsPhases;
+  const phaseSelection = statsPhases && (statsPhase === "combined" || statsPhases.some(phase => phase.id === statsPhase))
+    ? statsPhase : "season";
+  const statsFixtureFilter = useMemo<FixtureFilter | undefined>(() => {
+    if (!statsPhases || phaseSelection === "season") return undefined;
+    const fixtures = new Set(statsPhases
+      .filter(phase => phaseSelection === "combined" || phase.id === phaseSelection)
+      .flatMap(phase => [...phase.fixtures]));
+    return match => {
+      const key = phaseFixtureKey(match.match_date, match.opponent);
+      return key !== null && fixtures.has(key);
+    };
+  }, [statsPhases, phaseSelection]);
+  const scopedDashboard = useMemo(() => {
+    if (!statsFixtureFilter) return dashboard;
+    const matches = dashboard.matches.filter(statsFixtureFilter);
+    const ids = new Set(matches.map(match => match.id));
+    return { ...dashboard, matches,
+      statRows: dashboard.statRows.filter(row => ids.has(String(row.match_id))),
+      actionRows: dashboard.actionRows.filter(row => ids.has(String(row.match_id))),
+    };
+  }, [dashboard, statsFixtureFilter]);
+
 
   if (!team) {
     return (
@@ -1775,6 +1812,15 @@ export default function EquipeDetailPage({
                 </button>
               ))}
             </div>
+            {statsPhases && <div className="team-stat-nav" role="group" aria-label="Phase des statistiques">
+              {[{ id: "season", label: "Toute la saison" }, ...statsPhases,
+                { id: "combined", label: statsPhases.length === 2 ? "Les deux phases" : "Toutes les phases" }]
+                .map(({ id, label }) => (
+                  <button key={id} type="button" aria-pressed={phaseSelection === id} onClick={() => setStatsPhase(id)}>
+                    {label}
+                  </button>
+                ))}
+            </div>}
             {team.competitionSource === "lnb" && activeTab === "stats" && teamStatsView !== "highlights" && <div style={{display:"flex",gap:8,marginBottom:12}}><button className="tl-btn" onClick={() => setShowCodedStats(false)} aria-pressed={!showCodedStats}>Statistiques officielles LNB</button><button className="tl-btn" onClick={() => setShowCodedStats(true)} aria-pressed={showCodedStats}>Matchs codés MyBasket</button></div>}
             {team.competitionSource === "lnb" && !showCodedStats && activeTab === "stats" && teamStatsView !== "highlights" ? (
               <>
@@ -1784,23 +1830,23 @@ export default function EquipeDetailPage({
             ) : <div key={boxscoreRevision}>
               {activeTab === "stats" && teamStatsView === "players" && <>
                 {isOwner && <HistoricalBoxscoreImport teamId={linkedStatsTeamId} teamName={team.name} roster={team.players.map(player=>({id:player.supabasePlayerId||player.id,name:`${player.firstName} ${player.lastName}`,number:player.num}))} onSaved={()=>{setBoxscoreRevision(value=>value+1);setShowCodedStats(true);void reload();}} />}
-                <StatsJoueursModule key={linkedStatsTeamId} initialTeamId={linkedStatsTeamId} codedOnly/>
-                <TeamLeadersBlock teamId={linkedStatsTeamId} players={team.players} matchCategory={statsMatchCategory} />
+                <StatsJoueursModule key={linkedStatsTeamId} initialTeamId={linkedStatsTeamId} fixtureFilter={statsFixtureFilter} codedOnly/>
+                <TeamLeadersBlock teamId={linkedStatsTeamId} fixtureFilter={statsFixtureFilter} players={team.players} matchCategory={statsMatchCategory} />
               </>}
               {activeTab === "stats" && teamStatsView === "team" && <>
-                <LiveStatsSourceBanner dashboard={dashboard} />
+                <LiveStatsSourceBanner dashboard={scopedDashboard} />
                 <MatchCategoryTabs value={statsMatchCategory} onChange={setStatsMatchCategory} />
-                {dashboard.statRows.length === 0 && (team.statsHistory || []).length > 0 && <LocalStatsFallbackPanel team={team} />}
-                <TeamMatchStatsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} />
-                <TeamMatchHistoryBlock teamId={linkedStatsTeamId} onDeleted={isOwner ? () => { setBoxscoreRevision(value => value + 1); void reload(); } : undefined} />
-                <TeamSeasonRecordsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} />
+                {scopedDashboard.statRows.length === 0 && (team.statsHistory || []).length > 0 && <LocalStatsFallbackPanel team={team} fixtureFilter={statsFixtureFilter} />}
+                <TeamMatchStatsBlock teamId={linkedStatsTeamId} fixtureFilter={statsFixtureFilter} matchCategory={statsMatchCategory} />
+                <TeamMatchHistoryBlock key={phaseSelection} teamId={linkedStatsTeamId} fixtureFilter={statsFixtureFilter} onDeleted={isOwner ? () => { setBoxscoreRevision(value => value + 1); void reload(); } : undefined} />
+                <TeamSeasonRecordsBlock teamId={linkedStatsTeamId} fixtureFilter={statsFixtureFilter} matchCategory={statsMatchCategory} />
               </>}
-              {activeTab === "stats" && teamStatsView === "highlights" && <TeamGameStatsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} onMatchCategoryChange={setStatsMatchCategory} />}
+              {activeTab === "stats" && teamStatsView === "highlights" && <TeamGameStatsBlock teamId={linkedStatsTeamId} fixtureFilter={statsFixtureFilter} matchCategory={statsMatchCategory} onMatchCategoryChange={setStatsMatchCategory} />}
               {(activeTab === "advanced" || teamStatsView === "advanced") && <>
                 <MatchCategoryTabs value={statsMatchCategory} onChange={setStatsMatchCategory} />
-                <TeamMatchAnalysis teamId={linkedStatsTeamId} teamName={team.name} overviewOnly />
-                <TeamLineupsBlock teamId={linkedStatsTeamId} matchCategory={statsMatchCategory} />
-                <TeamAdvancedStats teamId={linkedStatsTeamId} team={team} initialMatchCategory={statsMatchCategory} />
+                <TeamMatchAnalysis key={phaseSelection} teamId={linkedStatsTeamId} fixtureFilter={statsFixtureFilter} teamName={team.name} overviewOnly />
+                <TeamLineupsBlock teamId={linkedStatsTeamId} fixtureFilter={statsFixtureFilter} matchCategory={statsMatchCategory} />
+                <TeamAdvancedStats key={phaseSelection} teamId={linkedStatsTeamId} fixtureFilter={statsFixtureFilter} team={team} initialMatchCategory={statsMatchCategory} />
               </>}
             </div>}
           </div>
@@ -3354,12 +3400,14 @@ function TeamLeadersBlock({
   players,
   matchCategory,
   officialRows,
+  fixtureFilter,
   officialLoading = false,
 }: {
   teamId: string;
   players: Player[];
   matchCategory: MatchCategoryFilter;
   officialRows?: any[];
+  fixtureFilter?: FixtureFilter;
   officialLoading?: boolean;
 }) {
   const supabase = createClient();
@@ -3390,7 +3438,7 @@ function TeamLeadersBlock({
         .eq("team_id", teamId)
         .or("project_status.eq.completed,project_status.is.null");
 
-      const leaderMatches = oneProjectPerFixture((matchData ?? []) as SupaMatchRow[], teamId);
+      const leaderMatches = oneProjectPerFixture((matchData ?? []) as SupaMatchRow[], teamId).filter(match => !fixtureFilter || fixtureFilter(match));
       const matchIds = (matchCategory === "all" ? leaderMatches : leaderMatches.filter((match) => matchCategoryOf(match) === matchCategory)).map((match) => match.id);
 
       let rows: SupaStatRow[] = [];
@@ -3424,7 +3472,7 @@ function TeamLeadersBlock({
     return () => {
       active = false;
     };
-  }, [players, supabase, teamId, matchCategory, officialRows, officialLoading]);
+  }, [players, supabase, teamId, matchCategory, officialRows, officialLoading, fixtureFilter]);
 
   const cards = useMemo(
     () =>
@@ -3796,7 +3844,7 @@ function teamAdvanced(stats: TeamStats) {
   return { fgm, fga, poss, eff, efg, ts, astPct, tovPct, shot2Rep, shot3Rep };
 }
 
-function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchCategory: MatchCategoryFilter }) {
+function TeamMatchStatsBlock({ teamId, fixtureFilter, matchCategory }: { teamId: string; fixtureFilter?: FixtureFilter; matchCategory: MatchCategoryFilter }) {
   const supabase = createClient();
 
   const [pdfPending, setPdfPending] = useState(false);
@@ -3844,7 +3892,8 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
       }
 
       const allMatchRows = oneProjectPerFixture(((matchData ?? []) as SupaMatchRow[]).filter(m => m.project_status == null || m.project_status === "completed"), teamId);
-      const matchRows = matchCategory === "all" ? allMatchRows : allMatchRows.filter((match) => matchCategoryOf(match) === matchCategory);
+      const matchRows = allMatchRows.filter(match => (!fixtureFilter || fixtureFilter(match)) &&
+        (matchCategory === "all" || matchCategoryOf(match) === matchCategory));
       setMatches(matchRows);
 
       const matchIds = matchRows.map((m) => m.id);
@@ -3884,7 +3933,7 @@ function TeamMatchStatsBlock({ teamId, matchCategory }: { teamId: string; matchC
     return () => {
       active = false;
     };
-  }, [supabase, teamId, matchCategory]);
+  }, [supabase, teamId, matchCategory, fixtureFilter]);
 
   const splitRows = useMemo(() => {
     const rowsByMatch = statsRows.reduce(
@@ -4551,7 +4600,7 @@ function splitGameMatches(matches: SupaMatchRow[], split: GameSplitKey) {
   });
 }
 
-function TeamGameStatsBlock({ teamId, matchCategory, onMatchCategoryChange }: { teamId: string; matchCategory: MatchCategoryFilter; onMatchCategoryChange: (value: MatchCategoryFilter) => void }) {
+function TeamGameStatsBlock({ teamId, fixtureFilter, matchCategory, onMatchCategoryChange }: { teamId: string; fixtureFilter?: FixtureFilter; matchCategory: MatchCategoryFilter; onMatchCategoryChange: (value: MatchCategoryFilter) => void }) {
   const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
@@ -4583,7 +4632,8 @@ function TeamGameStatsBlock({ teamId, matchCategory, onMatchCategoryChange }: { 
       }
 
       const allMatchRows = oneProjectPerFixture(((matchData ?? []) as SupaMatchRow[]).filter(m => m.project_status !== "draft"), teamId);
-      const matchRows = matchCategory === "all" ? allMatchRows : allMatchRows.filter((match) => matchCategoryOf(match) === matchCategory);
+      const matchRows = allMatchRows.filter(match => (!fixtureFilter || fixtureFilter(match)) &&
+        (matchCategory === "all" || matchCategoryOf(match) === matchCategory));
       setMatches(matchRows);
 
       const matchIds = matchRows.map((match) => match.id);
@@ -4619,7 +4669,7 @@ function TeamGameStatsBlock({ teamId, matchCategory, onMatchCategoryChange }: { 
     return () => {
       active = false;
     };
-  }, [supabase, teamId, matchCategory]);
+  }, [supabase, teamId, matchCategory, fixtureFilter]);
 
   const actionsByMatch = useMemo(() => {
     return actions.reduce(
@@ -5563,7 +5613,7 @@ function lineupClipAction(
   };
 }
 
-function TeamLineupsBlock({ teamId, matchCategory }: { teamId: string; matchCategory: MatchCategoryFilter }) {
+function TeamLineupsBlock({ teamId, fixtureFilter, matchCategory }: { teamId: string; fixtureFilter?: FixtureFilter; matchCategory: MatchCategoryFilter }) {
   const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
@@ -5601,7 +5651,8 @@ function TeamLineupsBlock({ teamId, matchCategory }: { teamId: string; matchCate
       }
 
       const allMatchRows = oneProjectPerFixture(((matchData ?? []) as SupaMatchRow[]).filter(m => m.project_status !== "draft"), teamId);
-      const matchRows = matchCategory === "all" ? allMatchRows : allMatchRows.filter((match) => matchCategoryOf(match) === matchCategory);
+      const matchRows = allMatchRows.filter(match => (!fixtureFilter || fixtureFilter(match)) &&
+        (matchCategory === "all" || matchCategoryOf(match) === matchCategory));
       setMatches(matchRows);
 
       const info = new Map<string, { date: string; opponent: string }>();
@@ -5717,7 +5768,7 @@ function TeamLineupsBlock({ teamId, matchCategory }: { teamId: string; matchCate
     return () => {
       active = false;
     };
-  }, [supabase, teamId, matchCategory]);
+  }, [supabase, teamId, matchCategory, fixtureFilter]);
 
   const rows = useMemo(() => computeLineups(actions, names), [actions, names]);
   const topRows = rows.slice(0, 12);
@@ -6361,7 +6412,7 @@ type RecordLine = {
   opponent: string;
 };
 
-function TeamSeasonRecordsBlock({ teamId, matchCategory }: { teamId: string; matchCategory: MatchCategoryFilter }) {
+function TeamSeasonRecordsBlock({ teamId, fixtureFilter, matchCategory }: { teamId: string; fixtureFilter?: FixtureFilter; matchCategory: MatchCategoryFilter }) {
   const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
@@ -6391,7 +6442,8 @@ function TeamSeasonRecordsBlock({ teamId, matchCategory }: { teamId: string; mat
       }
 
       const allMatchRows = oneProjectPerFixture(((matchData ?? []) as SupaMatchRow[]).filter(m => m.project_status !== "draft"), teamId);
-      const matchRows = matchCategory === "all" ? allMatchRows : allMatchRows.filter((match) => matchCategoryOf(match) === matchCategory);
+      const matchRows = allMatchRows.filter(match => (!fixtureFilter || fixtureFilter(match)) &&
+        (matchCategory === "all" || matchCategoryOf(match) === matchCategory));
       setMatches(matchRows);
 
       const matchIds = matchRows.map((m) => m.id);
@@ -6429,7 +6481,7 @@ function TeamSeasonRecordsBlock({ teamId, matchCategory }: { teamId: string; mat
     return () => {
       active = false;
     };
-  }, [supabase, teamId, matchCategory]);
+  }, [supabase, teamId, matchCategory, fixtureFilter]);
 
   const records = useMemo(() => {
     const byMatch = matches.reduce(
@@ -6899,8 +6951,10 @@ function localMatchLinePoints(line: any) {
   return safeNum(line.pts) || safeNum(line.pts2made) * 2 + safeNum(line.pts3made) * 3 + safeNum(line.ftMade ?? line.ftm);
 }
 
-function LocalStatsFallbackPanel({ team }: { team: Team }) {
-  const records = team.statsHistory || [];
+function LocalStatsFallbackPanel({ team, fixtureFilter }: { team: Team; fixtureFilter?: FixtureFilter }) {
+  const records = useMemo(() => (team.statsHistory || []).filter(match =>
+    !fixtureFilter || fixtureFilter({ match_date: match.date, opponent: match.opponent })
+  ), [team.statsHistory, fixtureFilter]);
   const playersById = (team.players || []).reduce((acc: Record<string, Player>, player) => {
     acc[String(player.id)] = player;
     return acc;

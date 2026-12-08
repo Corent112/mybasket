@@ -1,5 +1,6 @@
 "use client";
 
+import type { FixtureFilter } from "@/lib/match-fixture-identity";
 import LocalMatchVideoButton from "@/components/video/LocalMatchVideoButton";
 import useLocalMatchVideoVersion from "@/hooks/useLocalMatchVideoVersion";
 import { getLocalMatchVideo } from "@/lib/local-video-registry";
@@ -300,10 +301,12 @@ function sameTag(a: unknown, b: unknown) {
 export default function TeamAdvancedStats({
   teamId,
   team,
+  fixtureFilter,
   initialMatchCategory = "championship",
 }: {
   teamId: string;
   team: Team;
+  fixtureFilter?: FixtureFilter;
   initialMatchCategory?: "all"|"championship"|"cup"|"friendly";
 }) {
   const supabase = useMemo(() => createClient(), []);
@@ -340,7 +343,7 @@ export default function TeamAdvancedStats({
           .order("match_date", { ascending: false });
 
         if (matchError) throw matchError;
-        const loadedMatches = ((matchData || []) as MatchRow[]).filter((m) => m.project_status == null || m.project_status === "completed");
+        const loadedMatches = ((matchData || []) as MatchRow[]).filter(m => (!fixtureFilter || fixtureFilter(m)) && (m.project_status == null || m.project_status === "completed"));
         const matchIds = loadedMatches.map((m) => m.id).filter(Boolean);
 
         let loadedActions: ActionRow[] = [];
@@ -385,7 +388,7 @@ export default function TeamAdvancedStats({
     return () => {
       active = false;
     };
-  }, [supabase, teamId]);
+  }, [supabase, teamId, fixtureFilter]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;

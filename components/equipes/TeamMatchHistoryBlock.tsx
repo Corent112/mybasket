@@ -1,4 +1,5 @@
 "use client";
+import type { FixtureFilter } from "@/lib/match-fixture-identity";
 import { oneProjectPerFixture } from "@/lib/match-fixture-identity";
 import PostMatchSummary from "./PostMatchSummary";
 import { deleteStatMatch } from "@/lib/equipes-store";
@@ -336,7 +337,7 @@ export async function downloadMatchPdf(
   });
 }
 
-export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: string; onDeleted?: () => void }) {
+export default function TeamMatchHistoryBlock({ teamId, onDeleted, fixtureFilter }: { teamId: string; fixtureFilter?: FixtureFilter; onDeleted?: () => void }) {
   const supabase = createClient();
 
   const [loading, setLoading] = useState(true);
@@ -400,7 +401,7 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
         console.error("Erreur historique fiche équipe :", error);
         setMatches([]);
       } else {
-        setMatches(oneProjectPerFixture(((data ?? []) as MatchRow[]).filter(match => match.project_status !== "draft"), teamId));
+        setMatches(oneProjectPerFixture(((data ?? []) as MatchRow[]).filter(match => (!fixtureFilter || fixtureFilter(match)) && match.project_status !== "draft"), teamId));
       }
 
       setLoading(false);
@@ -411,7 +412,7 @@ export default function TeamMatchHistoryBlock({ teamId, onDeleted }: { teamId: s
     return () => {
       active = false;
     };
-  }, [supabase, teamId]);
+  }, [supabase, teamId, fixtureFilter]);
 
   useEffect(() => {
     setMounted(true);

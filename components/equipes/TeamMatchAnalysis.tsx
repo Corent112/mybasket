@@ -1,4 +1,5 @@
 "use client";
+import type { FixtureFilter } from "@/lib/match-fixture-identity";
 import { useEffect, useMemo, useState } from "react";
 import {
   ResponsiveContainer,
@@ -83,11 +84,11 @@ function trackedValues(box: Box, opponent: Box, rows: DataRow[], actions: DataRo
     twoPct: ratio(box.p2m, box.p2a, 100), threePct: ratio(box.p3m, box.p3a, 100),
   };
 }
-type AnalysisProps = { teamId: string; teamName?: string; overviewOnly?: boolean };
+type AnalysisProps = { teamId: string; teamName?: string; overviewOnly?: boolean; fixtureFilter?: FixtureFilter };
 export default function TeamMatchAnalysis(props: AnalysisProps) {
   return <MatchAnalysis key={props.teamId} {...props} />;
 }
-function MatchAnalysis({ teamId, teamName = "Équipe", overviewOnly = false }: AnalysisProps) {
+function MatchAnalysis({ teamId, teamName = "Équipe", overviewOnly = false, fixtureFilter }: AnalysisProps) {
   const [data, setData] = useState<{
     matches: DataRow[];
     rows: DataRow[];
@@ -103,7 +104,12 @@ function MatchAnalysis({ teamId, teamName = "Équipe", overviewOnly = false }: A
     let live = true;
     loadMatchAnalysis(createClient(), teamId)
       .then((result) => {
-        if (live) setData(result);
+        if (live) setData({
+          ...result,
+          matches: result.matches.filter(match => !fixtureFilter || fixtureFilter({
+            match_date: match.match_date, opponent: match.opponent,
+          })),
+        });
       })
       .catch((e) => {
         if (live) setError(e.message);
@@ -114,7 +120,7 @@ function MatchAnalysis({ teamId, teamName = "Équipe", overviewOnly = false }: A
     return () => {
       live = false;
     };
-  }, [teamId]);
+  }, [teamId, fixtureFilter]);
   const selected = useMemo(
     () =>
       data.matches.filter(

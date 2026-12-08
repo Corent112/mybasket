@@ -1,5 +1,6 @@
 "use client";
 
+import type { FixtureFilter } from "@/lib/match-fixture-identity";
 import {participation} from "@/lib/analytics/matches";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -244,7 +245,7 @@ function efficiency(stat: PlayerStats) {
   );
 }
 
-export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{initialTeamId?:string;codedOnly?:boolean} = {}) {
+export default function StatsJoueursModule({initialTeamId,codedOnly=false,fixtureFilter}:{initialTeamId?:string;codedOnly?:boolean;fixtureFilter?:FixtureFilter} = {}) {
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamId, setTeamId] = useState("");
   const tableRef = useRef<HTMLTableElement>(null);
@@ -317,7 +318,14 @@ export default function StatsJoueursModule({initialTeamId,codedOnly=false}:{init
     return () => { active = false; };
   }, [selectedTeam]);
 
-  const filteredRows = useMemo(() => completedPlayerMatchRows(matchRows, matchesById, matchCategory), [matchRows, matchesById, matchCategory]);
+  const filteredRows = useMemo(() => {
+    const rows = completedPlayerMatchRows(matchRows, matchesById, matchCategory);
+    if (!fixtureFilter) return rows;
+    return rows.filter(row => {
+      const match = matchesById.get(String(row.match_id));
+      return match && fixtureFilter({ match_date: match.match_date, opponent: match.opponent });
+    });
+  }, [matchRows, matchesById, matchCategory, fixtureFilter]);
   const appearances = useMemo(() => participation(filteredRows,matchesById),[filteredRows,matchesById]);
   const extraStats=useMemo(()=>{
     const result:Record<string,{plus:number;known:number;fpfKnown:boolean}>={};

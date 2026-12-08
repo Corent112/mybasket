@@ -41,3 +41,10 @@ export async function fixtureUuid(key: string) {
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
+
+export type FixtureFilter = (match: Pick<Fixture, "match_date" | "opponent">) => boolean;
+
+export function phaseFixtureKey(date?: string | null, opponent?: string | null) {
+  const name = fixtureOpponent(opponent);
+  return date && name ? JSON.stringify([date.slice(0, 10), name]) : null;
+}
