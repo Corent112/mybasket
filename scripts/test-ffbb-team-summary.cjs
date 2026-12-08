@@ -26,16 +26,16 @@ async function apiSummary({ totalFor = '225', totalAgainst = '154', played = '3'
   assert.equal(result.matches.find(m => m.sourceKey === 'future').ourScore, null);
   return result;
 }
-async function bannerSummary(officialStats, cacheError = false, browserRecovery = false) {
+async function bannerSummary(officialStats, cacheError = false, browserRecovery = false, fixture = {}) {
   const path='app/equipes/[teamId]/page.tsx', source=fs.readFileSync(path,'utf8');
   const ast=ts.createSourceFile(path,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
   const names=['useFfbbBannerSummary','normalizeFfbbText','extractFfbbRanking','ffbbScore','ffbbCompetitionKind','formatFfbbNextMatch'];
   const code=ast.statements.filter(n=>ts.isFunctionDeclaration(n)&&names.includes(n.name?.text)).map(n=>n.getText(ast)).join('\n');
   let state, requests=[];
-  const test={exports:{},...seasonContext.exports,console:{error(){}},useMemo:fn=>fn(),useState:initial=>{state=initial;return [state,v=>state=typeof v==='function'?v(state):v]},useEffect:fn=>{fn()},createClient:()=>({from(table){const result=table==='ffbb_team_connections'?{data:[{id:'connection',source_url:'https://competitions.ffbb.com/ligues/test',is_primary:true,ffbb_team_name:'Notre équipe'}]}:{data:cacheError?null:[{our_score:70,opponent_score:60,match_date:'2026-10-01',competition_kind:'championship'}],error:cacheError?new Error('cache unavailable'):null};const chain={select(){return chain},eq(){return chain},in(){return chain},order(){return chain},then(resolve,reject){return Promise.resolve(result).then(resolve,reject)}};return chain}}),require:path=>{assert.equal(path,'@/lib/ffbb-api');return {fetchTeamFromFfbbApi:async(url,team)=>{if(!browserRecovery)throw Error('Browser read unavailable');requests.push({url:'direct-ffbb',team});return {ranking:1,teamStats:officialStats,matches:[]}}}},AbortSignal,fetch:async(url,options)=>{requests.push({url,options});if(url==='https://api.ffbb.com/items/configuration')return {ok:true,json:async()=>({data:{key_dh:'public-test-token'}})};if(browserRecovery&&!options?.headers?.['x-ffbb-public-token'])return {ok:true,json:async()=>({teamStats:null,warning:'FFBB API configuration 403'})};return {ok:true,json:async()=>({ranking:1,teamStats:officialStats,matches:[]})}}};
+  const test={exports:{},...seasonContext.exports,console:{error(){}},useMemo:fn=>fn(),useState:initial=>{state=initial;return [state,v=>state=typeof v==='function'?v(state):v]},useEffect:fn=>{fn()},createClient:()=>({from(table){const result=table==='ffbb_team_connections'?{data:fixture.connections ?? [{id:'connection',source_url:'https://competitions.ffbb.com/ligues/test',is_primary:true,ffbb_team_name:'Notre équipe'}]}:{data:cacheError?null:fixture.matches ?? [{our_score:70,opponent_score:60,match_date:'2026-10-01',competition_kind:'championship'}],error:cacheError?new Error('cache unavailable'):null};const chain={select(){return chain},eq(){return chain},in(){return chain},order(){return chain},then(resolve,reject){return Promise.resolve(result).then(resolve,reject)}};return chain}}),require:path=>{assert.equal(path,'@/lib/ffbb-api');return {fetchTeamFromFfbbApi:async(url,team)=>{if(!browserRecovery)throw Error('Browser read unavailable');requests.push({url:'direct-ffbb',team});return {ranking:1,teamStats:officialStats,matches:[]}}}},AbortSignal,fetch:async(url,options)=>{requests.push({url,options});if(url==='https://api.ffbb.com/items/configuration')return {ok:true,json:async()=>({data:{key_dh:'public-test-token'}})};if(browserRecovery&&!options?.headers?.['x-ffbb-public-token'])return {ok:true,json:async()=>({teamStats:null,warning:'FFBB API configuration 403'})};return {ok:true,json:async()=>({ranking:1,teamStats:officialStats,matches:[]})}}};
   vm.createContext(test);vm.runInContext(compile(code+'\nexports.load=useFfbbBannerSummary;'),test);test.exports.load('team');
   for(let n=0;n<20&&state.loading;n++)await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(state.loading,false);if(browserRecovery){assert.equal(requests.length,1);assert.equal(requests[0].url,'direct-ffbb');assert.equal(requests[0].team,'Notre équipe');}return state;
+  assert.equal(state.loading,false);if(browserRecovery){assert.equal(requests.length,1);assert.equal(requests[0].url,'direct-ffbb');assert.equal(requests[0].team,'Notre équipe');}return {...state, requests};
 }
 async function checkTransport(browser) {
   const source = fs.readFileSync('lib/ffbb-api.ts','utf8'), ast = ts.createSourceFile('api.ts',source,ts.ScriptTarget.Latest,true);
@@ -59,5 +59,30 @@ async function checkTransport(browser) {
   const recovered=await bannerSummary(official,true,true);assert.equal(recovered.pointsForAverage,75);
   const retained=await bannerSummary(partial);
   assert.equal(retained.pointsForAverage,70);assert.equal(retained.pointsAgainstAverage,60);
+  const firstUrl = 'https://competitions.ffbb.com/ligues/test/equipes/123';
+  const secondUrl = 'https://competitions.ffbb.com/ligues/test/equipes/456';
+  const phaseFixture = {
+    connections: [
+      {id:'phase1', source_url:firstUrl, is_primary:true, logical_competition_key:'u11', pool_name:'A'},
+      {id:'phase2', source_url:secondUrl, logical_competition_key:'u11', pool_name:'B'},
+      {id:'cup', source_url:firstUrl, logical_competition_key:'u11', competition_kind:'cup'},
+    ],
+    matches: [
+      {connection_id:'phase1', our_score:70, opponent_score:60},
+      {connection_id:'phase2', our_score:50, opponent_score:65},
+    ],
+  };
+  const secondPhase = await bannerSummary(null, false, false, phaseFixture);
+  assert.equal(secondPhase.phaseLabel, 'Phase 2');
+  assert.equal(secondPhase.pool, 'B');
+  assert.equal(secondPhase.games, 1);
+  assert.equal(secondPhase.losses, 1);
+  assert.equal(secondPhase.pointsForAverage, 50);
+  assert.equal(secondPhase.pointsAgainstAverage, 65);
+  assert(secondPhase.requests[0].url.includes(encodeURIComponent(secondUrl)));
+  const beforeFirstGame = await bannerSummary(null, false, false, {...phaseFixture, matches: phaseFixture.matches.slice(0, 1)});
+  assert.equal(beforeFirstGame.games, 0);
+  assert.equal(beforeFirstGame.pointsForAverage, null);
+  assert.equal(beforeFirstGame.pointsAgainstAverage, null);
   console.log('FFBB: official totals, partial calendars, unplayed games, team isolation, cache failures and preserved averages passed.');
 })().catch(error=>{console.error(error);process.exitCode=1});
