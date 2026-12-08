@@ -165,6 +165,74 @@ function apiTime(value: string | null | undefined) {
   return m ? `${m[1]}:${m[2]}` : "";
 }
 
+type FfbbPool = { id: string; nom: string };
+type FfbbPhase = { id: string; nom: string; poules?: FfbbPool[] };
+
+export type FfbbCompetitionChoices = {
+  mode: "choose-competition";
+  sourceUrl: string;
+  competition: string;
+  phases: { id: string; name: string; pools: { id: string; name: string }[] }[];
+  phaseId: string;
+  poolId: string;
+  teams: { name: string; url: string }[];
+};
+
+export async function fetchFfbbCompetitionChoices(sourceUrl: URL, slug: string): Promise<FfbbCompetitionChoices> {
+  const token = await ffbbApiToken();
+  const query = new URLSearchParams({
+    "filter[slug][_eq]": slug,
+    fields: "id,nom,poules.id,poules.nom,phases.id,phases.nom,phases.poules.id,phases.poules.nom",
+    limit: "1",
+  });
+  const result = await ffbbApiGet(`/items/ffbbserver_competitions?${query}`, token);
+  const competition = (Array.isArray(result.data) ? result.data[0] : undefined) as
+    (FfbbPhase & { phases?: FfbbPhase[] }) | undefined;
+  if (!competition?.id) throw new Error("Compétition FFBB introuvable.");
+
+  const phases = [...new Map([competition, ...(competition.phases || [])]
+    .map(phase => [phase.id, phase])).values()].map(phase => ({
+      id: phase.id,
+      name: phase.id === competition.id && competition.phases?.length
+        ? "Saison régulière"
+        : phase.nom.startsWith(`${competition.nom} `)
+          ? phase.nom.slice(competition.nom.length + 1)
+          : phase.nom,
+      pools: (phase.poules || []).map(pool => ({ id: pool.id, name: pool.nom })),
+    }));
+  const requestedPhase = sourceUrl.searchParams.get("phase");
+  const requestedPool = sourceUrl.searchParams.get("poule");
+  const phase = phases.find(item => item.id === requestedPhase)
+    || phases.find(item => item.pools.some(pool => pool.id === requestedPool))
+    || phases[0];
+  const pool = phase.pools.find(item => item.id === requestedPool);
+
+  const teams: FfbbCompetitionChoices["teams"] = [];
+  if (pool) {
+    const poolQuery = new URLSearchParams({ fields: "engagements.id,engagements.nom,engagements.numeroEquipe,engagements.idOrganisme.code" });
+    const details = await ffbbApiGet(`/items/ffbbserver_poules/${encodeURIComponent(pool.id)}?${poolQuery}`, token);
+    const engagements = Array.isArray(details.data?.engagements) ? details.data.engagements as ApiEngagement[] : [];
+    for (const engagement of engagements) {
+      const code = String(engagement.idOrganisme?.code || "").toLowerCase();
+      const club = code.match(/^([a-z]+)(\d{4})[a-z0-9]+$/);
+      if (!club || !/^\d+$/.test(engagement.id) || !engagement.nom) continue;
+
+      const url = new URL(`/ligues/${club[1]}/comites/${club[2]}/clubs/${code}/equipes/${engagement.id}`, sourceUrl.origin);
+      url.searchParams.set("phase", phase.id);
+      teams.push({
+        name: [engagement.nom, Number(engagement.numeroEquipe) > 1 ? engagement.numeroEquipe : null].filter(Boolean).join(" - "),
+        url: url.toString(),
+      });
+    }
+  }
+
+  return {
+    mode: "choose-competition", sourceUrl: sourceUrl.toString(),
+    competition: competition.nom, phases, phaseId: phase.id, poolId: pool?.id || "",
+    teams: teams.sort((a, b) => a.name.localeCompare(b.name, "fr")),
+  };
+}
+
 export async function fetchTeamFromFfbbApi(sourceUrl: string, requestedTeam: string, publicToken = "") {
   const parsedUrl = new URL(sourceUrl);
   const engagementId = parsedUrl.pathname.match(/\/equipes\/([^/?#]+)/i)?.[1] || "";

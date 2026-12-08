@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchTeamFromFfbbApi } from "@/lib/ffbb-api";
+import { fetchFfbbCompetitionChoices, fetchTeamFromFfbbApi } from "@/lib/ffbb-api";
 import { readLnbCalendar } from "@/lib/lnb-calendar";
 
-type TeamChoice = { name: string; url: string };
 type Game = {
   sourceKey: string;
   round: string;
@@ -62,21 +61,6 @@ function norm(value: string) {
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
-}
-
-function abs(href: string) {
-  return new URL(href, "https://competitions.ffbb.com").toString();
-}
-
-function teamChoices(html: string): TeamChoice[] {
-  const out = new Map<string, TeamChoice>();
-  const re = /<a[^>]+href=["']([^"']*\/equipes\/\d+[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  let m;
-  while ((m = re.exec(html))) {
-    const name = text(m[2]);
-    if (name && name.length < 120) out.set(abs(m[1]), { name, url: abs(m[1]) });
-  }
-  return [...out.values()];
 }
 
 function isoDate(raw: string) {
@@ -452,96 +436,93 @@ export async function GET(req: NextRequest) {
     catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Calendrier LNB indisponible." }, { status: 502 }); }
   }
 
+  const competitionSlug = /^\/competitions\/([a-z0-9-]+)\/?$/i.exec(validatedUrl.pathname)?.[1];
   if (
     validatedUrl.protocol !== "https:" ||
     validatedUrl.hostname !== "competitions.ffbb.com" ||
-    !/^\/ligues\/[a-z0-9-]+\/comites\/\d+\/clubs\/[a-z0-9-]+\/equipes\/\d+\/?$/i.test(validatedUrl.pathname)
+    (!competitionSlug && !/^\/ligues\/[a-z0-9-]+\/comites\/\d+\/clubs\/[a-z0-9-]+\/equipes\/\d+\/?$/i.test(validatedUrl.pathname))
   ) {
     return NextResponse.json({ error: "Lien FFBB invalide" }, { status: 400 });
   }
 
   try {
+    if (competitionSlug) {
+      return NextResponse.json(await fetchFfbbCompetitionChoices(validatedUrl, competitionSlug), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
     const headers = {
       "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/136 Safari/537.36",
       "accept-language": "fr-FR,fr;q=0.9,en;q=0.8",
       accept: "text/html,application/xhtml+xml",
     };
 
-    if (/\/equipes\/\d+/i.test(new URL(url).pathname)) {
-      let apiFailure: string | null = null;
-      // Les totaux structurés du classement officiel sont prioritaires.
-      try {
-        const apiPayload = await fetchTeamFromFfbbApi(url, requestedTeam);
-        return NextResponse.json(apiPayload, {
-          headers: {
-            "Cache-Control": "private, no-store",
-          },
-        });
-      } catch (apiError) {
-        apiFailure = apiError instanceof Error ? apiError.message : "Lecture API FFBB impossible";
-        console.warn("FFBB API indisponible, secours site public", apiFailure);
-      }
-
-      try {
-        const direct = await fetch(url, { headers, cache: "no-store", redirect: "follow" });
-        if (direct.ok) {
-          const html = await direct.text();
-          const cleanUrl = url
-            .replace(/[?#].*$/, "")
-            .replace(/\/classement\/?$/i, "")
-            .replace(/\/$/, "");
-          let standingsHtml = html;
-          for (const classementUrl of [`${cleanUrl}/classement`, `${cleanUrl}/classement/`]) {
-            try {
-              const response = await fetch(classementUrl, {
-                headers,
-                cache: "no-store",
-                redirect: "follow",
-              });
-              if (response.ok) {
-                const candidate = await response.text();
-                if (candidate.length > 500) { standingsHtml = candidate; break; }
-              }
-            } catch {}
-          }
-          const parsed = parseTeamPage(html, url, standingsHtml, requestedTeam);
-          // Une page HTML sans données exploitables laisse passer le secours reader.
-          if (parsed.teamStats) {
-            return NextResponse.json({ ...parsed, transport: "ffbb" });
-          }
-        }
-      } catch {}
-
-      const mainPage = await fetchFfbbPage(url, headers);
-      const html = mainPage.body;
-      const cleanUrl = url
-        .replace(/[?#].*$/, "")
-        .replace(/\/classement\/?$/i, "")
-        .replace(/\/$/, "");
-      let standingsHtml = html;
-      for (const classementUrl of [`${cleanUrl}/classement`, `${cleanUrl}/classement/`]) {
-        try {
-          const response = await fetchFfbbPage(classementUrl, headers);
-          if (response.body && response.body.length > 500) {
-            standingsHtml = response.body;
-            break;
-          }
-        } catch {}
-      }
-      const parsed = parseTeamPage(html, url, standingsHtml, requestedTeam);
-      return NextResponse.json({
-        ...parsed,
-        transport: mainPage.via,
-        warning: parsed.teamStats ? undefined : apiFailure,
+    let apiFailure: string | null = null;
+    // Les totaux structurés du classement officiel sont prioritaires.
+    try {
+      const apiPayload = await fetchTeamFromFfbbApi(url, requestedTeam);
+      return NextResponse.json(apiPayload, {
+        headers: {
+          "Cache-Control": "private, no-store",
+        },
       });
+    } catch (apiError) {
+      apiFailure = apiError instanceof Error ? apiError.message : "Lecture API FFBB impossible";
+      console.warn("FFBB API indisponible, secours site public", apiFailure);
     }
 
+    try {
+      const direct = await fetch(url, { headers, cache: "no-store", redirect: "follow" });
+      if (direct.ok) {
+        const html = await direct.text();
+        const cleanUrl = url
+          .replace(/[?#].*$/, "")
+          .replace(/\/classement\/?$/i, "")
+          .replace(/\/$/, "");
+        let standingsHtml = html;
+        for (const classementUrl of [`${cleanUrl}/classement`, `${cleanUrl}/classement/`]) {
+          try {
+            const response = await fetch(classementUrl, {
+              headers,
+              cache: "no-store",
+              redirect: "follow",
+            });
+            if (response.ok) {
+              const candidate = await response.text();
+              if (candidate.length > 500) { standingsHtml = candidate; break; }
+            }
+          } catch {}
+        }
+        const parsed = parseTeamPage(html, url, standingsHtml, requestedTeam);
+        // Une page HTML sans données exploitables laisse passer le secours reader.
+        if (parsed.teamStats) {
+          return NextResponse.json({ ...parsed, transport: "ffbb" });
+        }
+      }
+    } catch {}
+
     const mainPage = await fetchFfbbPage(url, headers);
+    const html = mainPage.body;
+    const cleanUrl = url
+      .replace(/[?#].*$/, "")
+      .replace(/\/classement\/?$/i, "")
+      .replace(/\/$/, "");
+    let standingsHtml = html;
+    for (const classementUrl of [`${cleanUrl}/classement`, `${cleanUrl}/classement/`]) {
+      try {
+        const response = await fetchFfbbPage(classementUrl, headers);
+        if (response.body && response.body.length > 500) {
+          standingsHtml = response.body;
+          break;
+        }
+      } catch {}
+    }
+    const parsed = parseTeamPage(html, url, standingsHtml, requestedTeam);
     return NextResponse.json({
-      mode: "choose-team",
-      sourceUrl: url,
-      teams: teamChoices(mainPage.body),
-      updatedAt: new Date().toISOString(),
+      ...parsed,
+      transport: mainPage.via,
+      warning: parsed.teamStats ? undefined : apiFailure,
     });
   } catch (e) {
     return NextResponse.json(

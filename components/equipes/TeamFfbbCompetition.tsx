@@ -1,4 +1,5 @@
 "use client";
+import type { FfbbCompetitionChoices } from "@/lib/ffbb-api";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {createClient} from "@/lib/supabase/client";
 import LnbPlayerStats from "@/components/equipes/LnbPlayerStats";
@@ -6,7 +7,7 @@ import {refreshOfficialConnection} from "@/lib/official-competition-sync";
 import {calendarAgeGroup} from "@/lib/calendar-fixtures";
 import {syncCompetitionCalendar} from "@/lib/competition-calendar";
 type OfficialIdentity = { logo?: string | null; colors?: string[]; jersey?: string | null };
-type Choice={name:string;url:string};type Game={sourceKey:string;round:string;date:string;time:string;homeAway:string;opponent:string;ourScore:number|null;opponentScore:number|null};type Parsed=({mode:"team";team:string;competition:string;pool:string;phase:string;sourceUrl:string;matches:Game[];classementText:string;updatedAt:string} & OfficialIdentity)|{mode:"choose-team";sourceUrl:string;teams:Choice[]};
+type Choice={name:string;url:string};type Game={sourceKey:string;round:string;date:string;time:string;homeAway:string;opponent:string;ourScore:number|null;opponentScore:number|null};type Parsed=({mode:"team";team:string;competition:string;pool:string;phase:string;sourceUrl:string;matches:Game[];classementText:string;updatedAt:string} & OfficialIdentity)|{mode:"choose-team";sourceUrl:string;teams:Choice[]}|FfbbCompetitionChoices;
 export default function TeamFfbbCompetition({teamId,source="ffbb",niveau,category,onSourceChange,onConnected}:{teamId:string;source?:"ffbb"|"lnb";niveau?:string;category?:string;onSourceChange?:(source:"ffbb"|"lnb")=>Promise<void>;onConnected?:()=>void}){const sb=useMemo(()=>createClient(),[]),[url,setUrl]=useState(""),[data,setData]=useState<Parsed|null>(null),[connections,setConnections]=useState<any[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState(""),[success,setSuccess]=useState("");
  const [addingPhase, setAddingPhase] = useState(false);
  const urlInput = useRef<HTMLInputElement>(null);
@@ -28,7 +29,7 @@ export default function TeamFfbbCompetition({teamId,source="ffbb",niveau,categor
   void refresh();const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void refresh()},300000);const onFocus=()=>void refresh();window.addEventListener("focus",onFocus);
   return()=>{active=false;window.clearInterval(timer);window.removeEventListener("focus",onFocus)};
  },[teamId,source]);
- async function read(target=url){if(!target)return;const matchesSource=source==="lnb"?/^https:\/\/(www\.)?lnb\.fr\//i.test(target):/^https:\/\/competitions\.ffbb\.com\//i.test(target);if(!matchesSource){setError(`Colle un lien ${source.toUpperCase()} correspondant à la source choisie.`);return;}setBusy(true);setError("");setData(null);setSuccess("");try{const r=await fetch(`/api/ffbb/competition?url=${encodeURIComponent(target)}`,{cache:"no-store"});const j=await r.json();if(!r.ok)throw new Error(j.error||"Erreur FFBB");setData(j)}catch(e){setError(e instanceof Error?e.message:"Erreur FFBB")}finally{setBusy(false)}}
+ async function read(target=url, keepChoices=false){if(!target)return;const matchesSource=source==="lnb"?/^https:\/\/(www\.)?lnb\.fr\//i.test(target):/^https:\/\/competitions\.ffbb\.com\//i.test(target);if(!matchesSource){setError(`Colle un lien ${source.toUpperCase()} correspondant à la source choisie.`);return;}setBusy(true);setError("");if(!keepChoices)setData(null);setSuccess("");try{const r=await fetch(`/api/ffbb/competition?url=${encodeURIComponent(target)}`,{cache:"no-store"});const j=await r.json();if(!r.ok)throw new Error(j.error||"Erreur FFBB");setData(j)}catch(e){setError(e instanceof Error?e.message:"Erreur FFBB")}finally{setBusy(false)}}
  async function syncLnbProfiles(connectionId: string) {
    const response = await fetch("/api/lnb/player-stats", {
      method: "POST",
@@ -38,6 +39,15 @@ export default function TeamFfbbCompetition({teamId,source="ffbb",niveau,categor
    const result = await response.json();
    if (!response.ok) throw new Error(result.error || "L’effectif LNB n’a pas pu être importé.");
    return result as { created: number; reused: number };
+ }
+ function readCompetitionPool(competition: FfbbCompetitionChoices, phaseId: string, poolId: string) {
+   const link = new URL(competition.sourceUrl);
+   link.searchParams.set("phase", phaseId);
+   if (poolId) link.searchParams.set("poule", poolId);
+   else link.searchParams.delete("poule");
+   link.searchParams.delete("journee");
+   setUrl(link.toString());
+   void read(link.toString(), true);
  }
  async function connect(p:Extract<Parsed,{mode:"team"}>){
  const teamAge=calendarAgeGroup(category);
@@ -138,7 +148,32 @@ export default function TeamFfbbCompetition({teamId,source="ffbb",niveau,categor
  }}>{addingPhase ? "Annuler l’ajout" : "+ Ajouter une phase FFBB"}</button>}<button style={secondary} onClick={()=>calendarSync().then(()=>onConnected?.()).catch(()=>{})} disabled={busy}>📅 Alimenter le calendrier</button><button style={btn} onClick={syncAll} disabled={busy}>↻ Tout actualiser</button></div>}</div>
  <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginTop:14}}><label style={hint}>Source officielle <select aria-label="Source officielle du calendrier" value={source} disabled={busy||!onSourceChange} onChange={event=>changeSource(event.target.value as "ffbb"|"lnb")} style={{...input,marginLeft:8,flex:"none"}}><option value="ffbb">FFBB</option><option value="lnb">LNB</option></select></label></div>
  {source==="lnb"&&<div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"end",marginTop:12}}><label style={hint}>Championnat<select aria-label="Championnat LNB" value={league} onChange={event=>{setLeague(event.target.value);setData(null)}} disabled={busy} style={{...input,display:"block",marginTop:5}}><option value="">Choisir le championnat</option>{leagues.map(item=><option key={item.code} value={item.code}>{item.label}</option>)}</select></label><label style={hint}>Saison<select aria-label="Saison LNB" value={season} onChange={event=>{setSeason(Number(event.target.value));setData(null)}} disabled={busy} style={{...input,display:"block",marginTop:5}}>{Array.from({length:6},(_,index)=>new Date().getFullYear()+1-index).map(year=><option key={year} value={year}>{year}/{year+1}</option>)}</select></label><button type="button" style={btn} onClick={loadLnbClubs} disabled={busy||!league}>{busy?"Chargement…":"Choisir mon club LNB"}</button></div>}
- <div style={{display:"flex",gap:7,marginTop:12,flexWrap:"wrap"}}><input ref={urlInput} aria-label={addingPhase ? "Lien FFBB de la nouvelle phase" : "Lien de l’équipe officielle"} value={url} onChange={e=>{setUrl(e.target.value);setData(null)}} placeholder={addingPhase ? "Lien FFBB de ton équipe dans la nouvelle poule" : "Colle le lien du calendrier ou de l’équipe officielle"} style={input}/><button style={btn} onClick={()=>read()} disabled={busy}>{busy?"Lecture…":"Analyser"}</button><a style={secondary} href={source==="lnb"?"https://lnb.fr/fr/calendar":"https://competitions.ffbb.com/"} target="_blank" rel="noreferrer">🔎 Rechercher sur {source.toUpperCase()} ↗</a></div><p style={hint}>{source==="lnb"?"Choisis le championnat et la saison, puis ton club. Tu peux aussi coller un lien LNB complet ci-dessus.":"Sur FFBB, recherche ton club et colle le lien de sa page équipe."}</p>{error&&<p role="alert" style={{color:"#a22",fontSize:12}}>{error}</p>}{success&&<p role="status" style={{color:"#286642",fontSize:13,fontWeight:700}}>{success}</p>}
+ <div style={{display:"flex",gap:7,marginTop:12,flexWrap:"wrap"}}><input ref={urlInput} aria-label={addingPhase ? "Lien FFBB de la nouvelle phase" : "Lien de l’équipe officielle"} value={url} onChange={e=>{setUrl(e.target.value);setData(null)}} placeholder={addingPhase ? "Lien FFBB de la compétition ou de ton équipe" : "Colle le lien du calendrier ou de l’équipe officielle"} style={input}/><button style={btn} onClick={()=>read()} disabled={busy}>{busy?"Lecture…":"Analyser"}</button><a style={secondary} href={source==="lnb"?"https://lnb.fr/fr/calendar":"https://competitions.ffbb.com/"} target="_blank" rel="noreferrer">🔎 Rechercher sur {source.toUpperCase()} ↗</a></div><p style={hint}>{source==="lnb"?"Choisis le championnat et la saison, puis ton club. Tu peux aussi coller un lien LNB complet ci-dessus.":"Colle le lien FFBB de la compétition pour choisir la phase, la poule et ton équipe."}</p>{error&&<p role="alert" style={{color:"#a22",fontSize:12}}>{error}</p>}{success&&<p role="status" style={{color:"#286642",fontSize:13,fontWeight:700}}>{success}</p>}
+ {data?.mode === "choose-competition" && <div style={box}>
+   <b>{data.competition}</b>
+   <div style={{ display: "flex", flexWrap: "wrap", gap: 12, margin: "10px 0" }}>
+     <label style={hint}>Phase FFBB
+       <select style={{ ...input, display: "block" }} value={data.phaseId} disabled={busy}
+         onChange={event => readCompetitionPool(data, event.target.value, "")}>
+         {data.phases.map(phase => <option key={phase.id} value={phase.id}>{phase.name}</option>)}
+       </select>
+     </label>
+     <label style={hint}>Poule FFBB
+       <select style={{ ...input, display: "block" }} value={data.poolId} disabled={busy}
+         onChange={event => readCompetitionPool(data, data.phaseId, event.target.value)}>
+         <option value="">Choisir la poule</option>
+         {data.phases.find(phase => phase.id === data.phaseId)?.pools.map(pool =>
+           <option key={pool.id} value={pool.id}>{pool.name}</option>)}
+       </select>
+     </label>
+   </div>
+   {data.poolId && (data.teams.length ? <div style={{ display: "grid", gap: 7 }}>
+     {data.teams.map(team => <button type="button" key={team.url} style={choice} disabled={busy}
+       onClick={() => { setUrl(team.url); void read(team.url, true); }}>
+       {team.name}<span>Choisir →</span>
+     </button>)}
+   </div> : <p style={hint}>Aucune équipe publiée dans cette poule.</p>)}
+ </div>}
  {data?.mode==="choose-team"&&<div style={box}><b>Quelle est ton équipe ?</b><div style={{display:"grid",gap:7,marginTop:8}}>{data.teams.length?data.teams.map(t=><button key={t.url} style={choice} onClick={()=>{setUrl(t.url);read(t.url)}}>{t.name}<span>Choisir →</span></button>):<p style={hint}>Aucune équipe exploitable détectée sur cette page. Ouvre ton club sur FFBB, clique sur l’équipe concernée puis colle son lien.</p>}</div></div>}
  {data?.mode==="team"&&<div style={box}><div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"center"}}><div><b>{data.team}</b><div style={hint}>{data.competition}{data.pool?` · Poule ${data.pool}`:""}{data.phase?` · phase ${data.phase}`:""}</div></div><button style={btn} disabled={busy} onClick={async()=>{setBusy(true);setError("");try{await connect(data)}catch(e){setError(e instanceof Error?e.message:"Connexion impossible")}finally{onConnected?.();setBusy(false)}}}>✓ {addingPhase ? "Enregistrer la nouvelle phase" : source === "lnb" ? "Connecter et importer l’équipe" : "Connecter et afficher les prochains matchs"}</button></div><div style={{marginTop:9,fontSize:12}}>{data.matches.filter(g=>g.date>=new Date().toISOString().slice(0,10)&&g.ourScore===null).slice(0,5).map(g=><div key={g.sourceKey} style={{padding:"6px 0",borderBottom:"1px solid #eee4df"}}>🏀 {g.date} {g.time} · {g.homeAway==="home"?"vs":"@"} {g.opponent}</div>)}</div></div>}
  {connections.length>0&&<div style={{marginTop:20}}><h3 style={{margin:"0 0 10px",color:"#6b1a2c"}}>Calendrier de cette équipe</h3><div role="tablist" aria-label="Calendrier et résultats" style={{display:"flex",flexWrap:"wrap",gap:7,marginBottom:12}}>{([{id:"upcoming",label:"Prochains matchs"},{id:"results",label:"Résultats"},{id:"all",label:"Toute la saison"}] as const).map(view=><button type="button" role="tab" aria-selected={calendarView===view.id} key={view.id} style={calendarView===view.id?btn:secondary} onClick={()=>setCalendarView(view.id)}>{view.label}</button>)}</div>{visibleMatches.length?<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13,textAlign:"left"}}><thead><tr>{["Date","Journée","Rencontre","Lieu","Score"].map(label=><th key={label} scope="col" style={{padding:"10px 8px",background:"#f8f3f0",color:"#6b1a2c"}}>{label}</th>)}</tr></thead><tbody>{visibleMatches.map(game=><tr key={game.sourceKey} style={{borderBottom:"1px solid #eadfd8"}}><td style={{padding:"11px 8px",whiteSpace:"nowrap"}}>{game.date.split("-").reverse().join("/")}<small style={{display:"block",color:"#81776f"}}>{game.time}</small></td><td style={{padding:"11px 8px"}}>{game.round||"—"}</td><td style={{padding:"11px 8px",fontWeight:700}}>{game.homeAway==="away"?"@":"vs"} {game.opponent}</td><td style={{padding:"11px 8px"}}>{game.homeAway==="away"?"Extérieur":"Domicile"}</td><td style={{padding:"11px 8px",fontWeight:800,whiteSpace:"nowrap",color:game.ourScore!==null&&game.opponentScore!==null?(game.ourScore>game.opponentScore?"#286642":game.ourScore<game.opponentScore?"#a22":"#6b1a2c"):"#81776f"}}>{game.ourScore!==null&&game.opponentScore!==null?`${game.ourScore} – ${game.opponentScore}`:"À jouer"}</td></tr>)}</tbody></table></div>:<p style={hint}>{calendarView==="results"?"Aucun résultat officiel disponible pour cette sélection.":"Aucun prochain match disponible. Vérifie la saison choisie."}</p>}<p style={{...hint,marginTop:9}}>Source : {source.toUpperCase()} · Scores présentés dans l’ordre : notre équipe – adversaire.</p></div>}
