@@ -364,6 +364,7 @@ function getAttendancePct(
 
 type FfbbBannerSummary = {
   seasonLabel?: string;
+  phaseLabel?: string;
   loading: boolean;
   connected: boolean;
   ranking: string;
@@ -520,37 +521,36 @@ function useFfbbBannerSummary(teamId: string, source: "ffbb" | "lnb" = "ffbb", r
           (row: any) => ffbbCompetitionKind(row, connectionById) === "championship"
         );
 
-        const playedOfficial = officialRows.filter((row: any) =>
-          ffbbScore(row, "us") !== null && ffbbScore(row, "them") !== null
+        const championshipConnections = selectedConnections.filter((connection: any) =>
+          ffbbCompetitionKind({ connection_id: connection.id }, connectionById) === "championship"
         );
-        const playedChampionship = championshipRows.filter((row: any) =>
-          ffbbScore(row, "us") !== null && ffbbScore(row, "them") !== null
-        );
-
-        // Bilan + moyennes : championnat uniquement.
-        let wins = playedChampionship.filter((row: any) => ffbbScore(row, "us")! > ffbbScore(row, "them")!).length;
-        let losses = playedChampionship.filter((row: any) => ffbbScore(row, "us")! < ffbbScore(row, "them")!).length;
-        let pointsForAverage = playedChampionship.length
-          ? playedChampionship.reduce((sum: number, row: any) => sum + (ffbbScore(row, "us") || 0), 0) / playedChampionship.length
+        const rankingConnection = source === "ffbb"
+          ? championshipConnections.at(-1) || primary
+          : championshipConnections[0] || primary;
+        const hasMultiplePhases = source === "ffbb" && championshipConnections.length > 1;
+        const phaseRows = hasMultiplePhases
+          ? championshipRows.filter((row: any) => String(row.connection_id) === String(rankingConnection.id))
+          : championshipRows;
+        const isPlayed = (row: any) => ffbbScore(row, "us") !== null && ffbbScore(row, "them") !== null;
+        const played = phaseRows.filter(isPlayed);
+        let games = hasMultiplePhases ? played.length : officialRows.filter(isPlayed).length;
+        let wins = played.filter((row: any) => ffbbScore(row, "us")! > ffbbScore(row, "them")!).length;
+        let losses = played.filter((row: any) => ffbbScore(row, "us")! < ffbbScore(row, "them")!).length;
+        let pointsForAverage = played.length
+          ? played.reduce((sum: number, row: any) => sum + ffbbScore(row, "us")!, 0) / played.length
           : null;
-        let pointsAgainstAverage = playedChampionship.length
-          ? playedChampionship.reduce((sum: number, row: any) => sum + (ffbbScore(row, "them") || 0), 0) / playedChampionship.length
+        let pointsAgainstAverage = played.length
+          ? played.reduce((sum: number, row: any) => sum + ffbbScore(row, "them")!, 0) / played.length
           : null;
 
-        const today = new Date().toISOString().slice(0, 10);
+        const today = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
         let upcoming = officialRows.find((row: any) =>
-          String(row.match_date || "") >= today &&
-          (ffbbScore(row, "us") === null || ffbbScore(row, "them") === null)
+          String(row.match_date || "") >= today && !isPlayed(row)
         );
 
         let seasonLabel: string | undefined;
         let ranking = "—";
-        let pool = String(primary.pool || primary.pool_name || "").trim();
-        const rankingConnection =
-          selectedConnections.find((row: any) => {
-            const kind = normalizeFfbbText(String(row.competition_kind || row.kind || row.competition || ""));
-            return !kind.includes("cup") && !kind.includes("coupe");
-          }) || primary;
+        let pool = String(rankingConnection.pool || rankingConnection.pool_name || "").trim();
 
         if (rankingConnection?.source_url) {
           try {
@@ -607,8 +607,11 @@ function useFfbbBannerSummary(teamId: string, source: "ffbb" | "lnb" = "ffbb", r
                   losses = officialStats.losses != null && Number.isFinite(officialLosses) ? officialLosses : losses;
                   if (officialPlayed > 0 && officialStats.pointsFor != null && Number.isFinite(officialFor)) pointsForAverage = officialFor / officialPlayed;
                   if (officialPlayed > 0 && officialStats.pointsAgainst != null && Number.isFinite(officialAgainst)) pointsAgainstAverage = officialAgainst / officialPlayed;
-                  playedChampionship.splice(0, playedChampionship.length, ...Array.from({ length: officialPlayed }, () => ({})));
-                  playedOfficial.splice(0, playedOfficial.length, ...Array.from({ length: officialPlayed }, () => ({})));
+                  games = officialPlayed;
+                  if (officialPlayed === 0) {
+                    pointsForAverage = null;
+                    pointsAgainstAverage = null;
+                  }
                 }
               }
 
@@ -643,15 +646,14 @@ function useFfbbBannerSummary(teamId: string, source: "ffbb" | "lnb" = "ffbb", r
                   ffbbScore(row, "them") === null
                 );
 
-                if (!officialStats && directPlayed.length > playedOfficial.length) {
-                  playedOfficial.splice(0, playedOfficial.length, ...directPlayed);
-                  playedChampionship.splice(0, playedChampionship.length, ...directPlayed);
+                if (!officialStats && directPlayed.length >= games) {
+                  games = directPlayed.length;
                   wins = directWins;
                   losses = directLosses;
                   pointsForAverage = directFor;
                   pointsAgainstAverage = directAgainst;
                 }
-                if (directUpcoming) upcoming = directUpcoming;
+                if (directUpcoming && (!hasMultiplePhases || !upcoming || directUpcoming.match_date <= upcoming.match_date)) upcoming = directUpcoming;
               }
             }
           } catch {
@@ -665,7 +667,8 @@ function useFfbbBannerSummary(teamId: string, source: "ffbb" | "lnb" = "ffbb", r
           seasonLabel,
           ranking,
           pool,
-          games: playedOfficial.length, // Championnat + coupe, jamais les amicaux.
+          phaseLabel: hasMultiplePhases ? `Phase ${championshipConnections.length}` : undefined,
+          games,
           wins,
           losses,
           pointsForAverage,
@@ -711,11 +714,11 @@ function computeLinkedKpis(
 
   return [
     { ic: "users", val: String(team.players.length), lbl: "Effectif", hint: "Joueurs" },
-    { ic: "trophy", val: loading ? "…" : connected ? ffbb.ranking : dash, lbl: "Classement", hint: loading ? `Chargement ${provider}…` : connected ? (ffbb.pool ? `Poule ${ffbb.pool}` : provider) : `${provider} non connecté` },
+    { ic: "trophy", val: loading ? "…" : connected ? ffbb.ranking : dash, lbl: "Classement", hint: loading ? `Chargement ${provider}…` : connected ? ([ffbb.phaseLabel, ffbb.pool ? `Poule ${ffbb.pool.replace(/^poule\s+/i, "")}` : ""].filter(Boolean).join(" · ") || provider) : `${provider} non connecté` },
     { ic: "shirt", val: loading ? "…" : connected ? String(ffbb.games) : dashboard.loading ? "…" : String(fallbackMatches.length || local.matchsJoues), lbl: "Matchs joués", hint: connected ? provider : "MyBasket" },
     { ic: "trophy", val: loading ? "…" : connected ? `${ffbb.wins} / ${ffbb.losses}` : dashboard.loading ? "…" : `${fallbackWins} / ${fallbackLosses}`, lbl: "V / D", hint: connected ? provider : "MyBasket" },
-    { ic: "star", val: loading ? "…" : connected ? (ffbb.pointsForAverage === null ? "—" : ffbb.pointsForAverage.toFixed(1).replace(".", ",")) : Number(fallbackFor || 0).toFixed(1).replace(".", ","), lbl: "Pts marqués", hint: "Moy. / match" },
-    { ic: "bars", val: loading ? "…" : connected ? (ffbb.pointsAgainstAverage === null ? "—" : ffbb.pointsAgainstAverage.toFixed(1).replace(".", ",")) : fallbackAgainst === null ? "—" : fallbackAgainst.toFixed(1).replace(".", ","), lbl: "Pts encaissés", hint: "Moy. / match" },
+    { ic: "star", val: loading ? "…" : connected ? (ffbb.pointsForAverage === null ? "—" : ffbb.pointsForAverage.toFixed(1).replace(".", ",")) : Number(fallbackFor || 0).toFixed(1).replace(".", ","), lbl: "Pts marqués", hint: ffbb.phaseLabel ? `${ffbb.phaseLabel} · Moy. / match` : "Moy. / match" },
+    { ic: "bars", val: loading ? "…" : connected ? (ffbb.pointsAgainstAverage === null ? "—" : ffbb.pointsAgainstAverage.toFixed(1).replace(".", ",")) : fallbackAgainst === null ? "—" : fallbackAgainst.toFixed(1).replace(".", ","), lbl: "Pts encaissés", hint: ffbb.phaseLabel ? `${ffbb.phaseLabel} · Moy. / match` : "Moy. / match" },
     { ic: "cal", val: connected && ffbb.nextMatch
       ? `${ffbb.nextMatch.date}${ffbb.nextMatch.time ? ` · ${ffbb.nextMatch.time}` : ""}|||${ffbb.nextMatch.place}|||${ffbb.nextMatch.opponent}`
       : dash, lbl: "Prochain match", hint: connected ? provider : `${provider} non connecté` },
