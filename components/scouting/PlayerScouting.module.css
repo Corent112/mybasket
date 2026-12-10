@@ -78,3 +78,14 @@
 .importList li { border:1px solid #e8dbd5; border-radius:9px; padding:10px; }
 .importList img { object-fit:cover; border-radius:5px; }
 .workspace label.importCheck { display:flex; align-items:center; gap:6px; }
+.playerCards li[data-radar-open=true] { grid-column:1 / -1; }
+.radar { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(170px,1fr); align-items:center; gap:16px; }
+.radarChart { display:block; width:100%; max-width:440px; margin:auto; overflow:visible; }
+.radarChart text { fill:#4f2635; font-size:11px; font-weight:650; }
+.radarChart .radarTick { fill:#806c73; font-size:8px; }
+.radarScores { margin:0; }
+.radarScores div { display:flex; justify-content:space-between; align-items:baseline; gap:8px; border-bottom:1px solid #ede3df; padding:7px 0; font-size:.88rem; }
+.radarScores dd { margin:0; font-weight:750; color:#6b1a2c; white-space:nowrap; }
+@media(max-width:600px) {
+  .radar { grid-template-columns:minmax(0,1fr); gap:8px; }
+}
