@@ -3,7 +3,7 @@
 import { downloadMatchPdf } from "@/components/equipes/TeamMatchHistoryBlock";
 import { fixtureOpponent } from "@/lib/match-fixture-identity";
 import { useEffect, useMemo, useState } from "react";
-import { matchCompetitionLabel } from "@/lib/live-system-layout";
+import { matchCompetitionLabel, matchCompetitionType } from "@/lib/live-system-layout";
 import { CODING_MODES } from "@/components/prise-stats-pro/coding-modes";
 import { createClient } from "@/lib/supabase/client";
 
@@ -539,6 +539,7 @@ export default function HistoriqueMatchsModule() {
   const [loading, setLoading] = useState(true);
   const [teams, setTeams] = useState<TeamOption[]>([]);
   const [teamId, setTeamId] = useState("");
+  const [competitionFilter, setCompetitionFilter] = useState<ReturnType<typeof matchCompetitionType>>(null);
   const [matches, setMatches] = useState<MatchRow[]>([]);
   const [selectedMatch, setSelectedMatch] = useState<MatchRow | null>(null);
   const [sheetTab, setSheetTab] = useState<"players" | "analysis" | "lineups">("players");
@@ -664,8 +665,11 @@ export default function HistoriqueMatchsModule() {
       const previous = byFixture.get(key);
       if (!previous || compare(match, previous) < 0) byFixture.set(key, match);
     }
-    return [...byFixture.values()].sort((a, b) => String(b.match_date || "").localeCompare(String(a.match_date || "")));
-  }, [matches, teamId]);
+    return [...byFixture.values()]
+      .filter(match => competitionFilter === null ||
+        (matchCompetitionType(match.match_type) ?? matchCompetitionType(match.match_category)) === competitionFilter)
+      .sort((a, b) => String(b.match_date || "").localeCompare(String(a.match_date || "")));
+  }, [matches, teamId, competitionFilter]);
 
   const openSheet = async (match: MatchRow) => {
     setSelectedMatch(match);
@@ -1221,22 +1225,35 @@ export default function HistoriqueMatchsModule() {
           <p>Choisis ton équipe, ouvre la boxscore complet ou supprime un match.</p>
         </div>
 
-        <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
-          {teams.length === 0 && <option value="">Aucune équipe</option>}
-
-          {teams.map((team) => (
-            <option key={team.id} value={team.id}>
-              {team.name}
-            </option>
-          ))}
-        </select>
+        <div className="hist-filters">
+          <select aria-label="Équipe" value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+            {teams.length === 0 && <option value="">Aucune équipe</option>}
+            {teams.map((team) => (
+              <option key={team.id} value={team.id}>{team.name}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Type de match"
+            value={competitionFilter ?? ""}
+            onChange={(e) => setCompetitionFilter(matchCompetitionType(e.target.value))}
+          >
+            <option value="">Tous les matchs</option>
+            <option value="league">Championnat</option>
+            <option value="friendly">Amical</option>
+            <option value="cup">Coupe</option>
+          </select>
+        </div>
       </div>
 
       {loading && <div className="empty">Chargement de l’historique...</div>}
 
       {exportError && <p role="alert">{exportError}</p>}
       {!loading && visibleMatches.length === 0 && (
-        <div className="empty">Aucun match enregistré pour cette équipe.</div>
+        <div className="empty">
+          {competitionFilter
+            ? "Aucun match de ce type pour cette équipe."
+            : "Aucun match enregistré pour cette équipe."}
+        </div>
       )}
 
       {!loading && visibleMatches.length > 0 && (
@@ -1654,8 +1671,15 @@ export default function HistoriqueMatchsModule() {
           margin-top: 0.25rem;
         }
 
+        .hist-filters {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.5rem;
+        }
+
         select {
-          min-width: 260px;
+          min-width: 0;
+          max-width: 100%;
           border: 1px solid #eadccc;
           border-radius: 12px;
           padding: 0.75rem 1rem;
