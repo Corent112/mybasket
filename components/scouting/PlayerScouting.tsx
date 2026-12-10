@@ -27,11 +27,77 @@ type Player = { id: string; fields: Fields; positions: string[]; primaryPosition
 type Panel = "questionnaire" | "joueurs" | "ranking";
 const blank: Player = { id: "", fields: {}, positions: [] };
 
+function ratingValue(value: string | undefined) {
+  const number = Number(value);
+  return number >= 1 && number <= 5 ? number : null;
+}
+
+function categoryAverage(fields: Fields, key: string, count: number) {
+  const values = Array.from({ length: count }, (_, index) => ratingValue(fields[key + index]))
+    .filter((value): value is number => value !== null);
+  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+}
+
+function formatRating(value: number | null) {
+  return value === null ? "" : value.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+}
+
 function average(fields: Fields, key: string, count: number) {
-  const values = Array.from({ length: count }, (_, index) => Number(fields[key + index]))
-    .filter(value => value >= 1 && value <= 5);
-  return values.length ? (values.reduce((sum, value) => sum + value, 0) / values.length)
-    .toLocaleString("fr-FR", { maximumFractionDigits: 1 }) : "";
+  return formatRating(categoryAverage(fields, key, count));
+}
+
+function scoutingRadar(fields: Fields) {
+  const categories = ["Athlétique", "Technique", "Mental"];
+  return [
+    ...groups.map(([key, , criteria], index) => ({
+      label: categories[index], score: categoryAverage(fields, key, criteria.length),
+    })),
+    { label: "Niveau immédiat", score: ratingValue(fields.niveau) },
+    { label: "Potentiel à 2–3 ans", score: ratingValue(fields.potentiel) },
+  ];
+}
+
+const radarPoint = (index: number, score: number) => {
+  const angle = 2 * Math.PI * index / 5 - Math.PI / 2;
+  const radius = 86 * score / 5;
+  return { x: 175 + Math.cos(angle) * radius, y: 112 + Math.sin(angle) * radius };
+};
+
+function ScoutingRadar({ fields }: { fields: Fields }) {
+  const axes = scoutingRadar(fields);
+  const completed = axes.every(axis => axis.score !== null);
+  const points = axes.map(({ score }, index) => score === null ? null : radarPoint(index, score));
+  if (points.every(point => point === null)) return <p className={styles.help}>Renseigne une note pour afficher le profil.</p>;
+
+  return <div className={styles.radar}>
+    <svg viewBox="0 0 350 220" className={styles.radarChart} aria-hidden="true">
+      {[1, 2, 3, 4, 5].map(level => <polygon key={level}
+        points={axes.map((_, index) => {const { x, y } = radarPoint(index, level);return `${x},${y}`;}).join(" ")}
+        fill="none" stroke="#e6d5d9" />)}
+      {axes.map(({label}, index) => {
+        const {x, y} = radarPoint(index, 5);
+        const outer = radarPoint(index, 5.65);
+        return <g key={label}>
+          <line x1={175} y1={112} x2={x} y2={y} stroke="#e6d5d9"/>
+          <text x={outer.x} y={outer.y} textAnchor="middle" dominantBaseline="middle">{label}</text>
+        </g>;
+      })}
+      {[1, 2, 3, 4, 5].map(level => <text key={level} x={181} y={radarPoint(0, level).y + 3} className={styles.radarTick}>{level}</text>)}
+      {completed && <polygon points={points.map(point => point ? `${point.x},${point.y}` : "").join(" ")}
+        fill="#6b1a2c" fillOpacity=".15" stroke="#6b1a2c" strokeWidth="2" strokeLinejoin="round"/>}
+      {!completed && points.map((point, index) => {
+        const next = points[(index + 1) % points.length];
+        return point && next ? <line key={axes[index].label} x1={point.x} y1={point.y} x2={next.x} y2={next.y}
+          stroke="#6b1a2c" strokeWidth="2"/> : null;
+      })}
+      {points.map((point, index) => point && <circle key={axes[index].label} cx={point.x} cy={point.y}
+        r="4" fill="#d4a24c" stroke="#6b1a2c" strokeWidth="1.5"/>)}
+    </svg>
+    <dl className={styles.radarScores} aria-label="Notes du profil sur 5">
+      {axes.map(({label, score}) => <div key={label}><dt>{label}</dt>
+        <dd>{score === null ? "Non évalué" : `${formatRating(score)} / 5`}</dd></div>)}
+    </dl>
+  </div>;
 }
 
 export function reorderVisible(players: Player[], visible: Player[], from: string, to: string) {
@@ -79,6 +145,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const supabase = useMemo(() => createClient(), []);
   const [players, setPlayers] = useState<Player[]>([]);
   const [panel, setPanel] = useState<Panel>("questionnaire");
+  const [radarPlayerId, setRadarPlayerId] = useState("");
   const [draft, setDraft] = useState<Player>(blank);
   const [revision, setRevision] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
@@ -376,6 +443,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         {choices("verdict", "Verdict", ["À revoir", "À recruter", "Ne correspond pas"])}
         <label>Synthèse libre<textarea rows={4} maxLength={3000} value={draft.fields.synthese || ""} onChange={e => change("synthese", e.target.value)}/></label>
       </section>
+      <section><h3>Profil du joueur</h3><ScoutingRadar fields={draft.fields}/></section>
       <div className={styles.actions}>{draft.id && <button type="button" disabled={busy || photoBusy} onClick={() => {setDraft(blank);setPanel("joueurs");}}>Annuler</button>}
         <button type="button" onClick={exportFile}>Exporter CSV</button><button type="submit" className={styles.primary} disabled={busy || photoBusy}>Enregistrer</button></div>
     </form>}
@@ -386,7 +454,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       </div></div>
       {showImport && <ScoutingRosterImport busy={busy} onImport={importPlayers} onClose={() => setShowImport(false)} />}
       {!players.length && <p>Aucune fiche enregistrée.</p>}
-      <ul className={styles.playerCards}>{players.map(player => <li key={player.id}>
+      <ul className={styles.playerCards}>{players.map(player => <li key={player.id} data-radar-open={radarPlayerId === player.id}>
         <div className={styles.cardIdentity}>
           <PlayerPhoto player={player} />
           <div>
@@ -397,9 +465,15 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
             {player.fields.club && <p>{player.fields.club}</p>}
           </div>
         </div>
+        {radarPlayerId === player.id && <div id={`scouting-radar-${player.id}`}><ScoutingRadar fields={player.fields}/></div>}
         <div className={styles.cardFooter}>
           {player.fields.verdict && <span>{player.fields.verdict}</span>}
-          <div className={styles.actions}><button type="button" disabled={busy} onClick={() => {setDraft(editablePlayer(player));setPanel("questionnaire");}}>Modifier</button>
+          <div className={styles.actions}>
+            <button type="button" aria-expanded={radarPlayerId === player.id}
+              onClick={() => setRadarPlayerId(current => current === player.id ? "" : player.id)}>
+              {radarPlayerId === player.id ? "Masquer le profil" : "Voir le profil"}
+            </button>
+            <button type="button" disabled={busy} onClick={() => {setDraft(editablePlayer(player));setPanel("questionnaire");}}>Modifier</button>
             <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button></div>
         </div>
       </li>)}</ul>
