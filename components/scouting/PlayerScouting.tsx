@@ -83,8 +83,8 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [year, setYear] = useState("");
-  const [position, setPosition] = useState("");
+  const [year, setYear] = useState<string | null>(null);
+  const [showFullRanking, setShowFullRanking] = useState(false);
   const [dragTarget, setDragTarget] = useState("");
   const drag = useRef<{ id: string; last: string } | null>(null);
   const writing = useRef(false);
@@ -216,9 +216,15 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     window.setTimeout(() => URL.revokeObjectURL(uri), 2000);
   }
 
-  const years = [...new Set(players.map(player => player.fields.naissance?.slice(0, 4)).filter(Boolean))].sort().reverse();
-  const visible = players.filter(player => (!year || player.fields.naissance?.startsWith(year + "-")) &&
-    (!position || player.positions.includes(position)));
+  const years = [...new Set(players.flatMap(player => {
+    const value = player.fields.naissance?.slice(0, 4);
+    return value ? [value] : [];
+  }))].sort().reverse();
+  const selectedYear = year === "" ? "" : year && years.includes(year) ? year : years[0] ?? "";
+  const visible = players.filter(player => !selectedYear || player.fields.naissance?.startsWith(selectedYear + "-"));
+  const rankingRows = showFullRanking ? visible : visible.slice(0, 10);
+  const positionColumns = positions.map(post => visible.filter(player => player.positions.includes(post)));
+  const tableRows = Math.max(10, ...positionColumns.map(column => column.length));
   const month = Number(draft.fields.naissance?.slice(5, 7));
   const quarter = month ? `T${Math.ceil(month / 3)}` : "";
 
@@ -348,29 +354,54 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         </div>
       </li>)}</ul>
     </section>}
-    {ready && panel === "ranking" && <section>
-      <h3>Classement des joueurs</h3>
-      <div className={styles.grid}>
-        <label>Génération<select value={year} onChange={event => setYear(event.target.value)}><option value="">Toutes les générations</option>
-          {years.map(value => <option key={value}>{value}</option>)}</select></label>
-        <label>Poste<select value={position} onChange={event => setPosition(event.target.value)}><option value="">Tous les postes</option>
-          {positions.map((id, index) => <option key={id} value={id}>{id} · {positionNames[index]}</option>)}</select></label>
-      </div>
-      {!visible.length && <p>Aucun joueur pour cette sélection.</p>}
-      {visible.length > 1 && <p className={styles.help}>Fais glisser la poignée pour déplacer un joueur.</p>}
-      <ol className={styles.list}>{visible.map((player, index) => <li key={player.id} data-scout-rank={player.id} data-target={dragTarget === player.id}>
+    {ready && panel === "ranking" && <div className={styles.rankingLayout}>
+      <section>
+        <div className={styles.heading}>
+          <h3>{showFullRanking ? "Classement complet" : "Top 10"}{selectedYear ? ` · Génération ${selectedYear}` : " · Toutes générations"}</h3>
+          <label>Génération<select value={selectedYear} onChange={event => {
+            setYear(event.target.value);
+            setShowFullRanking(false);
+          }}><option value="">Toutes les générations</option>
+            {years.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+        </div>
+        {!visible.length && <p>Aucun joueur pour cette sélection.</p>}
+        {visible.length > 1 && <p className={styles.help}>Fais glisser la poignée pour déplacer un joueur.</p>}
+        <ol className={styles.list}>{rankingRows.map((player, index) => <li key={player.id} data-scout-rank={player.id} data-target={dragTarget === player.id}>
         <div className={styles.identity}><span className={styles.rank}>{index + 1}</span><div><strong>{playerName(player)}</strong>
           <p>{[player.fields.naissance?.slice(0, 4), [primaryPosition(player), ...secondaryPositions(player)].filter(Boolean).map(positionLabel).join(" / "), player.fields.club].filter(Boolean).join(" · ")}</p></div></div>
         <div className={styles.actions}>
-          <button type="button" className={styles.grip} disabled={busy || visible.length < 2}
+          <button type="button" className={styles.grip} disabled={busy || rankingRows.length < 2}
             aria-label={`Glisser ${playerName(player)}`} onPointerDown={e => startDrag(e, player.id)}
             onPointerMove={pointerMove} onPointerUp={() => endDrag(true)} onPointerCancel={() => endDrag(false)} onLostPointerCapture={() => endDrag(false)}>⠿</button>
           <button type="button" disabled={busy || index === 0} aria-label={`Monter ${playerName(player)}`}
             onClick={() => void move(player.id, visible[index - 1].id)}>↑</button>
-          <button type="button" disabled={busy || index === visible.length - 1} aria-label={`Descendre ${playerName(player)}`}
+          <button type="button" disabled={busy || index === rankingRows.length - 1} aria-label={`Descendre ${playerName(player)}`}
             onClick={() => void move(player.id, visible[index + 1].id)}>↓</button>
         </div>
       </li>)}</ol>
-    </section>}
+      {visible.length > 10 && <button type="button" disabled={busy} onClick={() => setShowFullRanking(current => !current)}>
+        {showFullRanking ? "Afficher le Top 10" : `Afficher les ${visible.length} joueurs`}
+      </button>}
+      </section>
+      {selectedYear && <section>
+        <h3>Classement par poste · {selectedYear}</h3>
+        <div className={styles.positionTableScroll} tabIndex={0} role="region" aria-label={`Classement par poste de la génération ${selectedYear}`}>
+          <table className={styles.positionTable} aria-label={`Classement par poste · ${selectedYear}`}>
+            <thead><tr><th scope="col">Rang</th>{positions.map(post =>
+              <th scope="col" key={post}>Poste {post}<small>{positionLabel(post)}</small></th>)}</tr></thead>
+            <tbody>{Array.from({ length: tableRows }, (_, rank) => <tr key={rank}>
+              <th scope="row">{rank + 1}</th>
+              {positionColumns.map((column, index) => {
+                const player = column[rank];
+                const secondary = player && primaryPosition(player) !== positions[index];
+                return <td key={positions[index]} data-secondary={Boolean(secondary)}>
+                  {player ? <>{playerName(player)}{secondary && <small>Secondaire</small>}</> : <span className={styles.emptyCell}>—</span>}
+                </td>;
+              })}
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>}
+    </div>}
   </div>;
 }
