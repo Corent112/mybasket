@@ -12,7 +12,7 @@ const groups = [
 const positions = ["1", "2", "3", "4", "5"];
 const positionNames = ["Meneur", "Arrière", "Ailier", "Ailier fort", "Pivot"];
 const identity = [
-  ["nom", "Nom et prénom"], ["naissance", "Date de naissance"], ["club", "Club actuel"],
+  ["nom", "Nom"], ["prenom", "Prénom"], ["naissance", "Date de naissance"], ["club", "Club actuel"],
   ["maillot", "Numéro de maillot"], ["taille", "Taille (cm)"], ["poids", "Poids (kg)"], ["envergure", "Envergure (cm)"],
 ] as const;
 const morphology = [
@@ -21,7 +21,7 @@ const morphology = [
   ["croissance", "Projection de croissance", ["Forte marge attendue", "Marge modérée", "Proche de la taille adulte"]],
 ] as const;
 type Fields = Record<string, string>;
-type Player = { id: string; fields: Fields; positions: string[]; photo?: string };
+type Player = { id: string; fields: Fields; positions: string[]; primaryPosition?: string; photo?: string };
 type Panel = "questionnaire" | "joueurs" | "ranking";
 const blank: Player = { id: "", fields: {}, positions: [] };
 
@@ -44,8 +44,30 @@ export function reorderVisible(players: Player[], visible: Player[], from: strin
   return players.map(player => visibleIds.has(player.id) ? reordered[index++] : player);
 }
 
+function playerName(player: Player) {
+  return [player.fields.prenom, player.fields.nom].filter(Boolean).join(" ");
+}
+
+function primaryPosition(player: Player) {
+  return player.primaryPosition ?? player.positions[0] ?? "";
+}
+
+function secondaryPositions(player: Player) {
+  return player.positions.filter(post => post !== primaryPosition(player));
+}
+
+function positionLabel(post: string) {
+  return positionNames[Number(post) - 1] || "";
+}
+
+function editablePlayer(player: Player): Player {
+  if (player.fields.prenom !== undefined) return player;
+  const [prenom, ...surname] = (player.fields.nom || "").trim().split(/\s+/);
+  return { ...player, fields: { ...player.fields, prenom: surname.length ? prenom : "", nom: surname.length ? surname.join(" ") : prenom } };
+}
+
 function PlayerPhoto({ player }: { player: Player }) {
-  const initials = (player.fields.nom || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase();
+  const initials = playerName(player).trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase();
   return <div className={styles.playerPhoto} aria-hidden="true">
     {player.photo ? <img src={player.photo} alt="" loading="lazy" /> : <span>{initials || "–"}</span>}
   </div>;
@@ -150,9 +172,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   async function save(event: FormEvent) {
     event.preventDefault();
     if (photoBusy) return;
-    const name = draft.fields.nom?.trim();
-    if (!name) { setNotice("Saisis le nom du joueur."); return; }
-    const player = { ...draft, id: draft.id || crypto.randomUUID(), fields: { ...draft.fields, nom: name } };
+    const nom = draft.fields.nom?.trim();
+    const prenom = draft.fields.prenom?.trim();
+    if (!nom || !prenom) { setNotice("Saisis le nom et le prénom du joueur."); return; }
+    const player = { ...draft, id: draft.id || crypto.randomUUID(), fields: { ...draft.fields, nom, prenom } };
     const next = draft.id ? players.map(row => row.id === draft.id ? player : row) : [...players, player];
     if (await persist(next)) {
       setDraft(blank);
@@ -162,7 +185,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   }
 
   async function remove(player: Player) {
-    if (!window.confirm(`Supprimer la fiche de ${player.fields.nom} ?`)) return;
+    if (!window.confirm(`Supprimer la fiche de ${playerName(player)} ?`)) return;
     if (await persist(players.filter(row => row.id !== player.id))) {
       if (draft.id === player.id) setDraft(blank);
       setNotice("Fiche supprimée.");
@@ -171,7 +194,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
 
   function exportFile() {
     const row: [string, string][] = identity.map(([key, label]) => [label, draft.fields[key] || ""]);
-    row.push(["Trimestre", quarter], ["Postes", draft.positions.join(", ")], ["Main forte", draft.fields.main || ""]);
+    row.push(["Trimestre", quarter], ["Poste principal", positionLabel(primaryPosition(draft))], ["Postes secondaires", secondaryPositions(draft).map(positionLabel).join(", ")], ["Main forte", draft.fields.main || ""]);
     morphology.forEach(([key, label]) => row.push([label, draft.fields[key] || ""]));
     row.push(["Commentaire morphologie", draft.fields.morphoComment || ""]);
     for (const [key, label, criteria] of groups) {
@@ -258,7 +281,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     {notice && <p className={styles.status} role="status">{notice}</p>}
     {!ready && !notice && <p>Chargement des fiches…</p>}
     {ready && panel === "questionnaire" && <form onSubmit={save} className={styles.form}>
-      {draft.id && <p className={styles.status}>Modification de {players.find(row => row.id === draft.id)?.fields.nom}</p>}
+      {draft.id && <p className={styles.status}>Modification de {playerName(draft)}</p>}
       <section><h3>Identité</h3>
       <div className={styles.photoField}>
         <PlayerPhoto player={draft} />
@@ -270,19 +293,24 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         {draft.photo && <button type="button" disabled={busy || photoBusy} onClick={() => setDraft(current => ({ ...current, photo: undefined }))}>Retirer la photo</button>}
       </div>
       <div className={styles.grid}>
-        {identity.slice(0, 4).map(([key, label]) => <label key={key}>{label}<input required={key === "nom"} maxLength={key === "nom" || key === "club" ? 150 : undefined}
+        {identity.slice(0, 5).map(([key, label]) => <label key={key}>{label}<input required={key === "nom" || key === "prenom"} maxLength={key === "nom" || key === "prenom" || key === "club" ? 150 : undefined}
           type={key === "naissance" ? "date" : key === "maillot" ? "number" : "text"} min={key === "maillot" ? 0 : undefined}
           max={key === "maillot" ? 99 : undefined} value={draft.fields[key] || ""} onChange={e => change(key, e.target.value)}/>
           {key === "naissance" && quarter && <output>Trimestre {quarter}</output>}</label>)}
       </div>
-      <fieldset><legend>Poste(s)</legend><div className={styles.choices}>{positions.map(post =>
-        <label key={post}><input type="checkbox" checked={draft.positions.includes(post)} onChange={e => {
-          const checked = e.target.checked;
-          setDraft(current => ({ ...current, positions: checked ? [...current.positions, post].sort() : current.positions.filter(p => p !== post) }));
-        }}/><span>{post}</span></label>)}</div></fieldset>
+      <fieldset><legend>Poste principal</legend><div className={styles.choices}>{positions.map(post =>
+        <label key={post}><input type="radio" name="scouting-primary-position" checked={primaryPosition(draft) === post} onChange={() =>
+          setDraft(current => ({ ...current, primaryPosition: post, positions: [...new Set([post, ...secondaryPositions(current)])] }))
+        }/><span>{positionLabel(post)}</span></label>)}</div></fieldset>
+      <fieldset><legend>Postes secondaires</legend><div className={styles.choices}>{positions.map(post =>
+        <label key={post}><input type="checkbox" disabled={primaryPosition(draft) === post} checked={secondaryPositions(draft).includes(post)} onChange={event => {
+          const checked = event.target.checked;
+          setDraft(current => ({ ...current, primaryPosition: primaryPosition(current), positions: checked
+            ? [...new Set([...current.positions, post])] : current.positions.filter(value => value !== post) }));
+        }}/><span>{positionLabel(post)}</span></label>)}</div></fieldset>
       {choices("main", "Main forte", ["Droitier", "Gaucher", "Ambidextre"])}</section>
       <section><h3>Profil morphologique et croissance</h3><div className={styles.grid}>
-        {identity.slice(4).map(([key, label]) => <label key={key}>{label}<input type="number" min="1" step="0.1" inputMode="decimal"
+        {identity.slice(5).map(([key, label]) => <label key={key}>{label}<input type="number" min="1" step="0.1" inputMode="decimal"
           value={draft.fields[key] || ""} onChange={event => change(key, event.target.value)}/></label>)}
         {morphology.map(([key, label, options]) => <label key={key}>{label}<select value={draft.fields[key] || ""} onChange={e => change(key, e.target.value)}>
           <option value="">Choisir</option>{options.map(option => <option key={option}>{option}</option>)}</select></label>)}
@@ -306,15 +334,16 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         <div className={styles.cardIdentity}>
           <PlayerPhoto player={player} />
           <div>
-            <strong>{player.fields.nom}</strong>
+            <strong>{playerName(player)}</strong>
             <p>{player.fields.naissance?.slice(0, 4) || "Année non renseignée"}</p>
-            <p>{player.positions.map(post => positionNames[Number(post) - 1]).filter(Boolean).join(" / ") || "Poste non renseigné"}</p>
+            <p>{positionLabel(primaryPosition(player)) || "Poste principal non renseigné"}</p>
+            {secondaryPositions(player).length > 0 && <p>Secondaires · {secondaryPositions(player).map(positionLabel).join(" / ")}</p>}
             {player.fields.club && <p>{player.fields.club}</p>}
           </div>
         </div>
         <div className={styles.cardFooter}>
           {player.fields.verdict && <span>{player.fields.verdict}</span>}
-          <div className={styles.actions}><button type="button" disabled={busy} onClick={() => {setDraft(player);setPanel("questionnaire");}}>Modifier</button>
+          <div className={styles.actions}><button type="button" disabled={busy} onClick={() => {setDraft(editablePlayer(player));setPanel("questionnaire");}}>Modifier</button>
             <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button></div>
         </div>
       </li>)}</ul>
@@ -330,15 +359,15 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       {!visible.length && <p>Aucun joueur pour cette sélection.</p>}
       {visible.length > 1 && <p className={styles.help}>Fais glisser la poignée pour déplacer un joueur.</p>}
       <ol className={styles.list}>{visible.map((player, index) => <li key={player.id} data-scout-rank={player.id} data-target={dragTarget === player.id}>
-        <div className={styles.identity}><span className={styles.rank}>{index + 1}</span><div><strong>{player.fields.nom}</strong>
-          <p>{[player.fields.naissance?.slice(0, 4), player.positions.join(" / "), player.fields.club].filter(Boolean).join(" · ")}</p></div></div>
+        <div className={styles.identity}><span className={styles.rank}>{index + 1}</span><div><strong>{playerName(player)}</strong>
+          <p>{[player.fields.naissance?.slice(0, 4), [primaryPosition(player), ...secondaryPositions(player)].filter(Boolean).map(positionLabel).join(" / "), player.fields.club].filter(Boolean).join(" · ")}</p></div></div>
         <div className={styles.actions}>
           <button type="button" className={styles.grip} disabled={busy || visible.length < 2}
-            aria-label={`Glisser ${player.fields.nom}`} onPointerDown={e => startDrag(e, player.id)}
+            aria-label={`Glisser ${playerName(player)}`} onPointerDown={e => startDrag(e, player.id)}
             onPointerMove={pointerMove} onPointerUp={() => endDrag(true)} onPointerCancel={() => endDrag(false)} onLostPointerCapture={() => endDrag(false)}>⠿</button>
-          <button type="button" disabled={busy || index === 0} aria-label={`Monter ${player.fields.nom}`}
+          <button type="button" disabled={busy || index === 0} aria-label={`Monter ${playerName(player)}`}
             onClick={() => void move(player.id, visible[index - 1].id)}>↑</button>
-          <button type="button" disabled={busy || index === visible.length - 1} aria-label={`Descendre ${player.fields.nom}`}
+          <button type="button" disabled={busy || index === visible.length - 1} aria-label={`Descendre ${playerName(player)}`}
             onClick={() => void move(player.id, visible[index + 1].id)}>↓</button>
         </div>
       </li>)}</ol>
