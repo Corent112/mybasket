@@ -56,3 +56,21 @@
 @media (pointer:coarse) {
   .workspace button { min-height:40px; min-width:40px; }
 }
+.photoField .playerPhoto { width:128px; height:128px; }
+.cardIdentity .playerPhoto { width:108px; height:108px; }
+.rankingLayout { display:grid; gap:12px; min-width:0; }
+.positionTableScroll { max-width:100%; overflow-x:auto; border:1px solid #e8dbd5; border-radius:9px; }
+.positionTable { width:100%; min-width:660px; table-layout:fixed; border-collapse:collapse; text-align:center; font-size:.88rem; }
+.positionTable th,.positionTable td { border:1px solid #e8dbd5; padding:8px 6px; overflow-wrap:anywhere; }
+.positionTable thead th { background:#6b1a2c; color:#fff; }
+.positionTable thead th:first-child { width:58px; }
+.positionTable tbody th { background:#f7ecd9; color:#693423; }
+.positionTable tbody tr:nth-child(even) td { background:#fcf8f6; }
+.positionTable td[data-secondary=true] { background:#f8eedf!important; }
+.positionTable small { display:block; font-size:.73rem; font-weight:550; }
+.positionTable td small { color:#6b555e; }
+.emptyCell { color:#8c777d; }
+@media(max-width:600px) {
+  .photoField .playerPhoto { width:108px; height:108px; }
+  .cardIdentity .playerPhoto { width:92px; height:92px; }
+}
