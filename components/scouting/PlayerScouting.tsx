@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import ScoutingRosterImport, { type ScoutingImportCandidate } from "./ScoutingRosterImport";
+import { normalizeScoutingText } from "@/lib/scouting-roster-import";
 import styles from "./PlayerScouting.module.css";
 
 const groups = [
@@ -82,6 +84,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [showImport, setShowImport] = useState(false);
   const [notice, setNotice] = useState("");
   const [year, setYear] = useState<string | null>(null);
   const [showFullRanking, setShowFullRanking] = useState(false);
@@ -181,6 +184,49 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       setDraft(blank);
       setPanel("joueurs");
       setNotice("Fiche enregistrée.");
+    }
+  }
+
+  async function importPlayers(rows: ScoutingImportCandidate[]) {
+    const next = [...players];
+    let created = 0;
+    const updated = new Set<string>();
+    const added = new Set<string>();
+    for (const { prenom, nom, naissance, club, maillot, taille, poste, photo } of rows) {
+      const key = normalizeScoutingText(`${prenom} ${nom}`);
+      const reverse = normalizeScoutingText(`${nom} ${prenom}`);
+      const sameName = next.filter(player => {
+        const name = normalizeScoutingText(playerName(player));
+        return name === key || name === reverse;
+      });
+      const matches = sameName.length > 1 && naissance
+        ? sameName.filter(player => player.fields.naissance === naissance)
+        : sameName;
+      if (sameName.length > 1 && matches.length !== 1) {
+        setNotice("Impossible de distinguer les fiches de " + prenom + " " + nom + ". Vérifie la date de naissance ou décoche la ligne.");
+        return;
+      }
+      const fields = { prenom, nom, naissance, club, maillot, taille };
+      const existing = matches[0];
+      if (!existing) {
+        const id = crypto.randomUUID();
+        next.push({ id, fields, primaryPosition: poste, positions: poste ? [poste] : [], photo });
+        added.add(id);
+        created++;
+        continue;
+      }
+      const current = editablePlayer(existing);
+      const mergedFields = { ...current.fields };
+      for (const [field, value] of Object.entries(fields)) if (!mergedFields[field] && value) mergedFields[field] = value;
+      const primary = primaryPosition(current) || poste;
+      next[next.indexOf(existing)] = { ...current, fields: mergedFields, primaryPosition: primary,
+        positions: [...new Set([primary, ...current.positions].filter(Boolean))], photo: current.photo || photo };
+      if (!added.has(existing.id)) updated.add(existing.id);
+    }
+    if (await persist(next)) {
+      setShowImport(false);
+      if (draft.id && updated.has(draft.id)) setDraft(next.find(player => player.id === draft.id) ?? blank);
+      setNotice(`${created} fiche(s) créée(s), ${updated.size} fiche(s) existante(s) associée(s).`);
     }
   }
 
@@ -334,7 +380,11 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         <button type="button" onClick={exportFile}>Exporter CSV</button><button type="submit" className={styles.primary} disabled={busy || photoBusy}>Enregistrer</button></div>
     </form>}
     {ready && panel === "joueurs" && <section>
-      <div className={styles.heading}><h3>Fiches joueurs</h3><button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button></div>
+      <div className={styles.heading}><h3>Fiches joueurs</h3><div className={styles.actions}>
+        <button type="button" disabled={busy} onClick={() => setShowImport(true)}>Importer un fichier</button>
+        <button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button>
+      </div></div>
+      {showImport && <ScoutingRosterImport busy={busy} onImport={importPlayers} onClose={() => setShowImport(false)} />}
       {!players.length && <p>Aucune fiche enregistrée.</p>}
       <ul className={styles.playerCards}>{players.map(player => <li key={player.id}>
         <div className={styles.cardIdentity}>

@@ -74,3 +74,7 @@
   .photoField .playerPhoto { width:108px; height:108px; }
   .cardIdentity .playerPhoto { width:92px; height:92px; }
 }
+.importList { list-style:none; padding:0; display:grid; gap:10px; }
+.importList li { border:1px solid #e8dbd5; border-radius:9px; padding:10px; }
+.importList img { object-fit:cover; border-radius:5px; }
+.workspace label.importCheck { display:flex; align-items:center; gap:6px; }
