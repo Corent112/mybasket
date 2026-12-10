@@ -21,7 +21,7 @@ const morphology = [
   ["croissance", "Projection de croissance", ["Forte marge attendue", "Marge modérée", "Proche de la taille adulte"]],
 ] as const;
 type Fields = Record<string, string>;
-type Player = { id: string; fields: Fields; positions: string[] };
+type Player = { id: string; fields: Fields; positions: string[]; photo?: string };
 type Panel = "questionnaire" | "joueurs" | "ranking";
 const blank: Player = { id: "", fields: {}, positions: [] };
 
@@ -44,6 +44,13 @@ export function reorderVisible(players: Player[], visible: Player[], from: strin
   return players.map(player => visibleIds.has(player.id) ? reordered[index++] : player);
 }
 
+function PlayerPhoto({ player }: { player: Player }) {
+  const initials = (player.fields.nom || "").trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase();
+  return <div className={styles.playerPhoto} aria-hidden="true">
+    {player.photo ? <img src={player.photo} alt="" loading="lazy" /> : <span>{initials || "–"}</span>}
+  </div>;
+}
+
 export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const supabase = useMemo(() => createClient(), []);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -52,6 +59,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [revision, setRevision] = useState<number | null>(null);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [year, setYear] = useState("");
   const [position, setPosition] = useState("");
@@ -108,8 +116,40 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     }
   }
 
+  async function selectPhoto(file: File) {
+    if (!file.type.startsWith("image/") || file.size > 12 * 1024 * 1024) {
+      setNotice("Choisis une image de 12 Mo maximum.");
+      return;
+    }
+    setPhotoBusy(true);
+    setNotice("");
+    try {
+      const image = await createImageBitmap(file);
+      try {
+        const scale = Math.min(1, 320 / Math.max(image.width, image.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Image indisponible");
+        context.fillStyle = "#fff";
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const photo = canvas.toDataURL("image/jpeg", 0.8);
+        setDraft(current => ({ ...current, photo }));
+      } finally {
+        image.close();
+      }
+    } catch {
+      setNotice("Photo illisible. Essaie une image JPEG ou PNG.");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (photoBusy) return;
     const name = draft.fields.nom?.trim();
     if (!name) { setNotice("Saisis le nom du joueur."); return; }
     const player = { ...draft, id: draft.id || crypto.randomUUID(), fields: { ...draft.fields, nom: name } };
@@ -213,13 +253,23 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   return <div className={styles.workspace}>
     <div className={styles.nav} role="group" aria-label="Scouting">
       {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"]] as const).map(([id, label]) =>
-        <button type="button" key={id} aria-pressed={panel === id} onClick={() => {setPanel(id);setNotice("");}}>{label}</button>)}
+        <button type="button" key={id} aria-pressed={panel === id} disabled={photoBusy} onClick={() => {setPanel(id);setNotice("");}}>{label}</button>)}
     </div>
     {notice && <p className={styles.status} role="status">{notice}</p>}
     {!ready && !notice && <p>Chargement des fiches…</p>}
     {ready && panel === "questionnaire" && <form onSubmit={save} className={styles.form}>
       {draft.id && <p className={styles.status}>Modification de {players.find(row => row.id === draft.id)?.fields.nom}</p>}
-      <section><h3>Identité</h3><div className={styles.grid}>
+      <section><h3>Identité</h3>
+      <div className={styles.photoField}>
+        <PlayerPhoto player={draft} />
+        <label>Photo du joueur<input type="file" accept="image/*" disabled={busy || photoBusy} onChange={event => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) void selectPhoto(file);
+        }}/></label>
+        {draft.photo && <button type="button" disabled={busy || photoBusy} onClick={() => setDraft(current => ({ ...current, photo: undefined }))}>Retirer la photo</button>}
+      </div>
+      <div className={styles.grid}>
         {identity.slice(0, 4).map(([key, label]) => <label key={key}>{label}<input required={key === "nom"} maxLength={key === "nom" || key === "club" ? 150 : undefined}
           type={key === "naissance" ? "date" : key === "maillot" ? "number" : "text"} min={key === "maillot" ? 0 : undefined}
           max={key === "maillot" ? 99 : undefined} value={draft.fields[key] || ""} onChange={e => change(key, e.target.value)}/>
@@ -246,16 +296,27 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         {choices("verdict", "Verdict", ["À revoir", "À recruter", "Ne correspond pas"])}
         <label>Synthèse libre<textarea rows={4} maxLength={3000} value={draft.fields.synthese || ""} onChange={e => change("synthese", e.target.value)}/></label>
       </section>
-      <div className={styles.actions}>{draft.id && <button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("joueurs");}}>Annuler</button>}
-        <button type="button" onClick={exportFile}>Exporter CSV</button><button type="submit" className={styles.primary} disabled={busy}>Enregistrer</button></div>
+      <div className={styles.actions}>{draft.id && <button type="button" disabled={busy || photoBusy} onClick={() => {setDraft(blank);setPanel("joueurs");}}>Annuler</button>}
+        <button type="button" onClick={exportFile}>Exporter CSV</button><button type="submit" className={styles.primary} disabled={busy || photoBusy}>Enregistrer</button></div>
     </form>}
     {ready && panel === "joueurs" && <section>
       <div className={styles.heading}><h3>Fiches joueurs</h3><button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button></div>
       {!players.length && <p>Aucune fiche enregistrée.</p>}
-      <ul className={styles.list}>{players.map(player => <li key={player.id}>
-        <div><strong>{player.fields.nom}</strong><p>{[player.fields.club, player.fields.naissance?.slice(0, 4), player.fields.verdict].filter(Boolean).join(" · ")}</p></div>
-        <div className={styles.actions}><button type="button" disabled={busy} onClick={() => {setDraft(player);setPanel("questionnaire");}}>Modifier</button>
-          <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button></div>
+      <ul className={styles.playerCards}>{players.map(player => <li key={player.id}>
+        <div className={styles.cardIdentity}>
+          <PlayerPhoto player={player} />
+          <div>
+            <strong>{player.fields.nom}</strong>
+            <p>{player.fields.naissance?.slice(0, 4) || "Année non renseignée"}</p>
+            <p>{player.positions.map(post => positionNames[Number(post) - 1]).filter(Boolean).join(" / ") || "Poste non renseigné"}</p>
+            {player.fields.club && <p>{player.fields.club}</p>}
+          </div>
+        </div>
+        <div className={styles.cardFooter}>
+          {player.fields.verdict && <span>{player.fields.verdict}</span>}
+          <div className={styles.actions}><button type="button" disabled={busy} onClick={() => {setDraft(player);setPanel("questionnaire");}}>Modifier</button>
+            <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button></div>
+        </div>
       </li>)}</ul>
     </section>}
     {ready && panel === "ranking" && <section>
