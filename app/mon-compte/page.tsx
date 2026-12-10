@@ -14,6 +14,7 @@ import LiveStatsModule from "@/components/management/LiveStatsModule";
 import StatsJoueursModule from "@/components/management/StatsJoueursModule";
 import StatsTempsFortsModule from "@/components/management/StatsTempsFortsModule";
 import StatsEquipeModule from "@/components/management/StatsEquipeModule";
+import PlayerScouting from "@/components/scouting/PlayerScouting";
 import HistoriqueMatchsModule from "@/components/management/HistoriqueMatchsModule";
 
 import {
@@ -165,6 +166,7 @@ export default function MonComptePage() {
   | "live"
   | "historique"
   | "gameplan"
+  | "scouting"
 >("stats-joueurs");
   const [form, setForm] = useState<Form>(blank());
   const [toast, setToast] = useState('');
@@ -199,6 +201,7 @@ export default function MonComptePage() {
       "live",
       "historique",
       "gameplan",
+      "scouting",
     ]);
 
     if (requestedTab && allowedTabs.has(requestedTab)) {
@@ -1836,10 +1839,14 @@ return (
       >
         🧠 Game Plan
       </button>
+      <button className={managementView === "scouting" ? "on" : ""} onClick={() => setManagementView("scouting")}>
+        Scouting
+      </button>
 
     </div>
 
     <div className="mc-management-content">
+      {managementView === "scouting" && uid && <PlayerScouting key={uid} ownerId={uid} />}
       {managementView.startsWith("stats-") && (
         <div className="mc-management-tabs" aria-label="Statistiques">
           <button className={managementView === "stats-joueurs" ? "on" : ""} onClick={() => setManagementView("stats-joueurs")}>Stats joueurs</button>

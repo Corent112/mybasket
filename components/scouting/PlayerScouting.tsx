@@ -1,0 +1,286 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
+import { createClient } from "@/lib/supabase/client";
+import styles from "./PlayerScouting.module.css";
+
+const groups = [
+  ["ath", "Évaluation athlétique", ["Vitesse / Explosivité (premier pas)", "Agilité / Coordination / Appuis", "Détente / Puissance au contact"]],
+  ["tech", "Profil technique", ["Tir extérieur (3 pts)", "Tir mi-distance / Floater", "Dribble / Création 1c1", "Finition au cercle (main faible / contact)", "Vision du jeu / Qualité de passe", "Jeu sans ballon (coupes, démarquage)", "Rebond (offensif / défensif)", "Défense sur l’homme (pression balle)", "Polyvalence défensive"]],
+  ["mental", "Mental et attitude", ["Intensité / Combativité", "Langage corporel / Réaction à l’erreur", "QI Basket (choix de tirs, lecture)"]],
+] as const;
+const positions = ["1", "2", "3", "4", "5"];
+const positionNames = ["Meneur", "Arrière", "Ailier", "Ailier fort", "Pivot"];
+const identity = [
+  ["nom", "Nom et prénom"], ["naissance", "Date de naissance"], ["club", "Club actuel"],
+  ["maillot", "Numéro de maillot"], ["taille", "Taille (cm)"], ["poids", "Poids (kg)"], ["envergure", "Envergure (cm)"],
+] as const;
+const morphology = [
+  ["morphotype", "Morphotype", ["Longiligne / Fin", "Athlétique / Équilibré", "Massif / Puissant"]],
+  ["stade", "Stade pubertaire estimé", ["Pré-pubère", "En cours de pic de croissance", "Post-pubère"]],
+  ["croissance", "Projection de croissance", ["Forte marge attendue", "Marge modérée", "Proche de la taille adulte"]],
+] as const;
+type Fields = Record<string, string>;
+type Player = { id: string; fields: Fields; positions: string[] };
+type Panel = "questionnaire" | "joueurs" | "ranking";
+const blank: Player = { id: "", fields: {}, positions: [] };
+
+function average(fields: Fields, key: string, count: number) {
+  const values = Array.from({ length: count }, (_, index) => Number(fields[key + index]))
+    .filter(value => value >= 1 && value <= 5);
+  return values.length ? (values.reduce((sum, value) => sum + value, 0) / values.length)
+    .toLocaleString("fr-FR", { maximumFractionDigits: 1 }) : "";
+}
+
+export function reorderVisible(players: Player[], visible: Player[], from: string, to: string) {
+  const start = visible.findIndex(player => player.id === from);
+  const end = visible.findIndex(player => player.id === to);
+  if (start < 0 || end < 0 || start === end) return players;
+  const reordered = [...visible];
+  const [moved] = reordered.splice(start, 1);
+  reordered.splice(end, 0, moved);
+  const visibleIds = new Set(visible.map(player => player.id));
+  let index = 0;
+  return players.map(player => visibleIds.has(player.id) ? reordered[index++] : player);
+}
+
+export default function PlayerScouting({ ownerId }: { ownerId: string }) {
+  const supabase = useMemo(() => createClient(), []);
+  const [players, setPlayers] = useState<Player[]>([]);
+  const [panel, setPanel] = useState<Panel>("questionnaire");
+  const [draft, setDraft] = useState<Player>(blank);
+  const [revision, setRevision] = useState<number | null>(null);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [year, setYear] = useState("");
+  const [position, setPosition] = useState("");
+  const [dragTarget, setDragTarget] = useState("");
+  const drag = useRef<{ id: string; last: string } | null>(null);
+  const writing = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      const { data, error } = await supabase.from("player_scouting_workspaces")
+        .select("players, revision").eq("owner_id", ownerId).maybeSingle();
+      if (!active) return;
+      if (error) { setNotice("Impossible de charger les fiches de scouting."); return; }
+      setPlayers((data?.players ?? []) as Player[]);
+      setRevision(data?.revision ?? null);
+      setReady(true);
+    };
+    void load();
+    return () => { active = false; };
+  }, [supabase, ownerId]);
+
+  function change(field: string, value: string) {
+    setDraft(current => ({ ...current, fields: { ...current.fields, [field]: value } }));
+  }
+
+  async function persist(next: Player[]) {
+    if (!ready || writing.current) return false;
+    writing.current = true;
+    setBusy(true);
+    setNotice("");
+    try {
+      const nextRevision = (revision ?? 0) + 1;
+      const table = supabase.from("player_scouting_workspaces");
+      const result = await (revision === null
+        ? table.insert({ owner_id: ownerId, players: next, revision: nextRevision })
+        : table.update({ players: next, revision: nextRevision }).eq("owner_id", ownerId).eq("revision", revision))
+        .select("revision").maybeSingle();
+      if (result.error || !result.data) {
+        setNotice(result.error && result.error.code !== "23505"
+          ? "Enregistrement impossible. Réessaie."
+          : "La liste a changé dans un autre onglet. Recharge la page avant d’enregistrer.");
+        return false;
+      }
+      setPlayers(next);
+      setRevision(nextRevision);
+      return true;
+    } catch {
+      setNotice("Enregistrement impossible. Réessaie.");
+      return false;
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    const name = draft.fields.nom?.trim();
+    if (!name) { setNotice("Saisis le nom du joueur."); return; }
+    const player = { ...draft, id: draft.id || crypto.randomUUID(), fields: { ...draft.fields, nom: name } };
+    const next = draft.id ? players.map(row => row.id === draft.id ? player : row) : [...players, player];
+    if (await persist(next)) {
+      setDraft(blank);
+      setPanel("joueurs");
+      setNotice("Fiche enregistrée.");
+    }
+  }
+
+  async function remove(player: Player) {
+    if (!window.confirm(`Supprimer la fiche de ${player.fields.nom} ?`)) return;
+    if (await persist(players.filter(row => row.id !== player.id))) {
+      if (draft.id === player.id) setDraft(blank);
+      setNotice("Fiche supprimée.");
+    }
+  }
+
+  function exportFile() {
+    const row: [string, string][] = identity.map(([key, label]) => [label, draft.fields[key] || ""]);
+    row.push(["Trimestre", quarter], ["Postes", draft.positions.join(", ")], ["Main forte", draft.fields.main || ""]);
+    morphology.forEach(([key, label]) => row.push([label, draft.fields[key] || ""]));
+    row.push(["Commentaire morphologie", draft.fields.morphoComment || ""]);
+    for (const [key, label, criteria] of groups) {
+      criteria.forEach((criterion, index) => row.push([criterion, draft.fields[key + index] || ""]));
+      row.push([`Moyenne · ${label}`, average(draft.fields, key, criteria.length)], [`Commentaire · ${label}`, draft.fields[key + "Comment"] || ""]);
+    }
+    for (const [key, label] of [["niveau", "Niveau immédiat"], ["potentiel", "Potentiel à 2–3 ans"], ["verdict", "Verdict"], ["synthese", "Synthèse"]]) {
+      row.push([label, draft.fields[key] || ""]);
+    }
+    const csv = [["Champ", "Valeur"], ...row].map(parts => parts.map(value => {
+      const safe = /^\s*[=+@-]/.test(value) ? "'" + value : value;
+      return `"${safe.replaceAll('"', '""')}"`;
+    }).join(";")).join("\r\n");
+    const uri = URL.createObjectURL(new Blob(["\ufeff", csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = uri;
+    link.download = "Fiche-scouting-MyBasket.csv";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(uri), 2000);
+  }
+
+  const years = [...new Set(players.map(player => player.fields.naissance?.slice(0, 4)).filter(Boolean))].sort().reverse();
+  const visible = players.filter(player => (!year || player.fields.naissance?.startsWith(year + "-")) &&
+    (!position || player.positions.includes(position)));
+  const month = Number(draft.fields.naissance?.slice(5, 7));
+  const quarter = month ? `T${Math.ceil(month / 3)}` : "";
+
+  async function move(from: string, to: string) {
+    const next = reorderVisible(players, visible, from, to);
+    if (next !== players && await persist(next)) setNotice("Classement enregistré.");
+  }
+  function pointerMove(event: PointerEvent<HTMLButtonElement>) {
+    if (!drag.current) return;
+    if (event.pointerType === "touch") {
+      if (event.clientY < 70) window.scrollBy(0, -18);
+      if (event.clientY > window.innerHeight - 70) window.scrollBy(0, 18);
+    }
+    const destination = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-scout-rank]")?.dataset.scoutRank;
+    if (destination) {
+      drag.current.last = destination;
+      setDragTarget(destination);
+    }
+  }
+  function endDrag(commit: boolean) {
+    const state = drag.current;
+    drag.current = null;
+    setDragTarget("");
+    if (commit && state) void move(state.id, state.last);
+  }
+  function startDrag(event: PointerEvent<HTMLButtonElement>, id: string) {
+    if (busy || !event.isPrimary || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id, last: id };
+    setDragTarget(id);
+  }
+
+  function stars(key: string, label: string) {
+    const value = Number(draft.fields[key]);
+    return <fieldset className={styles.rating} key={key}><legend>{label}</legend><div className={styles.stars}>
+      {[1, 2, 3, 4, 5].map(score => <label key={score}><input type="radio" name={key} value={score}
+        aria-label={`${score} sur 5`} checked={value === score} onChange={() => change(key, String(score))}/>
+        <span aria-hidden="true" data-active={score <= value}>{score <= value ? "★" : "☆"}</span>
+      </label>)}
+    </div></fieldset>;
+  }
+
+  function choices(key: string, title: string, options: readonly string[]) {
+    return <fieldset><legend>{title}</legend><div className={styles.choices}>{options.map(option =>
+      <label key={option}><input type="radio" name={key} checked={draft.fields[key] === option} onChange={() => change(key, option)}/>
+        <span>{option}</span></label>)}</div></fieldset>;
+  }
+
+  function note(key: string, label: string) {
+    return <details className={styles.note} key={draft.id + key} open={draft.fields[key] ? true : undefined}><summary>{label} (optionnel)</summary>
+      <textarea aria-label={label} maxLength={280} rows={2} value={draft.fields[key] || ""} onChange={event => change(key, event.target.value)}/>
+    </details>;
+  }
+
+  return <div className={styles.workspace}>
+    <div className={styles.nav} role="group" aria-label="Scouting">
+      {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"]] as const).map(([id, label]) =>
+        <button type="button" key={id} aria-pressed={panel === id} onClick={() => {setPanel(id);setNotice("");}}>{label}</button>)}
+    </div>
+    {notice && <p className={styles.status} role="status">{notice}</p>}
+    {!ready && !notice && <p>Chargement des fiches…</p>}
+    {ready && panel === "questionnaire" && <form onSubmit={save} className={styles.form}>
+      {draft.id && <p className={styles.status}>Modification de {players.find(row => row.id === draft.id)?.fields.nom}</p>}
+      <section><h3>Identité</h3><div className={styles.grid}>
+        {identity.slice(0, 4).map(([key, label]) => <label key={key}>{label}<input required={key === "nom"} maxLength={key === "nom" || key === "club" ? 150 : undefined}
+          type={key === "naissance" ? "date" : key === "maillot" ? "number" : "text"} min={key === "maillot" ? 0 : undefined}
+          max={key === "maillot" ? 99 : undefined} value={draft.fields[key] || ""} onChange={e => change(key, e.target.value)}/>
+          {key === "naissance" && quarter && <output>Trimestre {quarter}</output>}</label>)}
+      </div>
+      <fieldset><legend>Poste(s)</legend><div className={styles.choices}>{positions.map(post =>
+        <label key={post}><input type="checkbox" checked={draft.positions.includes(post)} onChange={e => {
+          const checked = e.target.checked;
+          setDraft(current => ({ ...current, positions: checked ? [...current.positions, post].sort() : current.positions.filter(p => p !== post) }));
+        }}/><span>{post}</span></label>)}</div></fieldset>
+      {choices("main", "Main forte", ["Droitier", "Gaucher", "Ambidextre"])}</section>
+      <section><h3>Profil morphologique et croissance</h3><div className={styles.grid}>
+        {identity.slice(4).map(([key, label]) => <label key={key}>{label}<input type="number" min="1" step="0.1" inputMode="decimal"
+          value={draft.fields[key] || ""} onChange={event => change(key, event.target.value)}/></label>)}
+        {morphology.map(([key, label, options]) => <label key={key}>{label}<select value={draft.fields[key] || ""} onChange={e => change(key, e.target.value)}>
+          <option value="">Choisir</option>{options.map(option => <option key={option}>{option}</option>)}</select></label>)}
+      </div>{note("morphoComment", "Commentaire morphologie")}</section>
+      {groups.map(([key, title, criteria]) => <section key={key}>
+        <div className={styles.heading}><h3>{title}</h3><output>{average(draft.fields, key, criteria.length) ? `Moyenne ${average(draft.fields, key, criteria.length)} / 5` : "À évaluer"}</output></div>
+        {criteria.map((criterion, index) => stars(key + index, criterion))}
+        {note(key + "Comment", "Commentaire")}
+      </section>)}
+      <section><h3>Conclusion et verdict</h3>{stars("niveau", "Niveau immédiat")}{stars("potentiel", "Potentiel à 2–3 ans")}
+        {choices("verdict", "Verdict", ["À revoir", "À recruter", "Ne correspond pas"])}
+        <label>Synthèse libre<textarea rows={4} maxLength={3000} value={draft.fields.synthese || ""} onChange={e => change("synthese", e.target.value)}/></label>
+      </section>
+      <div className={styles.actions}>{draft.id && <button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("joueurs");}}>Annuler</button>}
+        <button type="button" onClick={exportFile}>Exporter CSV</button><button type="submit" className={styles.primary} disabled={busy}>Enregistrer</button></div>
+    </form>}
+    {ready && panel === "joueurs" && <section>
+      <div className={styles.heading}><h3>Fiches joueurs</h3><button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button></div>
+      {!players.length && <p>Aucune fiche enregistrée.</p>}
+      <ul className={styles.list}>{players.map(player => <li key={player.id}>
+        <div><strong>{player.fields.nom}</strong><p>{[player.fields.club, player.fields.naissance?.slice(0, 4), player.fields.verdict].filter(Boolean).join(" · ")}</p></div>
+        <div className={styles.actions}><button type="button" disabled={busy} onClick={() => {setDraft(player);setPanel("questionnaire");}}>Modifier</button>
+          <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button></div>
+      </li>)}</ul>
+    </section>}
+    {ready && panel === "ranking" && <section>
+      <h3>Classement des joueurs</h3>
+      <div className={styles.grid}>
+        <label>Génération<select value={year} onChange={event => setYear(event.target.value)}><option value="">Toutes les générations</option>
+          {years.map(value => <option key={value}>{value}</option>)}</select></label>
+        <label>Poste<select value={position} onChange={event => setPosition(event.target.value)}><option value="">Tous les postes</option>
+          {positions.map((id, index) => <option key={id} value={id}>{id} · {positionNames[index]}</option>)}</select></label>
+      </div>
+      {!visible.length && <p>Aucun joueur pour cette sélection.</p>}
+      {visible.length > 1 && <p className={styles.help}>Fais glisser la poignée pour déplacer un joueur.</p>}
+      <ol className={styles.list}>{visible.map((player, index) => <li key={player.id} data-scout-rank={player.id} data-target={dragTarget === player.id}>
+        <div className={styles.identity}><span className={styles.rank}>{index + 1}</span><div><strong>{player.fields.nom}</strong>
+          <p>{[player.fields.naissance?.slice(0, 4), player.positions.join(" / "), player.fields.club].filter(Boolean).join(" · ")}</p></div></div>
+        <div className={styles.actions}>
+          <button type="button" className={styles.grip} disabled={busy || visible.length < 2}
+            aria-label={`Glisser ${player.fields.nom}`} onPointerDown={e => startDrag(e, player.id)}
+            onPointerMove={pointerMove} onPointerUp={() => endDrag(true)} onPointerCancel={() => endDrag(false)} onLostPointerCapture={() => endDrag(false)}>⠿</button>
+          <button type="button" disabled={busy || index === 0} aria-label={`Monter ${player.fields.nom}`}
+            onClick={() => void move(player.id, visible[index - 1].id)}>↑</button>
+          <button type="button" disabled={busy || index === visible.length - 1} aria-label={`Descendre ${player.fields.nom}`}
+            onClick={() => void move(player.id, visible[index + 1].id)}>↓</button>
+        </div>
+      </li>)}</ol>
+    </section>}
+  </div>;
+}
