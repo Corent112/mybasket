@@ -78,7 +78,6 @@
 .importList li { border:1px solid #e8dbd5; border-radius:9px; padding:10px; }
 .importList img { object-fit:cover; border-radius:5px; }
 .workspace label.importCheck { display:flex; align-items:center; gap:6px; }
-.playerCards li[data-radar-open=true] { grid-column:1 / -1; }
 .radar { display:grid; grid-template-columns:minmax(0,1.3fr) minmax(170px,1fr); align-items:center; gap:16px; }
 .radarChart { display:block; width:100%; max-width:440px; margin:auto; overflow:visible; }
 .radarChart text { fill:#4f2635; font-size:11px; font-weight:650; }
@@ -98,7 +97,10 @@
 .workspace input[type=color] { width:54px; padding:3px; min-height:34px; }
 .cardIdentity > div:last-child { flex:1; min-width:0; }
 .cardName { display:flex; align-items:flex-start; justify-content:space-between; gap:4px; }
-.cardGroupPicker { position:relative; flex:none; display:grid; place-items:center; width:24px; height:24px; }
-.cardGroupDot { width:16px; height:16px; border:1px solid #6b555e; border-radius:50%; }
-.cardGroupPicker select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; padding:0; }
-.cardGroupPicker:focus-within { outline:2px solid #6b1a2c; border-radius:6px; }
+.cardGroupPicker { position:relative; flex:none; }
+.workspace button.groupTrigger { display:grid; place-items:center; min-width:26px; min-height:26px; padding:4px; background:transparent; border:0; touch-action:manipulation; user-select:none; -webkit-touch-callout:none; }
+.cardGroupDot { display:inline-block; flex:none; width:16px; height:16px; border:1px solid #6b555e; border-radius:50%; }
+.groupOptions { position:absolute; z-index:5; top:100%; right:0; width:max-content; max-width:180px; max-height:240px; overflow:auto; display:grid; gap:4px; padding:6px; background:white; border:1px solid #ded0d5; border-radius:8px; box-shadow:0 4px 12px #0002; }
+.workspace .groupOptions button { display:flex; align-items:center; gap:6px; text-align:left; overflow-wrap:anywhere; }
+.workspace fieldset.questionnaireFields { display:grid; gap:12px; margin:0; }
+.profileToolbar { margin-bottom:12px; }
