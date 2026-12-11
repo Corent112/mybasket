@@ -141,6 +141,84 @@ function PlayerPhoto({ player }: { player: Player }) {
   </div>;
 }
 
+function PlayerReport({ player }: { player: Player }) {
+  const source = useRef<HTMLElement>(null);
+  const f = player.fields;
+  const month = Number(f.naissance?.slice(5, 7));
+  const birth = month ? f.naissance.split("-").reverse().join("/") + " · T" + Math.ceil(month / 3) : "";
+  function preview() {
+    if (!source.current) return;
+    const popup = window.open("", "_blank");
+    if (!popup) return window.alert("Autorise les fenêtres contextuelles pour ouvrir le rapport.");
+    popup.opener = null;
+    const doc = popup.document;
+    doc.title = "Scouting - " + playerName(player);
+    doc.documentElement.lang = "fr";
+    const viewport = doc.createElement("meta");
+    viewport.name = "viewport";
+    viewport.content = "width=device-width, initial-scale=1";
+    const css = doc.createElement("style");
+    css.textContent = `
+      @page {size:A4; margin:12mm}
+      body{margin:0 auto;padding:16px;max-width:740px;font:14px/1.35 Arial,sans-serif;color:#301f24;overflow-wrap:anywhere}
+      button{background:#6b1a2c;color:white;border:0;border-radius:8px;padding:12px;cursor:pointer;margin-bottom:16px}
+      header{display:flex;align-items:center;gap:16px;border-bottom:3px solid #d4a24c;padding-bottom:8px}
+      img{width:90px;height:100px;object-fit:cover;border-radius:8px}
+      h1,h2,b,dd{color:#6b1a2c;margin:0}
+      h1{font-size:1.6em}
+      h2{font-size:1.14em;border-bottom:1px solid #dacacf;margin:10px 0 4px;break-after:avoid}
+      p{white-space:pre-wrap;margin:4px 0;orphans:3;widows:3}
+      aside{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+      aside b{display:block;font-size:.95em}
+      article > div{display:flex;align-items:center;gap:12px;break-inside:avoid}
+      svg{width:49%;overflow:visible}text{font:600 11px Arial;fill:#6b1a2c}svg>text{font-size:8px}
+      dl{flex:1;margin:0}
+      dl div,section div,h2{display:flex;justify-content:space-between;gap:6px;break-inside:avoid}
+      dl div,section div{border-bottom:1px solid #eee;padding:2px 0}
+      dd,section b{white-space:nowrap;font-weight:bold}
+      header,aside,section{break-inside:avoid}
+      @media screen and (max-width:560px){aside{grid-template-columns:1fr 1fr} article > div{display:block} svg{width:100%}}
+      @media print{body{padding:0;font-size:10pt}button{display:none}}
+    `;
+    doc.head.append(viewport, css);
+    const print = doc.createElement("button");
+    print.textContent = "Imprimer / Enregistrer en PDF";
+    print.onclick = () => popup.print();
+    doc.body.append(print, doc.importNode(source.current, true));
+  }
+  return <>
+    <button type="button" className={styles.primary} onClick={preview}>Rapport PDF</button>
+    <div hidden>
+      <article ref={source}>
+        <header>
+          {player.photo && <img src={player.photo} alt=""/>}
+          <div><b>MYBASKET · RAPPORT DE SCOUTING</b>
+            <h1>{playerName(player)}</h1>
+            {f.club || "Club non renseigné"} · N° {f.maillot || "—"} · {birth || "Naissance non renseignée"}
+            <p>Poste principal · {positionLabel(primaryPosition(player)) || "—"}<br/>
+              Postes secondaires · {secondaryPositions(player).map(positionLabel).join(", ") || "—"} · Main forte · {f.main || "—"}</p>
+          </div>
+        </header>
+        <aside>{[...identity.slice(5), ...morphology].map(([key,label]) =>
+          <div key={key}><b>{label}</b>{f[key] || "—"}</div>)}</aside>
+        {f.morphoComment && <p>{f.morphoComment}</p>}
+        {scoutingRadar(f).some(axis => axis.score !== null) && <ScoutingRadar fields={f}/>}
+        {groups.map(([key,title,criteria]) => {
+          const mean = average(f,key,criteria.length);
+          return <section key={key}>
+            <h2>{title}<span>{mean ? mean + " / 5" : "Non évalué"}</span></h2>
+            {criteria.map((label,i) => <div key={label}>{label}<b>{ratingValue(f[key+i]) ? f[key+i] + " / 5" : "Non évalué"}</b></div>)}
+            {f[key+"Comment"] && <p>{f[key+"Comment"]}</p>}
+          </section>;
+        })}
+        <h2>Conclusion · {f.verdict || "Verdict en attente"}</h2>
+        <p>Niveau immédiat · {f.niveau ? f.niveau+" / 5" : "Non évalué"}　 Potentiel à 2–3 ans · {f.potentiel ? f.potentiel+" / 5" : "Non évalué"}</p>
+        <p>{f.synthese || "Synthèse non renseignée"}</p>
+      </article>
+    </div>
+  </>;
+}
+
 export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const supabase = useMemo(() => createClient(), []);
   const [players, setPlayers] = useState<Player[]>([]);
@@ -465,13 +543,13 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
             {player.fields.club && <p>{player.fields.club}</p>}
           </div>
         </div>
-        {radarPlayerId === player.id && <div id={`scouting-radar-${player.id}`}><ScoutingRadar fields={player.fields}/></div>}
+        {radarPlayerId === player.id && <div id={`scouting-radar-${player.id}`}><ScoutingRadar fields={player.fields}/><PlayerReport player={player}/></div>}
         <div className={styles.cardFooter}>
           {player.fields.verdict && <span>{player.fields.verdict}</span>}
           <div className={styles.actions}>
             <button type="button" aria-expanded={radarPlayerId === player.id}
               onClick={() => setRadarPlayerId(current => current === player.id ? "" : player.id)}>
-              {radarPlayerId === player.id ? "Masquer le profil" : "Voir le profil"}
+              {radarPlayerId === player.id ? "Masquer" : "Profil"}
             </button>
             <button type="button" disabled={busy} onClick={() => {setDraft(editablePlayer(player));setPanel("questionnaire");}}>Modifier</button>
             <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button></div>
