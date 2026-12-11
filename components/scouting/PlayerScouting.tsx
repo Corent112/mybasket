@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent
 import { createClient } from "@/lib/supabase/client";
 import ScoutingRosterImport, { type ScoutingImportCandidate } from "./ScoutingRosterImport";
 import { normalizeScoutingText } from "@/lib/scouting-roster-import";
+import ScoutingGroupPicker from "./ScoutingGroupPicker";
 import ScoutingShare from "./ScoutingShare";
 import styles from "./PlayerScouting.module.css";
 
@@ -27,7 +28,9 @@ type Fields = Record<string, string>;
 type Player = { id: string; fields: Fields; positions: string[]; primaryPosition?: string; photo?: string };
 type Panel = "questionnaire" | "joueurs" | "ranking";
 type PlayerGroup = { id: string; name: string; color: string };
-type ReceivedPlayer = { sender_id: string; player: Player };
+type ReceivedPlayer = { sender_id: string; player: Player; can_edit: boolean; revision: number };
+type CopyOffer = { id: string; prenom: string | null; nom: string | null; sender_email: string | null };
+type IncomingCards = { shares: ReceivedPlayer[]; offers: CopyOffer[] };
 
 function GroupLabel({ group }: { group?: PlayerGroup }) {
   if (!group) return null;
@@ -241,7 +244,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupColor, setNewGroupColor] = useState("#dc2626");
   const [birthYearFilter, setBirthYearFilter] = useState("");
-  const [received, setReceived] = useState<ReceivedPlayer[] | null>(null);
+  const [incoming, setIncoming] = useState<IncomingCards | null>(null);
+  const [editingShare, setEditingShare] = useState<ReceivedPlayer | null>(null);
+  const [workspaceRefresh, setWorkspaceRefresh] = useState(0);
+  const [incomingRefresh, setIncomingRefresh] = useState(0);
   const [panel, setPanel] = useState<Panel>("questionnaire");
   const [radarPlayerId, setRadarPlayerId] = useState("");
   const [draft, setDraft] = useState<Player>(blank);
@@ -271,20 +277,85 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     };
     void load();
     return () => { active = false; };
-  }, [supabase, ownerId]);
+  }, [supabase, ownerId, workspaceRefresh]);
 
   useEffect(() => {
     if (panel !== "joueurs") return;
     let active = true;
+    let loading = false;
     async function loadReceived() {
-      const { data, error } = await supabase.rpc("received_scouting_players");
-      if (!active) return;
-      if (error) setNotice("Impossible de charger les fiches reçues.");
-      setReceived(error ? null : data as ReceivedPlayer[]);
+      if (loading) return;
+      loading = true;
+      try {
+        const { data, error } = await supabase.rpc("incoming_scouting_cards");
+        if (!active) return;
+        if (error) {
+          setIncoming(null);
+          setNotice("Impossible de charger les fiches reçues.");
+        } else {
+          setIncoming(data as IncomingCards);
+        }
+      } finally { loading = false; }
     }
     void loadReceived();
-    return () => { active = false; };
-  }, [panel, supabase]);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void loadReceived();
+    }, 15000);
+    window.addEventListener("focus", loadReceived);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", loadReceived);
+    };
+  }, [panel, supabase, incomingRefresh]);
+
+  async function answerCopy(id: string, accept: boolean) {
+    if (writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("answer_scouting_copy", { p_offer_id: id, p_accept: accept });
+      if (error) {
+        setNotice("Impossible de répondre à cette invitation.");
+        return;
+      }
+      setIncoming(current => current && { ...current, offers: current.offers.filter(offer => offer.id !== id) });
+      setIncomingRefresh(current => current + 1);
+      if (data && accept) {
+        setReady(false);
+        setWorkspaceRefresh(current => current + 1);
+      }
+      setNotice(!data ? "Cette invitation n’est plus disponible." : accept ? "Copie ajoutée à tes fiches." : "Copie refusée.");
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function saveSharedCard(share: ReceivedPlayer, player: Player) {
+    if (writing.current) return;
+    writing.current = true;
+    setBusy(true);
+    try {
+      const { data, error } = await supabase.rpc("edit_shared_scouting_card", {
+        p_owner: share.sender_id, p_player_id: share.player.id, p_revision: share.revision, p_card: player,
+      });
+      if (error || data === "invalid") {
+        setNotice("Impossible d’enregistrer la fiche partagée.");
+      } else if (data === "conflict") {
+        setNotice("La fiche a été mise à jour. Copie tes ajouts avant d’annuler, puis rouvre la version la plus récente.");
+      } else {
+        setEditingShare(null);
+        setDraft(blank);
+        setIncoming(null);
+        setPanel("joueurs");
+        setNotice(data === "saved" ? "Fiche partagée mise à jour." : "Ton accès en modification a été retiré.");
+      }
+    } finally {
+      writing.current = false;
+      setBusy(false);
+    }
+  }
 
   async function addGroup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -398,6 +469,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     const prenom = draft.fields.prenom?.trim();
     if (!nom || !prenom) { setNotice("Saisis le nom et le prénom du joueur."); return; }
     const player = { ...draft, id: draft.id || crypto.randomUUID(), fields: { ...draft.fields, nom, prenom } };
+    if (editingShare) {
+      await saveSharedCard(editingShare, player);
+      return;
+    }
     const next = draft.id ? players.map(row => row.id === draft.id ? player : row) : [...players, player];
     if (await persist(next)) {
       setDraft(blank);
@@ -545,8 +620,8 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   }
 
   const playerCards = panel === "joueurs" ? [
-    ...players.map(player => ({ player, key: player.id, shared: false })),
-    ...(received ?? []).map(({ sender_id, player }) => ({ player, key: sender_id + ":" + player.id, shared: true })),
+    ...players.map(player => ({ player, key: player.id, share: null })),
+    ...(incoming?.shares ?? []).map(share => ({ player: share.player, key: share.sender_id + ":" + share.player.id, share })),
   ] : [];
   const availableYears = [...new Set(playerCards.map(({ player }) => birthYear(player)).filter(Boolean))].sort();
   const yearFilter = availableYears.includes(birthYearFilter) ? birthYearFilter : "";
@@ -558,7 +633,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   return <div className={styles.workspace}>
     <div className={styles.nav} role="group" aria-label="Scouting">
       {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"]] as const).map(([id, label]) =>
-        <button type="button" key={id} aria-pressed={panel === id} disabled={photoBusy} onClick={() => {setPanel(id);setNotice("");if (id !== "joueurs") setReceived(null);}}>{label}</button>)}
+        <button type="button" key={id} aria-pressed={panel === id} disabled={photoBusy} onClick={() => {setPanel(id);setNotice("");if (id !== "joueurs") setIncoming(null);}}>{label}</button>)}
     </div>
     {notice && <p className={styles.status} role="status">{notice}</p>}
     {!ready && !notice && <p>Chargement des fiches…</p>}
@@ -580,10 +655,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           max={key === "maillot" ? 99 : undefined} value={draft.fields[key] || ""} onChange={e => change(key, e.target.value)}/>
           {key === "naissance" && quarter && <output>Trimestre {quarter}</output>}</label>)}
       </div>
-      <label>Groupe<select value={draft.fields.scoutingGroup || ""} onChange={event => change("scoutingGroup", event.target.value)}>
+      {!editingShare && <label>Groupe<select value={draft.fields.scoutingGroup || ""} onChange={event => change("scoutingGroup", event.target.value)}>
         <option value="">Aucun groupe</option>
         {playerGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
-      </select></label>
+      </select></label>}
       <fieldset><legend>Poste principal</legend><div className={styles.choices}>{positions.map(post =>
         <label key={post}><input type="radio" name="scouting-primary-position" checked={primaryPosition(draft) === post} onChange={() =>
           setDraft(current => ({ ...current, primaryPosition: post, positions: [...new Set([post, ...secondaryPositions(current)])] }))
@@ -611,7 +686,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         <label>Synthèse libre<textarea rows={4} maxLength={3000} value={draft.fields.synthese || ""} onChange={e => change("synthese", e.target.value)}/></label>
       </section>
       <section><h3>Profil du joueur</h3><ScoutingRadar fields={draft.fields}/></section>
-      <div className={styles.actions}>{draft.id && <button type="button" disabled={busy || photoBusy} onClick={() => {setDraft(blank);setPanel("joueurs");}}>Annuler</button>}
+      <div className={styles.actions}>{draft.id && <button type="button" disabled={busy || photoBusy} onClick={() => {setEditingShare(null);setDraft(blank);setPanel("joueurs");}}>Annuler</button>}
         <button type="button" onClick={exportFile}>Exporter CSV</button><button type="submit" className={styles.primary} disabled={busy || photoBusy}>Enregistrer</button></div>
     </form>}
     {ready && panel === "joueurs" && <section>
@@ -624,7 +699,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           {availableYears.map(value => <option key={value} value={value}>{value}</option>)}
         </select></label>
         <button type="button" disabled={busy} onClick={() => setShowImport(true)}>Importer un fichier</button>
-        <button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button>
+        <button type="button" disabled={busy} onClick={() => {setEditingShare(null);setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button>
       </div></div>
       <details>
         <summary>Groupes</summary>
@@ -642,9 +717,18 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         </form>
       </details>
       {showImport && <ScoutingRosterImport busy={busy} onImport={importPlayers} onClose={() => setShowImport(false)} />}
-      {received && !playerCards.length && <p>Aucune fiche joueur.</p>}
-      <ul className={styles.playerCards}>{visibleCards.map(({ player, key, shared }) => {
-        const group = shared ? undefined : playerGroups.find(row => row.id === player.fields.scoutingGroup);
+      {!!incoming?.offers.length && <section>
+        <h3>Copies à accepter</h3>
+        {incoming.offers.map(offer => <div key={offer.id} className={styles.actions}>
+          <strong>{[offer.prenom, offer.nom].filter(Boolean).join(" ") || "Fiche joueur"}</strong>
+          {offer.sender_email && <span>Envoyée par {offer.sender_email}</span>}
+          <button type="button" disabled={busy} onClick={() => void answerCopy(offer.id, true)}>Accepter</button>
+          <button type="button" disabled={busy} onClick={() => void answerCopy(offer.id, false)}>Refuser</button>
+        </div>)}
+      </section>}
+      {incoming && !playerCards.length && <p>Aucune fiche joueur.</p>}
+      <ul className={styles.playerCards}>{visibleCards.map(({ player, key, share }) => {
+        const shared = share !== null;
         const open = radarPlayerId === key;
         return <li key={key} data-radar-open={open}>
         <div className={styles.cardIdentity}>
@@ -652,17 +736,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           <div>
             <div className={styles.cardName}>
               <strong>{playerName(player)}</strong>
-              {!shared && <span className={styles.cardGroupPicker}
-                title={group ? group.name : "Choisir un groupe"}>
-                <span aria-hidden="true" className={styles.cardGroupDot} style={{ backgroundColor: group?.color }}/>
-                <select aria-label={`Groupe de ${playerName(player)}`} value={group?.id ?? ""}
-                  disabled={busy} onChange={event => void assignGroup(player.id, event.target.value)}>
-                  <option value="">Aucun groupe</option>
-                  {playerGroups.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
-                </select>
-              </span>}
+              {!shared && <ScoutingGroupPicker groups={playerGroups} value={player.fields.scoutingGroup || ""}
+                playerName={playerName(player)} disabled={busy} onChange={groupId => void assignGroup(player.id, groupId)}/>}
             </div>
-            {shared && <p>Fiche reçue · Lecture seule</p>}
+            {share && <p>Fiche partagée · {share.can_edit ? "Collaboration" : "Lecture seule"}</p>}
             <p>{player.fields.naissance?.slice(0, 4) || "Année non renseignée"}</p>
             <p>{positionLabel(primaryPosition(player)) || "Poste principal non renseigné"}</p>
             {secondaryPositions(player).length > 0 && <p>Secondaires · {secondaryPositions(player).map(positionLabel).join(" / ")}</p>}
@@ -682,8 +759,12 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
               onClick={() => setRadarPlayerId(current => current === key ? "" : key)}>
               {open ? "Masquer" : "Profil"}
             </button>
-            {!shared && <><button type="button" disabled={busy} onClick={() => {setDraft(editablePlayer(player));setPanel("questionnaire");}}>Modifier</button>
-            <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button></>}</div>
+            {(!share || share.can_edit) && <button type="button" disabled={busy} onClick={() => {
+              setEditingShare(share);
+              setDraft(editablePlayer(player));
+              setPanel("questionnaire");
+            }}>Modifier</button>}
+            {!shared && <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button>}</div>
         </div>
       </li>;
       })}</ul>
