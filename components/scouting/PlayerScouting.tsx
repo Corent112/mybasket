@@ -25,7 +25,7 @@ const morphology = [
 ] as const;
 type Fields = Record<string, string>;
 type Player = { id: string; fields: Fields; positions: string[]; primaryPosition?: string; photo?: string };
-type Panel = "questionnaire" | "joueurs" | "ranking" | "received";
+type Panel = "questionnaire" | "joueurs" | "ranking";
 type PlayerGroup = { id: string; name: string; color: string };
 type ReceivedPlayer = { sender_id: string; player: Player };
 
@@ -235,6 +235,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [playerGroups, setPlayerGroups] = useState<PlayerGroup[]>([]);
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupColor, setNewGroupColor] = useState("#dc2626");
+  const [birthSort, setBirthSort] = useState("");
   const [received, setReceived] = useState<ReceivedPlayer[] | null>(null);
   const [panel, setPanel] = useState<Panel>("questionnaire");
   const [radarPlayerId, setRadarPlayerId] = useState("");
@@ -268,7 +269,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   }, [supabase, ownerId]);
 
   useEffect(() => {
-    if (panel !== "received") return;
+    if (panel !== "joueurs") return;
     let active = true;
     async function loadReceived() {
       const { data, error } = await supabase.rpc("received_scouting_players");
@@ -515,27 +516,24 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     </details>;
   }
 
+  const playerCards = panel === "joueurs" ? [
+    ...players.map(player => ({ player, key: player.id, shared: false })),
+    ...(received ?? []).map(({ sender_id, player }) => ({ player, key: sender_id + ":" + player.id, shared: true })),
+  ] : [];
+  if (birthSort) playerCards.sort((a, b) => {
+    const first = Number(a.player.fields.naissance?.slice(0, 4)) || 0;
+    const second = Number(b.player.fields.naissance?.slice(0, 4)) || 0;
+    if (!first || !second) return Number(!first) - Number(!second);
+    return birthSort === "recent" ? second - first : first - second;
+  });
+
   return <div className={styles.workspace}>
     <div className={styles.nav} role="group" aria-label="Scouting">
-      {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"], ["received", "Fiches reçues"]] as const).map(([id, label]) =>
-        <button type="button" key={id} aria-pressed={panel === id} disabled={photoBusy} onClick={() => {setPanel(id);setNotice("");if (id !== "received") setReceived(null);}}>{label}</button>)}
+      {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"]] as const).map(([id, label]) =>
+        <button type="button" key={id} aria-pressed={panel === id} disabled={photoBusy} onClick={() => {setPanel(id);setNotice("");if (id !== "joueurs") setReceived(null);}}>{label}</button>)}
     </div>
     {notice && <p className={styles.status} role="status">{notice}</p>}
     {!ready && !notice && <p>Chargement des fiches…</p>}
-    {ready && panel === "received" && <section>
-      <h3>Fiches reçues</h3>
-      {!received && !notice && <p>Chargement…</p>}
-      {received?.length === 0 && <p>Aucune fiche reçue.</p>}
-      <ul className={styles.playerCards}>{received?.map(({ sender_id, player }) =>
-        <li key={sender_id + player.id}>
-          <div className={styles.cardIdentity}><PlayerPhoto player={player}/><div>
-            <strong>{playerName(player)}</strong>
-            <p>{player.fields.club}</p>
-            <p>{positionLabel(primaryPosition(player))}</p>
-          </div></div>
-          <PlayerReport player={player} />
-        </li>)}</ul>
-    </section>}
     {ready && panel === "questionnaire" && <form onSubmit={save} className={styles.form}>
       {draft.id && <p className={styles.status}>Modification de {playerName(draft)}</p>}
       <section><h3>Identité</h3>
@@ -590,6 +588,11 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     </form>}
     {ready && panel === "joueurs" && <section>
       <div className={styles.heading}><h3>Fiches joueurs</h3><div className={styles.actions}>
+        <label>Trier par<select value={birthSort} onChange={event => setBirthSort(event.target.value)}>
+          <option value="">Ordre actuel</option>
+          <option value="recent">Année de naissance · récente d’abord</option>
+          <option value="oldest">Année de naissance · ancienne d’abord</option>
+        </select></label>
         <button type="button" disabled={busy} onClick={() => setShowImport(true)}>Importer un fichier</button>
         <button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button>
       </div></div>
@@ -605,39 +608,47 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         </form>
       </details>
       {showImport && <ScoutingRosterImport busy={busy} onImport={importPlayers} onClose={() => setShowImport(false)} />}
-      {!players.length && <p>Aucune fiche enregistrée.</p>}
-      <ul className={styles.playerCards}>{players.map(player => <li key={player.id} data-radar-open={radarPlayerId === player.id}>
+      {received && !playerCards.length && <p>Aucune fiche joueur.</p>}
+      <ul className={styles.playerCards}>{playerCards.map(({ player, key, shared }) => {
+        const group = shared ? undefined : playerGroups.find(row => row.id === player.fields.scoutingGroup);
+        const open = radarPlayerId === key;
+        return <li key={key} data-radar-open={open}>
         <div className={styles.cardIdentity}>
           <PlayerPhoto player={player} />
           <div>
-            <strong>{playerName(player)}</strong>
-            <GroupLabel group={playerGroups.find(group => group.id === player.fields.scoutingGroup)}/>
+            <div className={styles.cardName}>
+              <strong>{playerName(player)}</strong>
+              {group && <span className={styles.cardGroupDot} style={{ backgroundColor: group.color }}
+                role="img" aria-label={group.name} title={group.name}/>}
+            </div>
+            {shared && <p>Fiche reçue · Lecture seule</p>}
             <p>{player.fields.naissance?.slice(0, 4) || "Année non renseignée"}</p>
             <p>{positionLabel(primaryPosition(player)) || "Poste principal non renseigné"}</p>
             {secondaryPositions(player).length > 0 && <p>Secondaires · {secondaryPositions(player).map(positionLabel).join(" / ")}</p>}
             {player.fields.club && <p>{player.fields.club}</p>}
           </div>
         </div>
-        {radarPlayerId === player.id && <div id={`scouting-radar-${player.id}`}><ScoutingRadar fields={player.fields}/><div className={styles.actions}><PlayerReport player={player}/></div>
-          <label>Groupe<select disabled={busy} value={player.fields.scoutingGroup || ""} onChange={event => {
+        {open && <div><ScoutingRadar fields={player.fields}/><div className={styles.actions}><PlayerReport player={player}/></div>
+          {!shared && <><label>Groupe<select disabled={busy} value={player.fields.scoutingGroup || ""} onChange={event => {
             const scoutingGroup = event.target.value;
             void persist(players.map(row => row.id === player.id ? { ...row, fields: { ...row.fields, scoutingGroup } } : row));
           }}><option value="">Aucun groupe</option>
             {playerGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
           </select></label>
-          <ScoutingShare key={player.id} ownerId={ownerId} playerId={player.id}/>
+          <ScoutingShare key={player.id} ownerId={ownerId} playerId={player.id}/></>}
         </div>}
         <div className={styles.cardFooter}>
           {player.fields.verdict && <span>{player.fields.verdict}</span>}
           <div className={styles.actions}>
-            <button type="button" aria-expanded={radarPlayerId === player.id}
-              onClick={() => setRadarPlayerId(current => current === player.id ? "" : player.id)}>
-              {radarPlayerId === player.id ? "Masquer" : "Profil"}
+            <button type="button" aria-expanded={open}
+              onClick={() => setRadarPlayerId(current => current === key ? "" : key)}>
+              {open ? "Masquer" : "Profil"}
             </button>
-            <button type="button" disabled={busy} onClick={() => {setDraft(editablePlayer(player));setPanel("questionnaire");}}>Modifier</button>
-            <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button></div>
+            {!shared && <><button type="button" disabled={busy} onClick={() => {setDraft(editablePlayer(player));setPanel("questionnaire");}}>Modifier</button>
+            <button type="button" disabled={busy} onClick={() => void remove(player)}>Supprimer</button></>}</div>
         </div>
-      </li>)}</ul>
+      </li>;
+      })}</ul>
     </section>}
     {ready && panel === "ranking" && <div className={styles.rankingLayout}>
       <section>

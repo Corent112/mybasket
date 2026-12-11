@@ -96,3 +96,6 @@
 .workspace details > summary { cursor:pointer; color:#6b1a2c; font-weight:700; margin:8px 0; }
 .workspace details form { align-items:end; margin:8px 0; }
 .workspace input[type=color] { width:54px; padding:3px; min-height:34px; }
+.cardIdentity > div:last-child { flex:1; min-width:0; }
+.cardName { display:flex; align-items:baseline; justify-content:space-between; gap:5px; }
+.cardGroupDot { display:inline-block; width:12px; height:12px; flex:none; border-radius:50%; }
