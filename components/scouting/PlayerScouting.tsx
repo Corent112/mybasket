@@ -122,6 +122,11 @@ export function reorderVisible(players: Player[], visible: Player[], from: strin
   return players.map(player => visibleIds.has(player.id) ? reordered[index++] : player);
 }
 
+function birthYear(player: Player) {
+  const year = player.fields.naissance?.slice(0, 4) ?? "";
+  return /^\d{4}$/.test(year) ? year : "";
+}
+
 function playerName(player: Player) {
   return [player.fields.prenom, player.fields.nom].filter(Boolean).join(" ");
 }
@@ -235,7 +240,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [playerGroups, setPlayerGroups] = useState<PlayerGroup[]>([]);
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupColor, setNewGroupColor] = useState("#dc2626");
-  const [birthSort, setBirthSort] = useState("");
+  const [birthYearFilter, setBirthYearFilter] = useState("");
   const [received, setReceived] = useState<ReceivedPlayer[] | null>(null);
   const [panel, setPanel] = useState<Panel>("questionnaire");
   const [radarPlayerId, setRadarPlayerId] = useState("");
@@ -294,6 +299,29 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       setNewGroupName("");
       setNewGroupColor("#16a34a");
       setNotice("Groupe créé.");
+    }
+  }
+
+  async function removeGroup(group: PlayerGroup) {
+    if (busy || !window.confirm(`Supprimer « ${group.name} » et le retirer des fiches associées ?`)) return;
+    function clearGroup(player: Player): Player {
+      return player.fields.scoutingGroup === group.id
+        ? { ...player, fields: { ...player.fields, scoutingGroup: "" } }
+        : player;
+    }
+    if (await persist(players.map(clearGroup), playerGroups.filter(row => row.id !== group.id))) {
+      setDraft(clearGroup);
+      setNotice("Groupe supprimé.");
+    }
+  }
+
+  async function assignGroup(playerId: string, scoutingGroup: string) {
+    if (await persist(players.map(player => player.id === playerId
+      ? { ...player, fields: { ...player.fields, scoutingGroup } }
+      : player))) {
+      setDraft(current => current.id === playerId
+        ? { ...current, fields: { ...current.fields, scoutingGroup } }
+        : current);
     }
   }
 
@@ -520,12 +548,12 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     ...players.map(player => ({ player, key: player.id, shared: false })),
     ...(received ?? []).map(({ sender_id, player }) => ({ player, key: sender_id + ":" + player.id, shared: true })),
   ] : [];
-  if (birthSort) playerCards.sort((a, b) => {
-    const first = Number(a.player.fields.naissance?.slice(0, 4)) || 0;
-    const second = Number(b.player.fields.naissance?.slice(0, 4)) || 0;
-    if (!first || !second) return Number(!first) - Number(!second);
-    return birthSort === "recent" ? second - first : first - second;
-  });
+  const availableYears = [...new Set(playerCards.map(({ player }) => birthYear(player)).filter(Boolean))].sort();
+  const yearFilter = availableYears.includes(birthYearFilter) ? birthYearFilter : "";
+  const visibleCards = yearFilter
+    ? playerCards.filter(({ player }) => birthYear(player) === yearFilter)
+    : playerCards;
+
 
   return <div className={styles.workspace}>
     <div className={styles.nav} role="group" aria-label="Scouting">
@@ -588,17 +616,23 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     </form>}
     {ready && panel === "joueurs" && <section>
       <div className={styles.heading}><h3>Fiches joueurs</h3><div className={styles.actions}>
-        <label>Trier par<select value={birthSort} onChange={event => setBirthSort(event.target.value)}>
-          <option value="">Ordre actuel</option>
-          <option value="recent">Année de naissance · récente d’abord</option>
-          <option value="oldest">Année de naissance · ancienne d’abord</option>
+        <label>Année de naissance<select value={yearFilter} onChange={event => {
+          setBirthYearFilter(event.target.value);
+          setRadarPlayerId("");
+        }}>
+          <option value="">Toutes les années</option>
+          {availableYears.map(value => <option key={value} value={value}>{value}</option>)}
         </select></label>
         <button type="button" disabled={busy} onClick={() => setShowImport(true)}>Importer un fichier</button>
         <button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button>
       </div></div>
       <details>
         <summary>Groupes</summary>
-        <div className={styles.actions}>{playerGroups.map(group => <GroupLabel key={group.id} group={group}/>)}</div>
+        <div className={styles.actions}>{playerGroups.map(group => <div key={group.id} className={styles.actions}>
+          <GroupLabel group={group}/>
+          <button type="button" disabled={busy} aria-label={`Supprimer le groupe ${group.name}`}
+            onClick={() => void removeGroup(group)}>Supprimer</button>
+        </div>)}</div>
         <form className={styles.actions} onSubmit={addGroup}>
           <label>Nom du groupe<input required maxLength={48} placeholder="Groupe 1" value={newGroupName}
             onChange={event => setNewGroupName(event.target.value)}/></label>
@@ -609,7 +643,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       </details>
       {showImport && <ScoutingRosterImport busy={busy} onImport={importPlayers} onClose={() => setShowImport(false)} />}
       {received && !playerCards.length && <p>Aucune fiche joueur.</p>}
-      <ul className={styles.playerCards}>{playerCards.map(({ player, key, shared }) => {
+      <ul className={styles.playerCards}>{visibleCards.map(({ player, key, shared }) => {
         const group = shared ? undefined : playerGroups.find(row => row.id === player.fields.scoutingGroup);
         const open = radarPlayerId === key;
         return <li key={key} data-radar-open={open}>
@@ -618,8 +652,15 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           <div>
             <div className={styles.cardName}>
               <strong>{playerName(player)}</strong>
-              {group && <span className={styles.cardGroupDot} style={{ backgroundColor: group.color }}
-                role="img" aria-label={group.name} title={group.name}/>}
+              {!shared && <span className={styles.cardGroupPicker}
+                title={group ? group.name : "Choisir un groupe"}>
+                <span aria-hidden="true" className={styles.cardGroupDot} style={{ backgroundColor: group?.color }}/>
+                <select aria-label={`Groupe de ${playerName(player)}`} value={group?.id ?? ""}
+                  disabled={busy} onChange={event => void assignGroup(player.id, event.target.value)}>
+                  <option value="">Aucun groupe</option>
+                  {playerGroups.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+                </select>
+              </span>}
             </div>
             {shared && <p>Fiche reçue · Lecture seule</p>}
             <p>{player.fields.naissance?.slice(0, 4) || "Année non renseignée"}</p>
@@ -629,10 +670,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           </div>
         </div>
         {open && <div><ScoutingRadar fields={player.fields}/><div className={styles.actions}><PlayerReport player={player}/></div>
-          {!shared && <><label>Groupe<select disabled={busy} value={player.fields.scoutingGroup || ""} onChange={event => {
-            const scoutingGroup = event.target.value;
-            void persist(players.map(row => row.id === player.id ? { ...row, fields: { ...row.fields, scoutingGroup } } : row));
-          }}><option value="">Aucun groupe</option>
+          {!shared && <><label>Groupe<select disabled={busy} value={player.fields.scoutingGroup || ""} onChange={event => void assignGroup(player.id, event.target.value)}><option value="">Aucun groupe</option>
             {playerGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
           </select></label>
           <ScoutingShare key={player.id} ownerId={ownerId} playerId={player.id}/></>}

@@ -97,5 +97,8 @@
 .workspace details form { align-items:end; margin:8px 0; }
 .workspace input[type=color] { width:54px; padding:3px; min-height:34px; }
 .cardIdentity > div:last-child { flex:1; min-width:0; }
-.cardName { display:flex; align-items:baseline; justify-content:space-between; gap:5px; }
-.cardGroupDot { display:inline-block; width:12px; height:12px; flex:none; border-radius:50%; }
+.cardName { display:flex; align-items:flex-start; justify-content:space-between; gap:4px; }
+.cardGroupPicker { position:relative; flex:none; display:grid; place-items:center; width:24px; height:24px; }
+.cardGroupDot { width:16px; height:16px; border:1px solid #6b555e; border-radius:50%; }
+.cardGroupPicker select { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; padding:0; }
+.cardGroupPicker:focus-within { outline:2px solid #6b1a2c; border-radius:6px; }
