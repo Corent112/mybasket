@@ -91,3 +91,8 @@
 }
 .cardFooter .actions { display:grid; grid-template-columns: .95fr 1fr 1.18fr; gap:4px; width:min(100%,300px); container-type:inline-size; }
 .cardFooter .actions button { padding:5px 1px; min-width:0; font-size:min(12px,5.25cqi); white-space:nowrap; }
+.groupLabel { display:flex; align-items:center; gap:5px; font-size:.8rem; color:#4f2635; margin-top:3px; }
+.groupLabel > span { width:10px; height:10px; border:1px solid #0003; border-radius:50%; flex:none; }
+.workspace details > summary { cursor:pointer; color:#6b1a2c; font-weight:700; margin:8px 0; }
+.workspace details form { align-items:end; margin:8px 0; }
+.workspace input[type=color] { width:54px; padding:3px; min-height:34px; }

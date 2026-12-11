@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent
 import { createClient } from "@/lib/supabase/client";
 import ScoutingRosterImport, { type ScoutingImportCandidate } from "./ScoutingRosterImport";
 import { normalizeScoutingText } from "@/lib/scouting-roster-import";
+import ScoutingShare from "./ScoutingShare";
 import styles from "./PlayerScouting.module.css";
 
 const groups = [
@@ -24,7 +25,16 @@ const morphology = [
 ] as const;
 type Fields = Record<string, string>;
 type Player = { id: string; fields: Fields; positions: string[]; primaryPosition?: string; photo?: string };
-type Panel = "questionnaire" | "joueurs" | "ranking";
+type Panel = "questionnaire" | "joueurs" | "ranking" | "received";
+type PlayerGroup = { id: string; name: string; color: string };
+type ReceivedPlayer = { sender_id: string; player: Player };
+
+function GroupLabel({ group }: { group?: PlayerGroup }) {
+  if (!group) return null;
+  return <span className={styles.groupLabel}>
+    <span aria-hidden="true" style={{ backgroundColor: group.color }} />{group.name}
+  </span>;
+}
 const blank: Player = { id: "", fields: {}, positions: [] };
 
 function ratingValue(value: string | undefined) {
@@ -222,6 +232,10 @@ function PlayerReport({ player }: { player: Player }) {
 export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const supabase = useMemo(() => createClient(), []);
   const [players, setPlayers] = useState<Player[]>([]);
+  const [playerGroups, setPlayerGroups] = useState<PlayerGroup[]>([]);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupColor, setNewGroupColor] = useState("#dc2626");
+  const [received, setReceived] = useState<ReceivedPlayer[] | null>(null);
   const [panel, setPanel] = useState<Panel>("questionnaire");
   const [radarPlayerId, setRadarPlayerId] = useState("");
   const [draft, setDraft] = useState<Player>(blank);
@@ -241,10 +255,11 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     let active = true;
     const load = async () => {
       const { data, error } = await supabase.from("player_scouting_workspaces")
-        .select("players, revision").eq("owner_id", ownerId).maybeSingle();
+        .select("players, groups, revision").eq("owner_id", ownerId).maybeSingle();
       if (!active) return;
       if (error) { setNotice("Impossible de charger les fiches de scouting."); return; }
       setPlayers((data?.players ?? []) as Player[]);
+      setPlayerGroups((data?.groups ?? []) as PlayerGroup[]);
       setRevision(data?.revision ?? null);
       setReady(true);
     };
@@ -252,11 +267,40 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     return () => { active = false; };
   }, [supabase, ownerId]);
 
+  useEffect(() => {
+    if (panel !== "received") return;
+    let active = true;
+    async function loadReceived() {
+      const { data, error } = await supabase.rpc("received_scouting_players");
+      if (!active) return;
+      if (error) setNotice("Impossible de charger les fiches reçues.");
+      setReceived(error ? null : data as ReceivedPlayer[]);
+    }
+    void loadReceived();
+    return () => { active = false; };
+  }, [panel, supabase]);
+
+  async function addGroup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const name = newGroupName.trim();
+    if (!name) return;
+    if (playerGroups.some(group => group.name.toLowerCase() === name.toLowerCase())) {
+      setNotice("Ce groupe existe déjà.");
+      return;
+    }
+    const group = { id: crypto.randomUUID(), name, color: newGroupColor };
+    if (await persist(players, [...playerGroups, group])) {
+      setNewGroupName("");
+      setNewGroupColor("#16a34a");
+      setNotice("Groupe créé.");
+    }
+  }
+
   function change(field: string, value: string) {
     setDraft(current => ({ ...current, fields: { ...current.fields, [field]: value } }));
   }
 
-  async function persist(next: Player[]) {
+  async function persist(next: Player[], nextGroups = playerGroups) {
     if (!ready || writing.current) return false;
     writing.current = true;
     setBusy(true);
@@ -265,8 +309,8 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       const nextRevision = (revision ?? 0) + 1;
       const table = supabase.from("player_scouting_workspaces");
       const result = await (revision === null
-        ? table.insert({ owner_id: ownerId, players: next, revision: nextRevision })
-        : table.update({ players: next, revision: nextRevision }).eq("owner_id", ownerId).eq("revision", revision))
+        ? table.insert({ owner_id: ownerId, players: next, groups: nextGroups, revision: nextRevision })
+        : table.update({ players: next, groups: nextGroups, revision: nextRevision }).eq("owner_id", ownerId).eq("revision", revision))
         .select("revision").maybeSingle();
       if (result.error || !result.data) {
         setNotice(result.error && result.error.code !== "23505"
@@ -275,6 +319,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         return false;
       }
       setPlayers(next);
+      setPlayerGroups(nextGroups);
       setRevision(nextRevision);
       return true;
     } catch {
@@ -472,11 +517,25 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
 
   return <div className={styles.workspace}>
     <div className={styles.nav} role="group" aria-label="Scouting">
-      {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"]] as const).map(([id, label]) =>
-        <button type="button" key={id} aria-pressed={panel === id} disabled={photoBusy} onClick={() => {setPanel(id);setNotice("");}}>{label}</button>)}
+      {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"], ["received", "Fiches reçues"]] as const).map(([id, label]) =>
+        <button type="button" key={id} aria-pressed={panel === id} disabled={photoBusy} onClick={() => {setPanel(id);setNotice("");if (id !== "received") setReceived(null);}}>{label}</button>)}
     </div>
     {notice && <p className={styles.status} role="status">{notice}</p>}
     {!ready && !notice && <p>Chargement des fiches…</p>}
+    {ready && panel === "received" && <section>
+      <h3>Fiches reçues</h3>
+      {!received && !notice && <p>Chargement…</p>}
+      {received?.length === 0 && <p>Aucune fiche reçue.</p>}
+      <ul className={styles.playerCards}>{received?.map(({ sender_id, player }) =>
+        <li key={sender_id + player.id}>
+          <div className={styles.cardIdentity}><PlayerPhoto player={player}/><div>
+            <strong>{playerName(player)}</strong>
+            <p>{player.fields.club}</p>
+            <p>{positionLabel(primaryPosition(player))}</p>
+          </div></div>
+          <PlayerReport player={player} />
+        </li>)}</ul>
+    </section>}
     {ready && panel === "questionnaire" && <form onSubmit={save} className={styles.form}>
       {draft.id && <p className={styles.status}>Modification de {playerName(draft)}</p>}
       <section><h3>Identité</h3>
@@ -495,6 +554,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           max={key === "maillot" ? 99 : undefined} value={draft.fields[key] || ""} onChange={e => change(key, e.target.value)}/>
           {key === "naissance" && quarter && <output>Trimestre {quarter}</output>}</label>)}
       </div>
+      <label>Groupe<select value={draft.fields.scoutingGroup || ""} onChange={event => change("scoutingGroup", event.target.value)}>
+        <option value="">Aucun groupe</option>
+        {playerGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+      </select></label>
       <fieldset><legend>Poste principal</legend><div className={styles.choices}>{positions.map(post =>
         <label key={post}><input type="radio" name="scouting-primary-position" checked={primaryPosition(draft) === post} onChange={() =>
           setDraft(current => ({ ...current, primaryPosition: post, positions: [...new Set([post, ...secondaryPositions(current)])] }))
@@ -530,6 +593,17 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         <button type="button" disabled={busy} onClick={() => setShowImport(true)}>Importer un fichier</button>
         <button type="button" disabled={busy} onClick={() => {setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button>
       </div></div>
+      <details>
+        <summary>Groupes</summary>
+        <div className={styles.actions}>{playerGroups.map(group => <GroupLabel key={group.id} group={group}/>)}</div>
+        <form className={styles.actions} onSubmit={addGroup}>
+          <label>Nom du groupe<input required maxLength={48} placeholder="Groupe 1" value={newGroupName}
+            onChange={event => setNewGroupName(event.target.value)}/></label>
+          <label>Couleur du rond<input type="color" value={newGroupColor}
+            onChange={event => setNewGroupColor(event.target.value)}/></label>
+          <button type="submit" disabled={busy}>Créer le groupe</button>
+        </form>
+      </details>
       {showImport && <ScoutingRosterImport busy={busy} onImport={importPlayers} onClose={() => setShowImport(false)} />}
       {!players.length && <p>Aucune fiche enregistrée.</p>}
       <ul className={styles.playerCards}>{players.map(player => <li key={player.id} data-radar-open={radarPlayerId === player.id}>
@@ -537,13 +611,22 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           <PlayerPhoto player={player} />
           <div>
             <strong>{playerName(player)}</strong>
+            <GroupLabel group={playerGroups.find(group => group.id === player.fields.scoutingGroup)}/>
             <p>{player.fields.naissance?.slice(0, 4) || "Année non renseignée"}</p>
             <p>{positionLabel(primaryPosition(player)) || "Poste principal non renseigné"}</p>
             {secondaryPositions(player).length > 0 && <p>Secondaires · {secondaryPositions(player).map(positionLabel).join(" / ")}</p>}
             {player.fields.club && <p>{player.fields.club}</p>}
           </div>
         </div>
-        {radarPlayerId === player.id && <div id={`scouting-radar-${player.id}`}><ScoutingRadar fields={player.fields}/><PlayerReport player={player}/></div>}
+        {radarPlayerId === player.id && <div id={`scouting-radar-${player.id}`}><ScoutingRadar fields={player.fields}/><div className={styles.actions}><PlayerReport player={player}/></div>
+          <label>Groupe<select disabled={busy} value={player.fields.scoutingGroup || ""} onChange={event => {
+            const scoutingGroup = event.target.value;
+            void persist(players.map(row => row.id === player.id ? { ...row, fields: { ...row.fields, scoutingGroup } } : row));
+          }}><option value="">Aucun groupe</option>
+            {playerGroups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+          </select></label>
+          <ScoutingShare key={player.id} ownerId={ownerId} playerId={player.id}/>
+        </div>}
         <div className={styles.cardFooter}>
           {player.fields.verdict && <span>{player.fields.verdict}</span>}
           <div className={styles.actions}>
