@@ -111,3 +111,7 @@
 .workspace button.grip { background:#f7ecf0; user-select:none; }
 .grip span { font-size:1.2em; }
 .reportActions form { margin-top:8px; align-items:end; }
+.rankingPortrait { position:relative; flex:none; margin-right:4px; }
+.rankingPortrait .playerPhoto { width:46px; height:46px; border-radius:50%; font-size:.9rem; }
+.rankBadge { position:absolute; right:-5px; bottom:-3px; min-width:21px; height:21px; display:grid; place-items:center; box-sizing:border-box; padding:0 3px; border:2px solid #fff; border-radius:12px; background:#6b1a2c; color:#fff; font-size:.72rem; font-weight:750; font-variant-numeric:tabular-nums; }
+.rankingYears { max-width:100%; }

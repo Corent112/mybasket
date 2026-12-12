@@ -116,7 +116,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [notice, setNotice] = useState("");
-  const [year, setYear] = useState<string | null>(null);
+  const [rankingYears, setRankingYears] = useState<string[] | null>(null);
   const [showFullRanking, setShowFullRanking] = useState(false);
   const [dragTarget, setDragTarget] = useState("");
   const [draggedPlayerId, setDraggedPlayerId] = useState("");
@@ -453,12 +453,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     window.setTimeout(() => URL.revokeObjectURL(uri), 2000);
   }
 
-  const years = [...new Set(players.flatMap(player => {
-    const value = player.fields.naissance?.slice(0, 4);
-    return value ? [value] : [];
-  }))].sort().reverse();
-  const selectedYear = year === "" ? "" : year && years.includes(year) ? year : years[0] ?? "";
-  const visible = players.filter(player => !selectedYear || player.fields.naissance?.startsWith(selectedYear + "-"));
+  const years = [...new Set(players.map(birthYear).filter(Boolean))].sort().reverse();
+  const selectedYears = rankingYears === null ? years.slice(0, 1) : years.filter(year => rankingYears.includes(year));
+  const rankingScope = selectedYears.length ? selectedYears.join(" + ") : "Toutes générations";
+  const visible = selectedYears.length ? players.filter(player => selectedYears.includes(birthYear(player))) : players;
   const rankingRows = showFullRanking ? visible : visible.slice(0, 10);
   const draggedPlayerIndex = rankingRows.findIndex(row => row.id === draggedPlayerId);
   const positionColumns = positions.map(post => visible.filter(player => player.positions.includes(post)));
@@ -696,12 +694,25 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     {ready && panel === "ranking" && <div className={styles.rankingLayout}>
       <section>
         <div className={styles.heading}>
-          <h3>{showFullRanking ? "Classement complet" : "Top 10"}{selectedYear ? ` · Génération ${selectedYear}` : " · Toutes générations"}</h3>
-          <label>Génération<select value={selectedYear} onChange={event => {
-            setYear(event.target.value);
-            setShowFullRanking(false);
-          }}><option value="">Toutes les générations</option>
-            {years.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+          <h3>{showFullRanking ? "Classement complet" : "Top 10"} · {rankingScope}</h3>
+          {years.length > 0 && <details className={styles.rankingYears}>
+            <summary>Années de naissance · {selectedYears.length ? selectedYears.join(", ") : "Toutes"}</summary>
+            <button type="button" aria-pressed={!selectedYears.length} onClick={() => {
+              setRankingYears([]);
+              setShowFullRanking(false);
+              endDrag(false);
+            }}>Toutes les générations</button>
+            <fieldset>
+              <legend>Choisir une ou plusieurs années</legend>
+              <div className={styles.choices}>{years.map(year => <label key={year}>
+                <input type="checkbox" checked={selectedYears.includes(year)} onChange={event => {
+                  setRankingYears(event.target.checked ? [...selectedYears, year] : selectedYears.filter(value => value !== year));
+                  setShowFullRanking(false);
+                  endDrag(false);
+                }}/><span>{year}</span>
+              </label>)}</div>
+            </fieldset>
+          </details>}
         </div>
         {!visible.length && <p>Aucun joueur pour cette sélection.</p>}
         {visible.length > 1 && <p className={styles.help}>
@@ -711,7 +722,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           const target = player.id === dragTarget && draggedPlayerIndex !== index && draggedPlayerIndex >= 0;
           return <li key={player.id} data-scout-rank={player.id} data-dragging={player.id === draggedPlayerId}
             data-insert={target ? (index < draggedPlayerIndex ? "before" : "after") : undefined}>
-        <div className={styles.identity}><span className={styles.rank}>{index + 1}</span><div><strong>{playerName(player)}</strong>
+        <div className={styles.identity}><div className={styles.rankingPortrait}>
+          <PlayerPhoto player={player}/>
+          <span className={styles.rankBadge} aria-label={`Rang ${index + 1}`}>{index + 1}</span>
+        </div><div><strong>{playerName(player)}</strong>
           <p>{[player.fields.naissance?.slice(0, 4), [primaryPosition(player), ...secondaryPositions(player)].filter(Boolean).map(positionLabel).join(" / "), player.fields.club].filter(Boolean).join(" · ")}</p></div></div>
         <div className={styles.actions}>
           <button type="button" className={styles.grip} disabled={busy || rankingRows.length < 2}
@@ -732,10 +746,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         {showFullRanking ? "Afficher le Top 10" : `Afficher les ${visible.length} joueurs`}
       </button>}
       </section>
-      {selectedYear && <section>
-        <h3>Classement par poste · {selectedYear}</h3>
-        <div className={styles.positionTableScroll} tabIndex={0} role="region" aria-label={`Classement par poste de la génération ${selectedYear}`}>
-          <table className={styles.positionTable} aria-label={`Classement par poste · ${selectedYear}`}>
+      {visible.length > 0 && <section>
+        <h3>Classement par poste · {rankingScope}</h3>
+        <div className={styles.positionTableScroll} tabIndex={0} role="region" aria-label={`Classement par poste · ${rankingScope}`}>
+          <table className={styles.positionTable} aria-label={`Classement par poste · ${rankingScope}`}>
             <thead><tr><th scope="col">Rang</th>{positions.map(post =>
               <th scope="col" key={post}>Poste {post}<small>{positionLabel(post)}</small></th>)}</tr></thead>
             <tbody>{Array.from({ length: tableRows }, (_, rank) => <tr key={rank}>
@@ -744,7 +758,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
                 const player = column[rank];
                 const secondary = player && primaryPosition(player) !== positions[index];
                 return <td key={positions[index]} data-secondary={Boolean(secondary)}>
-                  {player ? <>{playerName(player)}{secondary && <small>Secondaire</small>}</> : <span className={styles.emptyCell}>—</span>}
+                  {player ? <>{playerName(player)}{selectedYears.length !== 1 && birthYear(player) && <small>{birthYear(player)}</small>}{secondary && <small>Secondaire</small>}</> : <span className={styles.emptyCell}>—</span>}
                 </td>;
               })}
             </tr>)}</tbody>
