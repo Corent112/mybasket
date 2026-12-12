@@ -30,7 +30,6 @@
 .note summary { cursor:pointer; color:#6b1a2c; font-weight:650; }
 .list { display:grid; gap:8px; padding:0; list-style:none; }
 .list li { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; border:1px solid #eadfd9; padding:9px; border-radius:9px; }
-.list li[data-target=true] { background:#fcf1da; border-color:#d4a24c; }
 .list p { margin:3px 0; font-size:.85rem; color:#6b555e; }
 .identity { display:flex; align-items:center; gap:8px; min-width:0; overflow-wrap:anywhere; }
 .workspace button.grip { min-height:40px; touch-action:none; cursor:grab; }
@@ -104,3 +103,15 @@
 .workspace .groupOptions button { display:flex; align-items:center; gap:6px; text-align:left; overflow-wrap:anywhere; }
 .workspace fieldset.questionnaireFields { display:grid; gap:12px; margin:0; }
 .profileToolbar { margin-bottom:12px; }
+.list li[data-scout-rank] { position:relative; }
+.list li[data-dragging=true] { border-style:dashed; background:#f7ecf0; border-color:#6b1a2c; }
+.list li[data-insert]::after { content:""; position:absolute; left:0; right:0; height:4px; background:#6b1a2c; border-radius:4px; pointer-events:none; }
+.list li[data-insert=before]::after { top:-6px; }
+.list li[data-insert=after]::after { bottom:-6px; }
+.workspace button.grip { background:#f7ecf0; user-select:none; }
+.grip span { font-size:1.2em; }
+.reportActions form { margin-top:8px; align-items:end; }
+.rankingPortrait { position:relative; flex:none; margin-right:4px; }
+.rankingPortrait .playerPhoto { width:46px; height:46px; border-radius:50%; font-size:.9rem; }
+.rankBadge { position:absolute; right:-5px; bottom:-3px; min-width:21px; height:21px; display:grid; place-items:center; box-sizing:border-box; padding:0 3px; border:2px solid #fff; border-radius:12px; background:#6b1a2c; color:#fff; font-size:.72rem; font-weight:750; font-variant-numeric:tabular-nums; }
+.rankingYears { max-width:100%; }

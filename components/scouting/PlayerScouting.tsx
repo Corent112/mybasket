@@ -8,24 +8,12 @@ import ScoutingGroupPicker from "./ScoutingGroupPicker";
 import ScoutingShare from "./ScoutingShare";
 import styles from "./PlayerScouting.module.css";
 
-const groups = [
-  ["ath", "Évaluation athlétique", ["Vitesse / Explosivité (premier pas)", "Agilité / Coordination / Appuis", "Détente / Puissance au contact"]],
-  ["tech", "Profil technique", ["Tir extérieur (3 pts)", "Tir mi-distance / Floater", "Dribble / Création 1c1", "Finition au cercle (main faible / contact)", "Vision du jeu / Qualité de passe", "Jeu sans ballon (coupes, démarquage)", "Rebond (offensif / défensif)", "Défense sur l’homme (pression balle)", "Polyvalence défensive"]],
-  ["mental", "Mental et attitude", ["Intensité / Combativité", "Langage corporel / Réaction à l’erreur", "QI Basket (choix de tirs, lecture)"]],
-] as const;
-const positions = ["1", "2", "3", "4", "5"];
-const positionNames = ["Meneur", "Arrière", "Ailier", "Ailier fort", "Pivot"];
-const identity = [
-  ["nom", "Nom"], ["prenom", "Prénom"], ["naissance", "Date de naissance"], ["club", "Club actuel"],
-  ["maillot", "Numéro de maillot"], ["taille", "Taille (cm)"], ["poids", "Poids (kg)"], ["envergure", "Envergure (cm)"],
-] as const;
-const morphology = [
-  ["morphotype", "Morphotype", ["Longiligne / Fin", "Athlétique / Équilibré", "Massif / Puissant"]],
-  ["stade", "Stade pubertaire estimé", ["Pré-pubère", "En cours de pic de croissance", "Post-pubère"]],
-  ["croissance", "Projection de croissance", ["Forte marge attendue", "Marge modérée", "Proche de la taille adulte"]],
-] as const;
-type Fields = Record<string, string>;
-type Player = { id: string; fields: Fields; positions: string[]; primaryPosition?: string; photo?: string };
+import PlayerReport from "./PlayerReport";
+import {
+  groups, positions, identity, morphology, average, formatRating, scoutingRadar, radarPoint,
+  playerName, primaryPosition, secondaryPositions, positionLabel, type Fields, type Player,
+} from "@/lib/scouting-player";
+
 type Panel = "questionnaire" | "joueurs" | "ranking";
 type PlayerGroup = { id: string; name: string; color: string };
 type ReceivedPlayer = { sender_id: string; player: Player; can_edit: boolean; revision: number };
@@ -38,42 +26,6 @@ function GroupLabel({ group, count }: { group: PlayerGroup; count: number }) {
   </span>;
 }
 const blank: Player = { id: "", fields: {}, positions: [] };
-
-function ratingValue(value: string | undefined) {
-  const number = Number(value);
-  return number >= 1 && number <= 5 ? number : null;
-}
-
-function categoryAverage(fields: Fields, key: string, count: number) {
-  const values = Array.from({ length: count }, (_, index) => ratingValue(fields[key + index]))
-    .filter((value): value is number => value !== null);
-  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-}
-
-function formatRating(value: number | null) {
-  return value === null ? "" : value.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
-}
-
-function average(fields: Fields, key: string, count: number) {
-  return formatRating(categoryAverage(fields, key, count));
-}
-
-function scoutingRadar(fields: Fields) {
-  const categories = ["Athlétique", "Technique", "Mental"];
-  return [
-    ...groups.map(([key, , criteria], index) => ({
-      label: categories[index], score: categoryAverage(fields, key, criteria.length),
-    })),
-    { label: "Niveau immédiat", score: ratingValue(fields.niveau) },
-    { label: "Potentiel à 2–3 ans", score: ratingValue(fields.potentiel) },
-  ];
-}
-
-const radarPoint = (index: number, score: number) => {
-  const angle = 2 * Math.PI * index / 5 - Math.PI / 2;
-  const radius = 86 * score / 5;
-  return { x: 175 + Math.cos(angle) * radius, y: 112 + Math.sin(angle) * radius };
-};
 
 function ScoutingRadar({ fields }: { fields: Fields }) {
   const axes = scoutingRadar(fields);
@@ -129,22 +81,6 @@ function birthYear(player: Player) {
   return /^\d{4}$/.test(year) ? year : "";
 }
 
-function playerName(player: Player) {
-  return [player.fields.prenom, player.fields.nom].filter(Boolean).join(" ");
-}
-
-function primaryPosition(player: Player) {
-  return player.primaryPosition ?? player.positions[0] ?? "";
-}
-
-function secondaryPositions(player: Player) {
-  return player.positions.filter(post => post !== primaryPosition(player));
-}
-
-function positionLabel(post: string) {
-  return positionNames[Number(post) - 1] || "";
-}
-
 function editablePlayer(player: Player): Player {
   if (player.fields.prenom !== undefined) return player;
   const [prenom, ...surname] = (player.fields.nom || "").trim().split(/\s+/);
@@ -156,84 +92,6 @@ function PlayerPhoto({ player }: { player: Player }) {
   return <div className={styles.playerPhoto} aria-hidden="true">
     {player.photo ? <img src={player.photo} alt="" loading="lazy" /> : <span>{initials || "–"}</span>}
   </div>;
-}
-
-function PlayerReport({ player }: { player: Player }) {
-  const source = useRef<HTMLElement>(null);
-  const f = player.fields;
-  const month = Number(f.naissance?.slice(5, 7));
-  const birth = month ? f.naissance.split("-").reverse().join("/") + " · T" + Math.ceil(month / 3) : "";
-  function preview() {
-    if (!source.current) return;
-    const popup = window.open("", "_blank");
-    if (!popup) return window.alert("Autorise les fenêtres contextuelles pour ouvrir le rapport.");
-    popup.opener = null;
-    const doc = popup.document;
-    doc.title = "Scouting - " + playerName(player);
-    doc.documentElement.lang = "fr";
-    const viewport = doc.createElement("meta");
-    viewport.name = "viewport";
-    viewport.content = "width=device-width, initial-scale=1";
-    const css = doc.createElement("style");
-    css.textContent = `
-      @page {size:A4; margin:12mm}
-      body{margin:0 auto;padding:16px;max-width:740px;font:14px/1.35 Arial,sans-serif;color:#301f24;overflow-wrap:anywhere}
-      button{background:#6b1a2c;color:white;border:0;border-radius:8px;padding:12px;cursor:pointer;margin-bottom:16px}
-      header{display:flex;align-items:center;gap:16px;border-bottom:3px solid #d4a24c;padding-bottom:8px}
-      img{width:90px;height:100px;object-fit:cover;border-radius:8px}
-      h1,h2,b,dd{color:#6b1a2c;margin:0}
-      h1{font-size:1.6em}
-      h2{font-size:1.14em;border-bottom:1px solid #dacacf;margin:10px 0 4px;break-after:avoid}
-      p{white-space:pre-wrap;margin:4px 0;orphans:3;widows:3}
-      aside{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
-      aside b{display:block;font-size:.95em}
-      article > div{display:flex;align-items:center;gap:12px;break-inside:avoid}
-      svg{width:49%;overflow:visible}text{font:600 11px Arial;fill:#6b1a2c}svg>text{font-size:8px}
-      dl{flex:1;margin:0}
-      dl div,section div,h2{display:flex;justify-content:space-between;gap:6px;break-inside:avoid}
-      dl div,section div{border-bottom:1px solid #eee;padding:2px 0}
-      dd,section b{white-space:nowrap;font-weight:bold}
-      header,aside,section{break-inside:avoid}
-      @media screen and (max-width:560px){aside{grid-template-columns:1fr 1fr} article > div{display:block} svg{width:100%}}
-      @media print{body{padding:0;font-size:10pt}button{display:none}}
-    `;
-    doc.head.append(viewport, css);
-    const print = doc.createElement("button");
-    print.textContent = "Imprimer / Enregistrer en PDF";
-    print.onclick = () => popup.print();
-    doc.body.append(print, doc.importNode(source.current, true));
-  }
-  return <>
-    <button type="button" className={styles.primary} onClick={preview}>Rapport PDF</button>
-    <div hidden>
-      <article ref={source}>
-        <header>
-          {player.photo && <img src={player.photo} alt=""/>}
-          <div><b>MYBASKET · RAPPORT DE SCOUTING</b>
-            <h1>{playerName(player)}</h1>
-            {f.club || "Club non renseigné"} · N° {f.maillot || "—"} · {birth || "Naissance non renseignée"}
-            <p>Poste principal · {positionLabel(primaryPosition(player)) || "—"}<br/>
-              Postes secondaires · {secondaryPositions(player).map(positionLabel).join(", ") || "—"} · Main forte · {f.main || "—"}</p>
-          </div>
-        </header>
-        <aside>{[...identity.slice(5), ...morphology].map(([key,label]) =>
-          <div key={key}><b>{label}</b>{f[key] || "—"}</div>)}</aside>
-        {f.morphoComment && <p>{f.morphoComment}</p>}
-        {scoutingRadar(f).some(axis => axis.score !== null) && <ScoutingRadar fields={f}/>}
-        {groups.map(([key,title,criteria]) => {
-          const mean = average(f,key,criteria.length);
-          return <section key={key}>
-            <h2>{title}<span>{mean ? mean + " / 5" : "Non évalué"}</span></h2>
-            {criteria.map((label,i) => <div key={label}>{label}<b>{ratingValue(f[key+i]) ? f[key+i] + " / 5" : "Non évalué"}</b></div>)}
-            {f[key+"Comment"] && <p>{f[key+"Comment"]}</p>}
-          </section>;
-        })}
-        <h2>Conclusion · {f.verdict || "Verdict en attente"}</h2>
-        <p>Niveau immédiat · {f.niveau ? f.niveau+" / 5" : "Non évalué"}　 Potentiel à 2–3 ans · {f.potentiel ? f.potentiel+" / 5" : "Non évalué"}</p>
-        <p>{f.synthese || "Synthèse non renseignée"}</p>
-      </article>
-    </div>
-  </>;
 }
 
 export default function PlayerScouting({ ownerId }: { ownerId: string }) {
@@ -258,9 +116,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [photoBusy, setPhotoBusy] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [notice, setNotice] = useState("");
-  const [year, setYear] = useState<string | null>(null);
+  const [rankingYears, setRankingYears] = useState<string[] | null>(null);
   const [showFullRanking, setShowFullRanking] = useState(false);
   const [dragTarget, setDragTarget] = useState("");
+  const [draggedPlayerId, setDraggedPlayerId] = useState("");
   const drag = useRef<{ id: string; last: string } | null>(null);
   const writing = useRef(false);
 
@@ -594,13 +453,12 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     window.setTimeout(() => URL.revokeObjectURL(uri), 2000);
   }
 
-  const years = [...new Set(players.flatMap(player => {
-    const value = player.fields.naissance?.slice(0, 4);
-    return value ? [value] : [];
-  }))].sort().reverse();
-  const selectedYear = year === "" ? "" : year && years.includes(year) ? year : years[0] ?? "";
-  const visible = players.filter(player => !selectedYear || player.fields.naissance?.startsWith(selectedYear + "-"));
+  const years = [...new Set(players.map(birthYear).filter(Boolean))].sort().reverse();
+  const selectedYears = rankingYears === null ? years.slice(0, 1) : years.filter(year => rankingYears.includes(year));
+  const rankingScope = selectedYears.length ? selectedYears.join(" + ") : "Toutes générations";
+  const visible = selectedYears.length ? players.filter(player => selectedYears.includes(birthYear(player))) : players;
   const rankingRows = showFullRanking ? visible : visible.slice(0, 10);
+  const draggedPlayerIndex = rankingRows.findIndex(row => row.id === draggedPlayerId);
   const positionColumns = positions.map(post => visible.filter(player => player.positions.includes(post)));
   const tableRows = Math.max(10, ...positionColumns.map(column => column.length));
   const month = Number(draft.fields.naissance?.slice(5, 7));
@@ -616,23 +474,40 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       if (event.clientY < 70) window.scrollBy(0, -18);
       if (event.clientY > window.innerHeight - 70) window.scrollBy(0, 18);
     }
-    const destination = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-scout-rank]")?.dataset.scoutRank;
-    if (destination) {
-      drag.current.last = destination;
-      setDragTarget(destination);
+    const list = event.currentTarget.closest("ol");
+    if (!list) return;
+    const bounds = list.getBoundingClientRect();
+    let destination = "";
+    if (event.clientX >= bounds.left && event.clientX <= bounds.right &&
+      event.clientY >= bounds.top && event.clientY <= bounds.bottom) {
+      let nearest = Infinity;
+      for (const row of list.querySelectorAll<HTMLElement>("[data-scout-rank]")) {
+        const rect = row.getBoundingClientRect();
+        const distance = Math.abs(event.clientY - (rect.top + rect.height / 2));
+        if (distance < nearest) {
+          destination = row.dataset.scoutRank || "";
+          nearest = distance;
+        }
+      }
     }
+    drag.current.last = destination;
+    setDragTarget(destination);
   }
+
   function endDrag(commit: boolean) {
     const state = drag.current;
     drag.current = null;
     setDragTarget("");
-    if (commit && state) void move(state.id, state.last);
+    setDraggedPlayerId("");
+    if (commit && state?.last) void move(state.id, state.last);
   }
+
   function startDrag(event: PointerEvent<HTMLButtonElement>, id: string) {
     if (busy || !event.isPrimary || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     drag.current = { id, last: id };
     setDragTarget(id);
+    setDraggedPlayerId(id);
   }
 
   function stars(key: string, label: string) {
@@ -686,7 +561,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           <button type="button" disabled={busy || photoBusy} onClick={closeQuestionnaire}>Retour aux joueurs</button>
           {viewOnly && (!editingShare || editingShare.can_edit) && <button type="button" disabled={busy}
             onClick={() => openQuestionnaire(draft, editingShare, false)}>Modifier</button>}
-          <PlayerReport player={draft}/>
+          <PlayerReport key={draft.id} playerId={draft.id} filename={playerName(draft)} senderId={editingShare?.sender_id}/>
         </div>
         {!editingShare && <ScoutingShare key={draft.id} ownerId={ownerId} playerId={draft.id}/>}
       </section>}
@@ -819,36 +694,62 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     {ready && panel === "ranking" && <div className={styles.rankingLayout}>
       <section>
         <div className={styles.heading}>
-          <h3>{showFullRanking ? "Classement complet" : "Top 10"}{selectedYear ? ` · Génération ${selectedYear}` : " · Toutes générations"}</h3>
-          <label>Génération<select value={selectedYear} onChange={event => {
-            setYear(event.target.value);
-            setShowFullRanking(false);
-          }}><option value="">Toutes les générations</option>
-            {years.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+          <h3>{showFullRanking ? "Classement complet" : "Top 10"} · {rankingScope}</h3>
+          {years.length > 0 && <details className={styles.rankingYears}>
+            <summary>Années de naissance · {selectedYears.length ? selectedYears.join(", ") : "Toutes"}</summary>
+            <button type="button" aria-pressed={!selectedYears.length} onClick={() => {
+              setRankingYears([]);
+              setShowFullRanking(false);
+              endDrag(false);
+            }}>Toutes les générations</button>
+            <fieldset>
+              <legend>Choisir une ou plusieurs années</legend>
+              <div className={styles.choices}>{years.map(year => <label key={year}>
+                <input type="checkbox" checked={selectedYears.includes(year)} onChange={event => {
+                  setRankingYears(event.target.checked ? [...selectedYears, year] : selectedYears.filter(value => value !== year));
+                  setShowFullRanking(false);
+                  endDrag(false);
+                }}/><span>{year}</span>
+              </label>)}</div>
+            </fieldset>
+          </details>}
         </div>
         {!visible.length && <p>Aucun joueur pour cette sélection.</p>}
-        {visible.length > 1 && <p className={styles.help}>Fais glisser la poignée pour déplacer un joueur.</p>}
-        <ol className={styles.list}>{rankingRows.map((player, index) => <li key={player.id} data-scout-rank={player.id} data-target={dragTarget === player.id}>
-        <div className={styles.identity}><span className={styles.rank}>{index + 1}</span><div><strong>{playerName(player)}</strong>
+        {visible.length > 1 && <p className={styles.help}>
+          Maintiens « Glisser », déplace le joueur jusqu’au trait, puis relâche. Les flèches ↑ et ↓ déplacent d’une place.
+        </p>}
+        <ol className={styles.list}>{rankingRows.map((player, index) => {
+          const target = player.id === dragTarget && draggedPlayerIndex !== index && draggedPlayerIndex >= 0;
+          return <li key={player.id} data-scout-rank={player.id} data-dragging={player.id === draggedPlayerId}
+            data-insert={target ? (index < draggedPlayerIndex ? "before" : "after") : undefined}>
+        <div className={styles.identity}><div className={styles.rankingPortrait}>
+          <PlayerPhoto player={player}/>
+          <span className={styles.rankBadge} aria-label={`Rang ${index + 1}`}>{index + 1}</span>
+        </div><div><strong>{playerName(player)}</strong>
           <p>{[player.fields.naissance?.slice(0, 4), [primaryPosition(player), ...secondaryPositions(player)].filter(Boolean).map(positionLabel).join(" / "), player.fields.club].filter(Boolean).join(" · ")}</p></div></div>
         <div className={styles.actions}>
           <button type="button" className={styles.grip} disabled={busy || rankingRows.length < 2}
             aria-label={`Glisser ${playerName(player)}`} onPointerDown={e => startDrag(e, player.id)}
-            onPointerMove={pointerMove} onPointerUp={() => endDrag(true)} onPointerCancel={() => endDrag(false)} onLostPointerCapture={() => endDrag(false)}>⠿</button>
+            onPointerMove={pointerMove} onPointerUp={event => {pointerMove(event);endDrag(true);}}
+            onPointerCancel={() => endDrag(false)} onLostPointerCapture={() => endDrag(false)}
+            onKeyDown={event => {if (event.key === "Escape") endDrag(false);}}>
+            <span aria-hidden="true">⠿</span> Glisser
+          </button>
           <button type="button" disabled={busy || index === 0} aria-label={`Monter ${playerName(player)}`}
             onClick={() => void move(player.id, visible[index - 1].id)}>↑</button>
           <button type="button" disabled={busy || index === rankingRows.length - 1} aria-label={`Descendre ${playerName(player)}`}
             onClick={() => void move(player.id, visible[index + 1].id)}>↓</button>
         </div>
-      </li>)}</ol>
+      </li>;
+        })}</ol>
       {visible.length > 10 && <button type="button" disabled={busy} onClick={() => setShowFullRanking(current => !current)}>
         {showFullRanking ? "Afficher le Top 10" : `Afficher les ${visible.length} joueurs`}
       </button>}
       </section>
-      {selectedYear && <section>
-        <h3>Classement par poste · {selectedYear}</h3>
-        <div className={styles.positionTableScroll} tabIndex={0} role="region" aria-label={`Classement par poste de la génération ${selectedYear}`}>
-          <table className={styles.positionTable} aria-label={`Classement par poste · ${selectedYear}`}>
+      {visible.length > 0 && <section>
+        <h3>Classement par poste · {rankingScope}</h3>
+        <div className={styles.positionTableScroll} tabIndex={0} role="region" aria-label={`Classement par poste · ${rankingScope}`}>
+          <table className={styles.positionTable} aria-label={`Classement par poste · ${rankingScope}`}>
             <thead><tr><th scope="col">Rang</th>{positions.map(post =>
               <th scope="col" key={post}>Poste {post}<small>{positionLabel(post)}</small></th>)}</tr></thead>
             <tbody>{Array.from({ length: tableRows }, (_, rank) => <tr key={rank}>
@@ -857,7 +758,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
                 const player = column[rank];
                 const secondary = player && primaryPosition(player) !== positions[index];
                 return <td key={positions[index]} data-secondary={Boolean(secondary)}>
-                  {player ? <>{playerName(player)}{secondary && <small>Secondaire</small>}</> : <span className={styles.emptyCell}>—</span>}
+                  {player ? <>{playerName(player)}{selectedYears.length !== 1 && birthYear(player) && <small>{birthYear(player)}</small>}{secondary && <small>Secondaire</small>}</> : <span className={styles.emptyCell}>—</span>}
                 </td>;
               })}
             </tr>)}</tbody>
