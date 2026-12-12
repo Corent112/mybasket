@@ -117,6 +117,16 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [showImport, setShowImport] = useState(false);
   const [notice, setNotice] = useState("");
   const [rankingYears, setRankingYears] = useState<string[] | null>(null);
+  const yearMenu = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    function closeOutside(event: globalThis.PointerEvent) {
+      const menu = yearMenu.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
   const [showFullRanking, setShowFullRanking] = useState(false);
   const [dragTarget, setDragTarget] = useState("");
   const [draggedPlayerId, setDraggedPlayerId] = useState("");
@@ -695,22 +705,35 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       <section>
         <div className={styles.heading}>
           <h3>{showFullRanking ? "Classement complet" : "Top 10"} · {rankingScope}</h3>
-          {years.length > 0 && <details className={styles.rankingYears}>
-            <summary>Années de naissance · {selectedYears.length ? selectedYears.join(", ") : "Toutes"}</summary>
-            <button type="button" aria-pressed={!selectedYears.length} onClick={() => {
-              setRankingYears([]);
-              setShowFullRanking(false);
-              endDrag(false);
-            }}>Toutes les générations</button>
-            <fieldset>
-              <legend>Choisir une ou plusieurs années</legend>
-              <div className={styles.choices}>{years.map(year => <label key={year}>
+          {years.length > 0 && <details ref={yearMenu} className={styles.rankingYears} onKeyDown={event => {
+            if (event.key === "Escape" && event.currentTarget.open) {
+              event.stopPropagation();
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary")?.focus();
+            }
+          }}>
+            <summary>
+              <span><small>Années de naissance</small>
+                <strong>{selectedYears.length ? selectedYears.join(", ") : "Toutes les générations"}</strong>
+              </span>
+              <span className={styles.yearChevron} aria-hidden="true"/>
+            </summary>
+            <fieldset className={styles.yearOptions} aria-label="Années de naissance">
+              <label className={styles.allYears}>
+                <input type="checkbox" checked={!selectedYears.length} onChange={() => {
+                  setRankingYears([]);
+                  setShowFullRanking(false);
+                  endDrag(false);
+                }}/>
+                <span>Toutes les générations</span>
+              </label>
+              {years.map(year => <label key={year}>
                 <input type="checkbox" checked={selectedYears.includes(year)} onChange={event => {
                   setRankingYears(event.target.checked ? [...selectedYears, year] : selectedYears.filter(value => value !== year));
                   setShowFullRanking(false);
                   endDrag(false);
                 }}/><span>{year}</span>
-              </label>)}</div>
+              </label>)}
             </fieldset>
           </details>}
         </div>
