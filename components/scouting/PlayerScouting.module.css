@@ -196,3 +196,12 @@
 @media(max-width:680px) {
   .commentsGrid { grid-template-columns:minmax(0,1fr); }
 }
+.commentBar { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px; }
+.workspace .commentBar button { display:inline-flex; align-items:center; gap:4px; min-height:32px; padding:4px 7px; background:#fff; font-size:.75rem; }
+.workspace .commentBar button:hover { background:#f6e8ed; }
+.commentFormatted { display:grid; gap:8px; overflow-wrap:anywhere; }
+.commentFormatted h5 { margin:0; color:#6b1a2c; font-size:.88rem; }
+.commentFormatted ul,.commentFormatted ol { margin:0; padding-left:19px; line-height:1.55; font-size:.88rem; }
+.commentFormatted li+li { margin-top:4px; }
+.commentFormatted li::marker { color:#985818; }
+.commentPreview { margin-top:5px; }

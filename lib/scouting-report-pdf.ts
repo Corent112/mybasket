@@ -1,3 +1,4 @@
+import { plainCommentText } from "./scouting-comment-format";
 import { jsPDF } from "jspdf";
 import {
   average, formatRating, groups, identity, morphology, playerName, positionLabel, primaryPosition,
@@ -121,10 +122,12 @@ export function buildScoutingReport(player: Player) {
   text(`Niveau immédiat · ${rating(f.niveau)}`);
   text(`Potentiel à 2–3 ans · ${rating(f.potentiel)}`);
   text(`Verdict : ${f.verdict || "En attente"}`);
-  text(f.synthese || "Synthèse non renseignée");
-  if (f.scoutingNotesSummary) {
-    heading(f.scoutingNotesSummaryMode === "recap" ? "Récapitulatif des observations" : "Bilan des observations");
-    text(f.scoutingNotesSummary);
+  text(plainCommentText(f.synthese || "Synthèse non renseignée"));
+  const observations = f.scoutingNotesEditedSummary ?? f.scoutingNotesSummary;
+  if (observations?.trim()) {
+    heading(f.scoutingNotesEditedSummary === undefined && f.scoutingNotesSummaryMode === "recap"
+      ? "Récapitulatif des observations" : "Bilan des observations");
+    text(plainCommentText(observations));
   }
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
