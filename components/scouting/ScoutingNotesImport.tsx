@@ -2,19 +2,12 @@
 
 import { useState } from "react";
 import { positionLabel, playerName, type Player } from "@/lib/scouting-player";
-import { normalizeScoutingText } from "@/lib/scouting-roster-import";
-import { noteFieldLabels, parseLabeledScoutingNotes, type NoteExtract } from "@/lib/scouting-notes";
+import { findScoutingNotePlayers, noteFieldLabels, parseLabeledScoutingNotes, SCOUTING_NOTES_TEXT_LIMIT, suggestScoutingNotePlayers, unassignedScoutingNotes, type NoteExtract } from "@/lib/scouting-notes";
 import styles from "./PlayerScouting.module.css";
 
 export type NoteAssignment = NoteExtract & { target: string };
 const CREATE = "new";
 const SKIP = "skip";
-const normalize = (value: string) => normalizeScoutingText(value).trim();
-
-function matchesFor(players: Player[], prenom: string) {
-  return prenom ? players.filter(player => normalize(player.fields.prenom || "") === normalize(prenom)) : [];
-}
-
 export default function ScoutingNotesImport({ players, busy, onClose, onImport }: {
   players: Player[];
   busy: boolean;
@@ -29,35 +22,46 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
   const [directRead, setDirectRead] = useState(false);
   const disabled = busy || working;
 
-  async function extract() {
+  async function extract(enrich = false) {
     setWorking(true);
     setError("");
     try {
       const body = new FormData();
       let source = text;
-      if (file && /\.(txt|md|csv)$/i.test(file.name)) {
-        if (file.size > 140000) throw new Error("Le fichier texte est trop long.");
+      if (file && /\.(txt|md|markdown|csv|tsv)$/i.test(file.name)) {
+        if (file.size > 400000) throw new Error("Le fichier texte est trop long.");
         source += "\n" + await file.text();
       } else if (file) body.set("file", file);
       body.set("text", source);
-      const direct = body.has("file") ? [] : parseLabeledScoutingNotes(source);
+      const direct = body.has("file") ? [] : parseLabeledScoutingNotes(source, players);
+      if (source.length > SCOUTING_NOTES_TEXT_LIMIT) throw new Error("Le texte dépasse 100 000 caractères.");
       let extracted: NoteExtract[];
       setDirectRead(false);
-      try {
+      if (direct.length && !enrich) {
+        extracted = direct;
+        setDirectRead(true);
+      } else try {
         const response = await fetch("/api/scouting/notes", {
           method: "POST", body,
           signal: AbortSignal.timeout(direct.length ? 12000 : 115000),
         });
         const data = await response.json();
-        if (!response.ok || !Array.isArray(data.notes) || !data.notes.length) throw new Error(data.error || "Aucune note détectée.");
-        extracted = data.notes;
+        if (response.ok && typeof data.fallbackText === "string" && data.fallbackText.trim()) {
+          const combined = [source.trim(), data.fallbackText.trim()].filter(Boolean).join("\n\n");
+          const labeled = parseLabeledScoutingNotes(combined, players);
+          extracted = labeled.length ? labeled : unassignedScoutingNotes(combined);
+          setDirectRead(true);
+        } else {
+          if (!response.ok || !Array.isArray(data.notes) || !data.notes.length) throw new Error(data.error || "Aucune note détectée.");
+          extracted = data.notes;
+        }
       } catch (reason) {
-        if (!direct.length) throw reason;
-        extracted = direct;
+        if (!direct.length && (body.has("file") || !source.trim())) throw reason;
+        extracted = direct.length ? direct : unassignedScoutingNotes(source);
         setDirectRead(true);
       }
       setNotes(extracted.map(row => {
-        const matches = matchesFor(players, row.prenom);
+        const matches = findScoutingNotePlayers(players, row.prenom);
         return { ...row, target: matches.length === 1 ? matches[0].id : "" };
       }));
     } catch (reason) {
@@ -76,18 +80,26 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
     <div className={styles.heading}><h3>Importer des notes</h3>
       <button type="button" disabled={disabled} onClick={onClose}>Fermer</button></div>
     {!notes.length ? <>
-      <label>Notes à coller<textarea rows={6} maxLength={35000} value={text}
+      <label>Notes à coller<textarea rows={6} maxLength={SCOUTING_NOTES_TEXT_LIMIT} value={text}
         placeholder={"Prénom : observations sur le joueur"} onChange={event => setText(event.target.value)}/></label>
-      <label>Ou joindre un fichier<input type="file" accept=".txt,.md,.csv,.pdf,.jpg,.jpeg,.png,.webp"
+      <label>Ou joindre un fichier<input type="file" accept=".txt,.md,.markdown,.csv,.tsv,.pdf,.jpg,.jpeg,.png,.webp"
         onChange={event => setFile(event.target.files?.[0] ?? null)}/></label>
       <button type="button" className={styles.primary} disabled={disabled || (!text.trim() && !file)}
         onClick={() => void extract()}>{working ? "Lecture des notes…" : "Analyser et associer"}</button>
     </> : <>
       <p>Vérifie les associations avant d’ajouter les notes aux fiches.</p>
-      {directRead && <p role="status">Notes lues ligne par ligne. Tu peux les vérifier et les importer.</p>}
+      {directRead && <div className={styles.actions}>
+        <p role="status">Notes lues directement depuis le texte.</p>
+        <button type="button" disabled={disabled} onClick={() => void extract(true)}>Extraire aussi les champs avec l’IA</button>
+      </div>}
       <div className={styles.form}>{notes.map((row, index) => {
-        const matches = matchesFor(players, row.prenom);
-        const candidates = matches.length > 1 ? matches : players;
+        const matches = findScoutingNotePlayers(players, row.prenom);
+        const suggested = matches.length ? [] : suggestScoutingNotePlayers(players, row.prenom);
+        const suggestedIds = new Set(suggested.map(player => player.id));
+        const candidates = matches.length > 1 ? matches : players.filter(player => !suggestedIds.has(player.id));
+        const option = (player: Player) => <option key={player.id} value={player.id}>
+          {[playerName(player), player.fields.naissance?.slice(0,4), player.fields.club].filter(Boolean).join(" · ")}
+        </option>;
         return <section key={index}>
           <div className={styles.heading}><strong>{[row.prenom, row.nom].filter(Boolean).join(" ") || "Joueur à identifier"}</strong></div>
           {(row.poste || row.secondary.length > 0 || Object.keys(row.fields).length > 0) && <details open>
@@ -103,9 +115,8 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
           <label>{matches.length > 1 ? "Plusieurs joueurs ont ce prénom" : "Fiche associée"}
             <select value={row.target} disabled={disabled} onChange={event => update(index, {target:event.target.value})}>
               <option value="">Choisir une fiche</option>
-              {candidates.map(player => <option key={player.id} value={player.id}>
-                {[playerName(player), player.fields.naissance?.slice(0,4), player.fields.club].filter(Boolean).join(" · ")}
-              </option>)}
+              {suggested.length > 0 && <optgroup label="Prénoms proches à confirmer">{suggested.map(option)}</optgroup>}
+              {candidates.map(option)}
               <option value={CREATE}>Créer une nouvelle fiche</option>
               <option value={SKIP}>Ignorer cette note</option>
             </select>

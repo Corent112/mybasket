@@ -1,4 +1,4 @@
-import { groups, identity, morphology, type Fields } from "./scouting-player";
+import { groups, identity, morphology, type Fields, type Player } from "./scouting-player";
 import { normalizeScoutingRow, normalizeScoutingText } from "./scouting-roster-import";
 
 export type ScoutingNote = { text: string; date: string };
@@ -57,21 +57,66 @@ export function normalizeNoteExtract(raw: Record<string, unknown>): NoteExtract 
     fields, poste: roster.poste, secondary };
 }
 
-export function parseLabeledScoutingNotes(source: string): NoteExtract[] {
+export const SCOUTING_NOTES_TEXT_LIMIT = 100_000;
+
+export function findScoutingNotePlayers(players: Player[], label: string) {
+  const key = normalizeScoutingText(label);
+  if (!key) return [];
+  const firstNames = players.filter(player => normalizeScoutingText(player.fields.prenom || "") === key);
+  if (firstNames.length) return firstNames;
+  return players.filter(player => normalizeScoutingText(player.fields.nom || "") === key);
+}
+
+export function suggestScoutingNotePlayers(players: Player[], label: string) {
+  const key = normalizeScoutingText(label);
+  if (key.length < 3) return [];
+  return players.filter(player => {
+    const first = normalizeScoutingText(player.fields.prenom || "");
+    if (first.startsWith(key)) return true;
+    if (Math.abs(first.length - key.length) > 1 || first[0] !== key[0]) return false;
+    const [long, short] = first.length > key.length ? [first, key] : [key, first];
+    if (long.length === short.length) return [...long].filter((letter, i) => letter !== short[i]).length === 1;
+    return [...long].some((_, i) => long.slice(0, i) + long.slice(i + 1) === short);
+  });
+}
+
+export function parseLabeledScoutingNotes(source: string, players: Player[] = []): NoteExtract[] {
   const rows: NoteExtract[] = [];
   let current: NoteExtract | undefined;
-  const header = /^\s*(?:[-*•]\s+)?([\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*){0,3})\s*:\s*(.*)$/u;
-  for (const line of source.trim().split(/\r?\n/)) {
+  let recognized = false;
+  const header = /^([\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*){0,3})\s*:\s*(.*)$/u;
+  const firstWord = /^([\p{L}\p{M}][\p{L}\p{M}'’-]*)(?:[ \t]+(.*))?$/u;
+  function start(label: string, note: string) {
+    const [prenom, ...surname] = label.trim().split(/\s+/);
+    current = { prenom, nom: surname.join(" "), note, fields: {}, poste: "", secondary: [] };
+    rows.push(current);
+  }
+  for (const raw of source.trim().split(/\r?\n/)) {
+    const line = raw.trim().replace(/^[-*•]\s+/u, "");
+    if (!line) continue;
     const match = header.exec(line);
     if (match) {
-      const [prenom, ...surname] = match[1].trim().split(/\s+/);
-      current = { prenom, nom: surname.join(" "), note: match[2], fields: {}, poste: "", secondary: [] };
-      rows.push(current);
-    } else if (current) {
-      current.note += "\n" + line;
-    } else if (line.trim()) return [];
+      recognized = true;
+      start(match[1], match[2]);
+      continue;
+    }
+    const leading = firstWord.exec(line);
+    if (leading && (findScoutingNotePlayers(players, leading[1]).length ||
+      (!leading[2] && suggestScoutingNotePlayers(players, leading[1]).length))) {
+      recognized = true;
+      start(leading[1], leading[2] ?? "");
+      continue;
+    }
+    if (!current) start("", line);
+    else current.note += (current.note ? "\n" : "") + line;
   }
-  return rows.map(row => ({ ...row, note: row.note.trim() })).filter(row => row.note);
+  return recognized ? rows.map(row => ({ ...row, note: row.note.trim() })).filter(row => row.note) : [];
+}
+
+export function unassignedScoutingNotes(text: string): NoteExtract[] {
+  return (text.trim().match(/[\s\S]{1,6000}/g) ?? []).map(note => ({
+    prenom: "", nom: "", note: note.trim(), fields: {}, poste: "", secondary: [],
+  })).filter(row => row.note);
 }
 
 export function recapScoutingNotes(notes: string[]) {
