@@ -59,9 +59,17 @@ export function normalizeNoteExtract(raw: Record<string, unknown>): NoteExtract 
 
 export const SCOUTING_NOTES_TEXT_LIMIT = 100_000;
 
-export function findScoutingNotePlayers(players: Player[], label: string) {
+export function findScoutingNotePlayers(players: Player[], label: string, surname = "") {
   const key = normalizeScoutingText(label);
   if (!key) return [];
+  if (surname) {
+    const full = normalizeScoutingText(label + surname);
+    const reverse = normalizeScoutingText(surname + label);
+    return players.filter(player => {
+      const known = normalizeScoutingText((player.fields.prenom || "") + (player.fields.nom || ""));
+      return known === full || known === reverse;
+    });
+  }
   const firstNames = players.filter(player => normalizeScoutingText(player.fields.prenom || "") === key);
   if (firstNames.length) return firstNames;
   return players.filter(player => normalizeScoutingText(player.fields.nom || "") === key);
@@ -86,18 +94,48 @@ export function parseLabeledScoutingNotes(source: string, players: Player[] = []
   let recognized = false;
   const header = /^([\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*){0,3})\s*:\s*(.*)$/u;
   const firstWord = /^([\p{L}\p{M}][\p{L}\p{M}'’-]*)(?:[ \t]+(.*))?$/u;
-  function start(label: string, note: string) {
+  const uppercaseSurname = /^([\p{Lu}][\p{L}\p{M}'’-]+)\s+([\p{Lu}][\p{Lu}\p{M}'’-]+(?:[ \t]+[\p{Lu}][\p{Lu}\p{M}'’-]+)*)\s+(.+)$/u;
+  const clubHeader = /^([\p{Lu}][\p{L}\p{M}'’-]+)\s+[–—-]\s+([^–—-]+?)\s+[–—-]\s+(.+)$/u;
+  function start(label: string, note: string, fields: Fields = {}) {
     const [prenom, ...surname] = label.trim().split(/\s+/);
-    current = { prenom, nom: surname.join(" "), note, fields: {}, poste: "", secondary: [] };
+    current = { prenom, nom: surname.join(" "), note, fields, poste: "", secondary: [] };
     rows.push(current);
   }
   for (const raw of source.trim().split(/\r?\n/)) {
-    const line = raw.trim().replace(/^[-*•]\s+/u, "");
+    const line = raw.trim().replace(/^[-*•]\s+/u, "").replace(/<\/?u>/gi, "").trim();
     if (!line) continue;
+    if (/^(?:joueurs?|équipe)\s+[^:]+:\s*$/iu.test(line)) {
+      current = undefined;
+      continue;
+    }
+    const numbered = /^#\s*(\d{1,2})\b\s*(.*)$/u.exec(line);
+    if (numbered) {
+      const [, maillot, remainder] = numbered;
+      const named = header.exec(remainder);
+      const caps = uppercaseSurname.exec(remainder);
+      const fields = { maillot };
+      recognized = true;
+      if (named) start(named[1], named[2], fields);
+      else if (caps) start(caps[1] + " " + caps[2], caps[3], fields);
+      else start("", remainder.replace(/^:\s*/, ""), fields);
+      continue;
+    }
     const match = header.exec(line);
     if (match) {
       recognized = true;
       start(match[1], match[2]);
+      continue;
+    }
+    const caps = uppercaseSurname.exec(line);
+    if (caps) {
+      recognized = true;
+      start(caps[1] + " " + caps[2], caps[3]);
+      continue;
+    }
+    const withClub = clubHeader.exec(line);
+    if (withClub) {
+      recognized = true;
+      start(withClub[1], withClub[3], { club: withClub[2].trim() });
       continue;
     }
     const leading = firstWord.exec(line);
@@ -110,7 +148,7 @@ export function parseLabeledScoutingNotes(source: string, players: Player[] = []
     if (!current) start("", line);
     else current.note += (current.note ? "\n" : "") + line;
   }
-  return recognized ? rows.map(row => ({ ...row, note: row.note.trim() })).filter(row => row.note) : [];
+  return recognized ? rows.map(row => ({ ...row, note: row.note.trim() })).filter(row => row.note || Object.keys(row.fields).length) : [];
 }
 
 export function unassignedScoutingNotes(text: string): NoteExtract[] {
