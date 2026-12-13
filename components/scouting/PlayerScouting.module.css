@@ -162,3 +162,6 @@
 }
 .noteImportBar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; position:sticky; top:8px; z-index:4; margin:10px 0; padding:8px 10px; background:#fff8fa; border:1px solid #e8dbe0; border-radius:9px; }
 .noteImportBar p { margin:0; color:#6b1a2c; font-weight:700; font-size:.86rem; }
+.workspace button.ignoreNoteButton { display:grid; place-items:center; padding:0; border-color:transparent; background:#f7ecf0; }
+.workspace button.ignoreNoteButton:hover { background:#eedbe2; }
+.ignoredNote { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; padding:8px 12px; color:#624c56; border:1px dashed #ded0d5; border-radius:9px; font-size:.88rem; }

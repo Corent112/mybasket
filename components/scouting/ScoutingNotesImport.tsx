@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { X } from "lucide-react";
 import { positionLabel, playerName, type Player } from "@/lib/scouting-player";
 import { findScoutingNotePlayers, noteFieldLabels, parseLabeledScoutingNotes, SCOUTING_NOTES_TEXT_LIMIT, suggestScoutingNotePlayers, unassignedScoutingNotes, type NoteExtract } from "@/lib/scouting-notes";
 import styles from "./PlayerScouting.module.css";
 
-export type NoteAssignment = NoteExtract & { target: string };
+export type NoteAssignment = NoteExtract & { target: string; ignored?: boolean };
 const CREATE = "new";
 const SKIP = "skip";
 export default function ScoutingNotesImport({ players, busy, onClose, onImport }: {
@@ -62,8 +63,9 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
         setDirectRead(true);
       }
       setNotes(extracted.map(row => {
-        const matches = findScoutingNotePlayers(players, row.prenom);
-        return { ...row, target: matches.length === 1 ? matches[0].id : "" };
+        const matches = findScoutingNotePlayers(players, row.prenom, row.nom);
+        const target = matches.length === 1 ? matches[0].id : matches.length === 0 && row.prenom && row.nom ? CREATE : "";
+        return { ...row, target };
       }));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Import impossible.");
@@ -75,13 +77,15 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
   }
 
   function canImport(row: NoteAssignment) {
+    if (row.ignored) return false;
     if (!(row.note.trim() || row.poste || row.secondary.length || Object.keys(row.fields).length)) return false;
     return row.target === CREATE ? Boolean(row.prenom.trim() && row.nom.trim())
       : players.some(player => player.id === row.target);
   }
 
   const readyNotes = notes.filter(canImport);
-  const pendingNotes = notes.filter(row => row.target !== SKIP && !canImport(row));
+  const pendingNotes = notes.filter(row => !row.ignored && !canImport(row));
+  const ignoredNotes = notes.filter(row => row.ignored);
 
   async function importLinked() {
     if (!readyNotes.length || disabled) return;
@@ -94,7 +98,7 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
       }
       if (!pendingNotes.length) onClose();
       else {
-        setNotes(pendingNotes);
+        setNotes(notes.filter(row => !readyNotes.includes(row)));
         setOnlyPending(false);
       }
     } finally { setWorking(false); }
@@ -117,7 +121,7 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
         <button type="button" disabled={disabled} onClick={() => void extract(true)}>Extraire aussi les champs avec l’IA</button>
       </div>}
       <div className={styles.noteImportBar}>
-        <p role="status">{readyNotes.length} prête{readyNotes.length === 1 ? "" : "s"} · {pendingNotes.length} à lier</p>
+        <p role="status">{readyNotes.length} prête{readyNotes.length === 1 ? "" : "s"} · {pendingNotes.length} à lier{ignoredNotes.length > 0 && ` · ${ignoredNotes.length} ignorée${ignoredNotes.length === 1 ? "" : "s"}`}</p>
         <div className={styles.actions}>
           <button type="button" aria-pressed={onlyPending} disabled={disabled || (!pendingNotes.length && !onlyPending)}
             onClick={() => setOnlyPending(current => !current)}>{onlyPending ? "Afficher toutes les notes" : "Afficher les notes à lier"}</button>
@@ -128,15 +132,29 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
       {pendingNotes.length > 0 && <p>Les notes à lier restent dans l’aperçu après l’import des notes prêtes.</p>}
       <div className={styles.form}>{notes.map((row, index) => {
         if (onlyPending && !pendingNotes.includes(row)) return null;
-        const matches = findScoutingNotePlayers(players, row.prenom);
-        const suggested = matches.length ? matches : suggestScoutingNotePlayers(players, row.prenom);
+        const label = [row.prenom, row.nom].filter(Boolean).join(" ") || (row.fields.maillot ? `N° ${row.fields.maillot} · Joueur à identifier` : "Joueur à identifier");
+        if (row.ignored) return <div key={index} className={styles.ignoredNote}>
+          <span><strong>{label}</strong> · Bloc ignoré</span>
+          <button type="button" disabled={disabled} onClick={() => update(index, {ignored:false})}>Réinclure</button>
+        </div>;
+        const matches = findScoutingNotePlayers(players, row.prenom, row.nom);
+        const byNumber = row.fields.maillot && !row.prenom
+          ? players.filter(player => player.fields.maillot && Number(player.fields.maillot) === Number(row.fields.maillot))
+          : [];
+        const suggested = matches.length ? matches : byNumber.length ? byNumber : suggestScoutingNotePlayers(players, row.prenom);
+        const suggestionLabel = matches.length ? "Correspondances" : byNumber.length ? "Même numéro de maillot · à confirmer" : "Prénoms proches à confirmer";
         const suggestedIds = new Set(suggested.map(player => player.id));
         const candidates = players.filter(player => !suggestedIds.has(player.id));
         const option = (player: Player) => <option key={player.id} value={player.id}>
           {[playerName(player), player.fields.naissance?.slice(0,4), player.fields.club].filter(Boolean).join(" · ")}
         </option>;
         return <section key={index}>
-          <div className={styles.heading}><strong>{[row.prenom, row.nom].filter(Boolean).join(" ") || "Joueur à identifier"}</strong></div>
+          <div className={styles.heading}>
+            <strong>{label}</strong>
+            <button type="button" className={styles.ignoreNoteButton} disabled={disabled}
+              aria-label={`Ignorer le bloc : ${label}`} title="Ignorer ce bloc"
+              onClick={() => update(index, {ignored:true})}><X size={17} aria-hidden="true"/></button>
+          </div>
           {(row.poste || row.secondary.length > 0 || Object.keys(row.fields).length > 0) && <details open>
             <summary>Données proposées pour les champs vides</summary>
             <ul>
@@ -148,9 +166,12 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
           <label>Observation<textarea rows={3} value={row.note} maxLength={6000} disabled={disabled}
             onChange={event => update(index, {note:event.target.value})}/></label>
           <label>{matches.length > 1 ? "Plusieurs joueurs ont ce prénom" : "Fiche associée"}
-            <select value={row.target} disabled={disabled} onChange={event => update(index, {target:event.target.value})}>
+            <select value={row.target} disabled={disabled} onChange={event => {
+              const target = event.target.value;
+              update(index, target === SKIP ? {ignored:true} : {target});
+            }}>
               <option value="">Choisir une fiche</option>
-              {suggested.length > 0 && <optgroup label={matches.length ? "Correspondances" : "Prénoms proches à confirmer"}>{suggested.map(option)}</optgroup>}
+              {suggested.length > 0 && <optgroup label={suggestionLabel}>{suggested.map(option)}</optgroup>}
               {candidates.length > 0 && <optgroup label={suggested.length ? "Autres fiches" : "Fiches joueurs"}>{candidates.map(option)}</optgroup>}
               <option value={CREATE}>Créer une nouvelle fiche</option>
               <option value={SKIP}>Ignorer cette note</option>
