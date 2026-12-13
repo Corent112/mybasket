@@ -19,6 +19,7 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
   const [notes, setNotes] = useState<NoteAssignment[]>([]);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const [onlyPending, setOnlyPending] = useState(false);
   const [directRead, setDirectRead] = useState(false);
   const disabled = busy || working;
 
@@ -73,8 +74,31 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
     setNotes(current => current.map((row, i) => i === index ? {...row, ...patch} : row));
   }
 
-  const valid = notes.some(row => row.target !== SKIP) && notes.every(row => row.target === SKIP ||
-    ((row.note.trim() || row.poste || row.secondary.length || Object.keys(row.fields).length) && (row.target === CREATE ? row.prenom.trim() && row.nom.trim() : players.some(p => p.id === row.target))));
+  function canImport(row: NoteAssignment) {
+    if (!(row.note.trim() || row.poste || row.secondary.length || Object.keys(row.fields).length)) return false;
+    return row.target === CREATE ? Boolean(row.prenom.trim() && row.nom.trim())
+      : players.some(player => player.id === row.target);
+  }
+
+  const readyNotes = notes.filter(canImport);
+  const pendingNotes = notes.filter(row => row.target !== SKIP && !canImport(row));
+
+  async function importLinked() {
+    if (!readyNotes.length || disabled) return;
+    setWorking(true);
+    setError("");
+    try {
+      if (!await onImport(readyNotes)) {
+        setError("L’enregistrement n’a pas abouti. Consulte le message au-dessus des fiches. Tes associations sont conservées.");
+        return;
+      }
+      if (!pendingNotes.length) onClose();
+      else {
+        setNotes(pendingNotes);
+        setOnlyPending(false);
+      }
+    } finally { setWorking(false); }
+  }
 
   return <section>
     <div className={styles.heading}><h3>Importer des notes</h3>
@@ -92,11 +116,22 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
         <p role="status">Notes lues directement depuis le texte.</p>
         <button type="button" disabled={disabled} onClick={() => void extract(true)}>Extraire aussi les champs avec l’IA</button>
       </div>}
+      <div className={styles.noteImportBar}>
+        <p role="status">{readyNotes.length} prête{readyNotes.length === 1 ? "" : "s"} · {pendingNotes.length} à lier</p>
+        <div className={styles.actions}>
+          <button type="button" aria-pressed={onlyPending} disabled={disabled || (!pendingNotes.length && !onlyPending)}
+            onClick={() => setOnlyPending(current => !current)}>{onlyPending ? "Afficher toutes les notes" : "Afficher les notes à lier"}</button>
+          <button type="button" className={styles.primary} disabled={disabled || !readyNotes.length}
+            onClick={() => void importLinked()}>{working ? "Enregistrement…" : readyNotes.length ? `Importer ${readyNotes.length} note${readyNotes.length === 1 ? "" : "s"}` : "Importer les notes"}</button>
+        </div>
+      </div>
+      {pendingNotes.length > 0 && <p>Les notes à lier restent dans l’aperçu après l’import des notes prêtes.</p>}
       <div className={styles.form}>{notes.map((row, index) => {
+        if (onlyPending && !pendingNotes.includes(row)) return null;
         const matches = findScoutingNotePlayers(players, row.prenom);
-        const suggested = matches.length ? [] : suggestScoutingNotePlayers(players, row.prenom);
+        const suggested = matches.length ? matches : suggestScoutingNotePlayers(players, row.prenom);
         const suggestedIds = new Set(suggested.map(player => player.id));
-        const candidates = matches.length > 1 ? matches : players.filter(player => !suggestedIds.has(player.id));
+        const candidates = players.filter(player => !suggestedIds.has(player.id));
         const option = (player: Player) => <option key={player.id} value={player.id}>
           {[playerName(player), player.fields.naissance?.slice(0,4), player.fields.club].filter(Boolean).join(" · ")}
         </option>;
@@ -115,8 +150,8 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
           <label>{matches.length > 1 ? "Plusieurs joueurs ont ce prénom" : "Fiche associée"}
             <select value={row.target} disabled={disabled} onChange={event => update(index, {target:event.target.value})}>
               <option value="">Choisir une fiche</option>
-              {suggested.length > 0 && <optgroup label="Prénoms proches à confirmer">{suggested.map(option)}</optgroup>}
-              {candidates.map(option)}
+              {suggested.length > 0 && <optgroup label={matches.length ? "Correspondances" : "Prénoms proches à confirmer"}>{suggested.map(option)}</optgroup>}
+              {candidates.length > 0 && <optgroup label={suggested.length ? "Autres fiches" : "Fiches joueurs"}>{candidates.map(option)}</optgroup>}
               <option value={CREATE}>Créer une nouvelle fiche</option>
               <option value={SKIP}>Ignorer cette note</option>
             </select>
@@ -130,12 +165,8 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
         </section>;
       })}</div>
       <div className={styles.actions}>
-        <button type="button" disabled={disabled} onClick={() => setNotes([])}>Revenir au document</button>
-        <button type="button" className={styles.primary} disabled={disabled || !valid} onClick={async () => {
-          setWorking(true);
-          try { await onImport(notes.filter(row => row.target !== SKIP)); }
-          finally { setWorking(false); }
-        }}>{working ? "Bilan et enregistrement…" : "Ajouter aux fiches et faire le bilan"}</button>
+        <button type="button" disabled={disabled} onClick={() => {setNotes([]);setOnlyPending(false);}}>Revenir au document</button>
+
       </div>
     </>}
     {error && <p role="alert">{error}</p>}
