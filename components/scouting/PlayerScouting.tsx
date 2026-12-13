@@ -8,6 +8,8 @@ import ScoutingGroupPicker from "./ScoutingGroupPicker";
 import ScoutingShare from "./ScoutingShare";
 import styles from "./PlayerScouting.module.css";
 
+import ScoutingNotesImport, { type NoteAssignment } from "./ScoutingNotesImport";
+import { noteKey, readScoutingNotes } from "@/lib/scouting-notes";
 import PlayerReport from "./PlayerReport";
 import {
   groups, positions, identity, morphology, average, formatRating, scoutingRadar, radarPoint,
@@ -115,6 +117,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showNotesImport, setShowNotesImport] = useState(false);
   const [notice, setNotice] = useState("");
   const [rankingYears, setRankingYears] = useState<string[] | null>(null);
   const yearMenu = useRef<HTMLDetailsElement>(null);
@@ -431,6 +434,81 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     }
   }
 
+  async function importNotes(rows: NoteAssignment[]) {
+    const next = new Map(players.map(player => [player.id, player]));
+    const created = new Map<string, string>();
+    const touched = new Set<string>();
+    const date = new Date().toISOString();
+    let added = 0;
+    for (const row of rows) {
+      let id = row.target;
+      if (row.target === "new") {
+        const prenom = row.prenom.trim();
+        const nom = row.nom.trim();
+        const key = normalizeScoutingText(prenom) + "\n" + normalizeScoutingText(nom);
+        id = created.get(key) || crypto.randomUUID();
+        if (!created.has(key)) {
+          created.set(key, id);
+          next.set(id, { id, fields: { prenom, nom }, positions: [] });
+        }
+      }
+      const player = next.get(id);
+      if (!player) {
+        setNotice("Une fiche sélectionnée est introuvable. Vérifie les associations.");
+        return false;
+      }
+      const history = readScoutingNotes(player.fields);
+      if (history.some(note => noteKey(note.text) === noteKey(row.note))) continue;
+      history.push({ text: row.note.trim(), date });
+      next.set(id, { ...player, fields: { ...player.fields, scoutingNotes: JSON.stringify(history) } });
+      touched.add(id);
+      added++;
+    }
+    if (!added) {
+      setNotice("Ces observations figurent déjà dans les fiches sélectionnées.");
+      return false;
+    }
+
+    setNotice("");
+    const reports = [...touched].map(id => {
+      const fields = next.get(id)!.fields;
+      return {
+        id,
+        notes: readScoutingNotes(fields).map(note => note.text),
+        contexte: [fields.synthese, fields.athComment, fields.techComment, fields.mentalComment, fields.morphoComment].filter(Boolean),
+      };
+    });
+    try {
+      for (let offset = 0; offset < reports.length; offset += 6) {
+        const batch = reports.slice(offset, offset + 6);
+        const body = new FormData();
+        body.set("mode", "summary");
+        body.set("text", JSON.stringify(batch));
+        const response = await fetch("/api/scouting/notes", { method: "POST", body });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        for (const { id } of batch) {
+          const bilan = (data.bilans as {id: string; bilan: string}[]).find(row => row.id === id)?.bilan;
+          if (!bilan) throw new Error("Un bilan est incomplet. Tu peux relancer l’enregistrement.");
+          const player = next.get(id)!;
+          next.set(id, { ...player, fields: { ...player.fields, scoutingNotesSummary: bilan } });
+        }
+      }
+    } catch (reason) {
+      setNotice(reason instanceof Error ? reason.message : "Impossible de produire les bilans.");
+      return false;
+    }
+    if (!await persist([...next.values()])) return false;
+    setDraft(current => {
+      if (editingShare || !touched.has(current.id)) return current;
+      const fields = next.get(current.id)!.fields;
+      return { ...current, fields: { ...current.fields, scoutingNotes: fields.scoutingNotes, scoutingNotesSummary: fields.scoutingNotesSummary } };
+    });
+    setShowNotesImport(false);
+    setNotice(`${added} observation(s) ajoutée(s) sur ${touched.size} fiche(s). Bilans actualisés.`);
+    return true;
+  }
+
   async function remove(player: Player) {
     if (!window.confirm(`Supprimer la fiche de ${playerName(player)} ?`)) return;
     if (await persist(players.filter(row => row.id !== player.id))) {
@@ -624,6 +702,13 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         <label>Synthèse libre<textarea rows={4} maxLength={3000} value={draft.fields.synthese || ""} onChange={e => change("synthese", e.target.value)}/></label>
       </section>
       <section><h3>Profil du joueur</h3><ScoutingRadar fields={draft.fields}/></section>
+      {draft.fields.scoutingNotesSummary && <section>
+        <h3>Bilan des observations</h3>
+        <p className={styles.notesText}>{draft.fields.scoutingNotesSummary}</p>
+        <details><summary>Notes source ({readScoutingNotes(draft.fields).length})</summary>
+          <ul>{readScoutingNotes(draft.fields).map((note, index) => <li key={index} className={styles.notesText}>{note.text}</li>)}</ul>
+        </details>
+      </section>}
       </fieldset>
       <div className={styles.actions}>
         <button type="button" onClick={exportFile}>Exporter CSV</button>
@@ -643,7 +728,8 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           <option value="">Tous les groupes</option>
           {playerGroups.map(group => <option key={group.id} value={group.id}>{group.name} ({groupCounts.get(group.id) ?? 0})</option>)}
         </select></label>
-        <button type="button" disabled={busy} onClick={() => setShowImport(true)}>Importer un fichier</button>
+        <button type="button" disabled={busy} onClick={() => {setShowImport(true);setShowNotesImport(false);}}>Importer un fichier</button>
+        <button type="button" disabled={busy} onClick={() => {setShowImport(false);setShowNotesImport(true);}}>Importer des notes</button>
         <button type="button" disabled={busy} onClick={() => {setEditingShare(null);setViewOnly(false);setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button>
       </div></div>
       <details>
@@ -661,6 +747,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           <button type="submit" disabled={busy}>Créer le groupe</button>
         </form>
       </details>
+      {showNotesImport && <ScoutingNotesImport players={players} busy={busy} onImport={importNotes} onClose={() => setShowNotesImport(false)}/>}
       {showImport && <ScoutingRosterImport busy={busy} onImport={importPlayers} onClose={() => setShowImport(false)} />}
       {!!incoming?.offers.length && <section>
         <h3>Copies à accepter</h3>
