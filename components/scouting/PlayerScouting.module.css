@@ -205,3 +205,22 @@
 .commentFormatted li+li { margin-top:4px; }
 .commentFormatted li::marker { color:#985818; }
 .commentPreview { margin-top:5px; }
+.compareChoice { min-width:0; border:1px solid #e8dbe0; border-inline-start-width:4px; background:#fbf8f9; border-radius:9px; padding:10px; }
+.compareChoice select { box-sizing:border-box; }
+.compareIdentity { display:flex; align-items:center; gap:8px; margin-top:10px; overflow-wrap:anywhere; }
+.compareIdentity img { width:42px; height:42px; border-radius:50%; object-fit:cover; }
+.compareIdentity p { margin:2px 0 0; color:#6b555e; font-size:.8rem; }
+.compareChart { margin-top:12px; padding:12px; border:1px solid #e8dbe0; border-radius:10px; background:#fbf8f9; }
+.compareChart h4 { margin:0; color:#6b1a2c; }
+.compareLegend { display:flex; justify-content:center; flex-wrap:wrap; gap:10px 18px; font-size:.85rem; font-weight:700; }
+.compareLegend span { display:flex; align-items:center; gap:7px; }
+.compareLegend i { width:20px; border-top:3px solid currentColor; }
+.compareLegend i[data-dashed=true] { border-top-style:dashed; }
+.compareScores { width:100%; table-layout:fixed; border-collapse:collapse; margin-top:12px; font-size:.84rem; overflow-wrap:anywhere; }
+.compareScores caption { text-align:left; margin:5px 0 8px; color:#6b1a2c; font-weight:750; }
+.compareScores th,.compareScores td { padding:7px 6px; border-bottom:1px solid #ede5e7; }
+.compareScores th:first-child { width:48%; text-align:left; }
+.compareScores td { text-align:center; font-weight:650; }
+.compareScores td[data-leads=true] { background:#f6f1e7; font-weight:800; }
+.compareScores .compareGroup th { background:#f7ecf0; color:#6b1a2c; }
+@media(max-width:540px) { .comparison > .grid { grid-template-columns:minmax(0,1fr); } }
