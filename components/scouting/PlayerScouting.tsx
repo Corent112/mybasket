@@ -730,9 +730,10 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       <section><h3>Conclusion et verdict</h3>{stars("niveau", "Niveau immédiat")}{stars("potentiel", "Potentiel à 2–3 ans")}
         {choices("verdict", "Verdict", ["À revoir", "À recruter", "Ne correspond pas"])}
       </section>
-      <ScoutingPlayerComments fields={draft.fields} readOnly={viewOnly} onChange={value => change("synthese", value)}/>
-      <section><h3>Profil du joueur</h3><ScoutingRadar fields={draft.fields}/></section>
       </fieldset>
+      <ScoutingPlayerComments fields={draft.fields} readOnly={viewOnly} onChange={change}
+        onEdit={draft.id && (!editingShare || editingShare.can_edit) ? () => setViewOnly(false) : undefined}/>
+      <section><h3>Profil du joueur</h3><ScoutingRadar fields={draft.fields}/></section>
       <div className={styles.actions}>
         <button type="button" onClick={exportFile}>Exporter CSV</button>
         {!viewOnly && <button type="submit" className={styles.primary} disabled={busy || photoBusy}>Enregistrer</button>}
