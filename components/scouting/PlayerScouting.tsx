@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
+import { ChevronDown, Layers3, NotebookPen, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import ScoutingRosterImport, { type ScoutingImportCandidate } from "./ScoutingRosterImport";
 import { normalizeScoutingText } from "@/lib/scouting-roster-import";
@@ -22,11 +23,6 @@ type ReceivedPlayer = { sender_id: string; player: Player; can_edit: boolean; re
 type CopyOffer = { id: string; prenom: string | null; nom: string | null; sender_email: string | null };
 type IncomingCards = { shares: ReceivedPlayer[]; offers: CopyOffer[] };
 
-function GroupLabel({ group, count }: { group: PlayerGroup; count: number }) {
-  return <span className={styles.groupLabel}>
-    <span aria-hidden="true" style={{ backgroundColor: group.color }} />{group.name} ({count})
-  </span>;
-}
 const blank: Player = { id: "", fields: {}, positions: [] };
 
 function ScoutingRadar({ fields }: { fields: Fields }) {
@@ -750,10 +746,28 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       </form>
     </>}
     {ready && panel === "joueurs" && <section>
-      <div className={styles.heading}><h3>Fiches joueurs</h3><div className={styles.actions}>
-        <label>Année de naissance<select value={yearFilter} onChange={event => {
-          setBirthYearFilter(event.target.value);
-        }}>
+      <header className={styles.playersHeader}>
+        <div className={styles.playersTitle}>
+          <h3>Fiches joueurs</h3>
+          <span className={styles.playersCount} aria-live="polite">
+            {visibleCards.length}{visibleCards.length !== playerCards.length ? ` / ${playerCards.length}` : ""} fiches
+          </span>
+        </div>
+        <div className={styles.playersCommands}>
+          <button type="button" disabled={busy} onClick={() => {setShowImport(true);setShowNotesImport(false);}}>
+            <Upload size={15} aria-hidden="true"/> Importer un fichier
+          </button>
+          <button type="button" disabled={busy} onClick={() => {setShowImport(false);setShowNotesImport(true);}}>
+            <NotebookPen size={15} aria-hidden="true"/> Importer des notes
+          </button>
+          <button type="button" className={styles.primary} disabled={busy} onClick={() => {
+            setEditingShare(null);setViewOnly(false);setDraft(blank);setPanel("questionnaire");
+          }}><Plus size={16} aria-hidden="true"/> Nouvelle fiche</button>
+        </div>
+      </header>
+      <div className={styles.playersFilters} role="group" aria-label="Filtres des fiches joueurs">
+        <span className={styles.filterHeading}><SlidersHorizontal size={16} aria-hidden="true"/> Filtres</span>
+        <label>Année de naissance<select value={yearFilter} onChange={event => setBirthYearFilter(event.target.value)}>
           <option value="">Toutes les années</option>
           {availableYears.map(value => <option key={value} value={value}>{value}</option>)}
         </select></label>
@@ -761,24 +775,35 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           <option value="">Tous les groupes</option>
           {playerGroups.map(group => <option key={group.id} value={group.id}>{group.name} ({groupCounts.get(group.id) ?? 0})</option>)}
         </select></label>
-        <button type="button" disabled={busy} onClick={() => {setShowImport(true);setShowNotesImport(false);}}>Importer un fichier</button>
-        <button type="button" disabled={busy} onClick={() => {setShowImport(false);setShowNotesImport(true);}}>Importer des notes</button>
-        <button type="button" disabled={busy} onClick={() => {setEditingShare(null);setViewOnly(false);setDraft(blank);setPanel("questionnaire");}}>+ Nouvelle fiche</button>
-      </div></div>
-      <details>
-        <summary>Groupes</summary>
-        <div className={styles.actions}>{playerGroups.map(group => <div key={group.id} className={styles.actions}>
-          <GroupLabel group={group} count={groupCounts.get(group.id) ?? 0}/>
-          <button type="button" disabled={busy} aria-label={`Supprimer le groupe ${group.name}`}
-            onClick={() => void removeGroup(group)}>Supprimer</button>
-        </div>)}</div>
-        <form className={styles.actions} onSubmit={addGroup}>
-          <label>Nom du groupe<input required maxLength={48} placeholder="Groupe 1" value={newGroupName}
-            onChange={event => setNewGroupName(event.target.value)}/></label>
-          <label>Couleur du rond<input type="color" value={newGroupColor}
-            onChange={event => setNewGroupColor(event.target.value)}/></label>
-          <button type="submit" disabled={busy}>Créer le groupe</button>
-        </form>
+        {(yearFilter || groupFilter) && <button type="button" className={styles.resetFilters} onClick={() => {
+          setBirthYearFilter("");setGroupFilter("");
+        }}>Réinitialiser</button>}
+      </div>
+      <details className={styles.groupManager}>
+        <summary>
+          <Layers3 size={17} aria-hidden="true"/>
+          <span>Gérer les groupes</span>
+          <span className={styles.groupTotal}>{playerGroups.length}</span>
+          <ChevronDown size={16} className={styles.groupChevron} aria-hidden="true"/>
+        </summary>
+        <div className={styles.groupManagerBody}>
+          {playerGroups.length > 0 && <ul className={styles.groupTiles}>{playerGroups.map(group => <li key={group.id}>
+            <span className={styles.groupSwatch} style={{ backgroundColor: group.color }} aria-hidden="true"/>
+            <span className={styles.groupTitle}>{group.name}</span>
+            <span className={styles.groupTotal}>{groupCounts.get(group.id) ?? 0} fiches</span>
+            <button type="button" className={styles.groupDelete} disabled={busy} aria-label={`Supprimer le groupe ${group.name}`}
+              title="Supprimer le groupe" onClick={() => void removeGroup(group)}><Trash2 size={16} aria-hidden="true"/></button>
+          </li>)}</ul>}
+          <form className={styles.groupCreate} onSubmit={addGroup}>
+            <label>Nom du groupe<input required maxLength={48} placeholder="Ex. Groupe 1" value={newGroupName}
+              onChange={event => setNewGroupName(event.target.value)}/></label>
+            <label>Couleur<input type="color" value={newGroupColor}
+              onChange={event => setNewGroupColor(event.target.value)}/></label>
+            <button type="submit" className={styles.primary} disabled={busy || !newGroupName.trim()}>
+              <Plus size={16} aria-hidden="true"/> Créer le groupe
+            </button>
+          </form>
+        </div>
       </details>
       {showNotesImport && <ScoutingNotesImport players={players} busy={busy} onImport={importNotes} onClose={() => setShowNotesImport(false)}/>}
       {showImport && <ScoutingRosterImport busy={busy} onImport={importPlayers} onClose={() => setShowImport(false)} />}
