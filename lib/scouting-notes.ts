@@ -113,16 +113,74 @@ export function parseLabeledScoutingNotes(source: string, players: Player[] = []
   const firstWord = /^([\p{L}\p{M}][\p{L}\p{M}'’-]*)(?:[ \t]+(.*))?$/u;
   const uppercaseSurname = /^([\p{Lu}][\p{L}\p{M}'’-]+)\s+([\p{Lu}][\p{Lu}\p{M}'’-]+(?:[ \t]+[\p{Lu}][\p{Lu}\p{M}'’-]+)*)\s+(.+)$/u;
   const clubHeader = /^([\p{Lu}][\p{L}\p{M}'’-]+)\s+[–—-]\s+([^–—-]+?)\s+[–—-]\s+(.+)$/u;
+  const boldHeading = /^\*\*([^*]+)\*\*\s*(?::\s*)?(.*)$/u;
+  const ageContext = /^(?:(?:début|fin)\s+d[’']année\s+)?(?:(?:cis|ciz|tis|tiz)\s*)?u\s*\d{1,2}\b/iu;
+  const identityPattern = /^[\p{Lu}][\p{L}\p{M}'’.-]*(?:\s+[\p{Lu}][\p{L}\p{M}'’.-]*){0,3}$/u;
+
+  function parseHeading(raw: string) {
+    const cleaned = raw.trim().replace(/:\s*$/u, "").trim();
+    if (ageContext.test(cleaned) || /^(?:joueurs?|équipe)\b/iu.test(cleaned)) return null;
+    const number = /^(#\s*)?(\d{1,2})(?:[.)])?(?:\s+|$)/u.exec(cleaned);
+    let name = number ? cleaned.slice(number[0].length).trim() : cleaned;
+    const fields: Fields = {};
+    if (number?.[1]) fields.maillot = number[2];
+    let year = "";
+    const context = /^(.*?)\s*(?:\(([^()]+)\)|\s[–—-]\s(.+))$/u.exec(name);
+    if (context) {
+      name = context[1].trim();
+      const value = (context[2] || context[3]).trim();
+      if (/^(?:19|20)\d{2}$/u.test(value)) year = value;
+      else fields.club = value;
+    }
+    if (!name ? !number : !identityPattern.test(name)) return null;
+    return { name, fields, year, numbered: Boolean(number) };
+  }
+
+  const lines = source.trim().split(/\r?\n/);
+  const usesBoldHeadings = lines.some(raw => {
+    const bold = boldHeading.exec(raw.trim().replace(/^[-*•]\s+/u, ""));
+    return bold && parseHeading(bold[1]) !== null;
+  });
   function start(label: string, note: string, fields: Fields = {}) {
     const [prenom, ...surname] = label.trim().split(/\s+/);
     current = { prenom, nom: surname.join(" "), note, fields, poste: "", secondary: [] };
     rows.push(current);
   }
-  for (const raw of source.trim().split(/\r?\n/)) {
+  function append(line: string) {
+    if (!current) start("", line);
+    else current.note += (current.note ? "\n" : "") + line;
+  }
+  for (const raw of lines) {
     const line = raw.trim().replace(/^[-*•]\s+/u, "").replace(/<\/?u>/gi, "").trim();
     if (!line) continue;
     if (/^(?:joueurs?|équipe)\s+[^:]+:\s*$/iu.test(line)) {
       current = undefined;
+      continue;
+    }
+    const bold = boldHeading.exec(line);
+    if (bold) {
+      const parsed = parseHeading(bold[1]);
+      if (parsed) {
+        recognized = true;
+        const note = [parsed.year ? `Génération indiquée : ${parsed.year}` : "", bold[2]].filter(Boolean).join("\n");
+        start(parsed.name, note, parsed.fields);
+      } else append(line);
+      continue;
+    }
+    if (ageContext.test(line)) {
+      append(line);
+      continue;
+    }
+    const labeled = /^(.+?)\s*:\s*(.*)$/u.exec(line);
+    const structured = labeled && parseHeading(labeled[1]);
+    if (structured && (structured.year || structured.numbered)) {
+      recognized = true;
+      const note = [structured.year ? `Génération indiquée : ${structured.year}` : "", labeled[2]].filter(Boolean).join("\n");
+      start(structured.name, note, structured.fields);
+      continue;
+    }
+    if (usesBoldHeadings && !/^#\s*\d/u.test(line)) {
+      append(line);
       continue;
     }
     const numbered = /^#\s*(\d{1,2})\b\s*(.*)$/u.exec(line);
@@ -162,8 +220,7 @@ export function parseLabeledScoutingNotes(source: string, players: Player[] = []
       start(leading[1], leading[2] ?? "");
       continue;
     }
-    if (!current) start("", line);
-    else current.note += (current.note ? "\n" : "") + line;
+    append(line);
   }
   return recognized ? rows.map(row => ({ ...row, note: row.note.trim() })).filter(row => row.note || Object.keys(row.fields).length) : [];
 }
