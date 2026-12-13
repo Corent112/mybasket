@@ -122,6 +122,10 @@ export function buildScoutingReport(player: Player) {
   text(`Potentiel à 2–3 ans · ${rating(f.potentiel)}`);
   text(`Verdict : ${f.verdict || "En attente"}`);
   text(f.synthese || "Synthèse non renseignée");
+  if (f.scoutingNotesSummary) {
+    heading("Bilan des observations");
+    text(f.scoutingNotesSummary);
+  }
   const pages = pdf.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     pdf.setPage(page).setFont("helvetica", "normal").setFontSize(8).setTextColor("#6b555e");
