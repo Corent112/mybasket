@@ -487,7 +487,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     }
     if (!touched.size) {
       setNotice("Les fiches sélectionnées contiennent déjà ces observations ou ces données.");
-      return false;
+      return true;
     }
 
     setNotice("");
@@ -537,7 +537,6 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       }
       return { ...updated, fields };
     });
-    setShowNotesImport(false);
     setNotice(`${touched.size} fiche(s) alimentée(s) · ${added} observation(s) ajoutée(s).` + (recaps ? " Un récapitulatif est affiché lorsque la synthèse automatique est indisponible." : ""));
     return true;
   }
