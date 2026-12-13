@@ -224,3 +224,6 @@
 .compareScores td[data-leads=true] { background:#f6f1e7; font-weight:800; }
 .compareScores .compareGroup th { background:#f7ecf0; color:#6b1a2c; }
 @media(max-width:540px) { .comparison > .grid { grid-template-columns:minmax(0,1fr); } }
+.workspace label.portraitCheckbox { display:flex; align-items:center; gap:7px; color:#6b1a2c; font-size:.8rem; cursor:pointer; }
+.portraitCheckbox input { width:16px; height:16px; margin:0; accent-color:#6b1a2c; }
+.playerCards > li[data-portrait-selected=true] { border-color:#6b1a2c; background:#fff8fa; }

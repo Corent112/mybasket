@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { ChevronDown, Layers3, NotebookPen, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ChevronDown, Images, Layers3, NotebookPen, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import ScoutingRosterImport, { type ScoutingImportCandidate } from "./ScoutingRosterImport";
 import { normalizeScoutingText } from "@/lib/scouting-roster-import";
@@ -114,6 +114,9 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [selectPortraits, setSelectPortraits] = useState(false);
+  const [portraitKeys, setPortraitKeys] = useState<Set<string>>(() => new Set());
+  const [portraitBusy, setPortraitBusy] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showNotesImport, setShowNotesImport] = useState(false);
   const [notice, setNotice] = useState("");
@@ -666,6 +669,32 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     (!yearFilter || birthYear(player) === yearFilter) &&
     (!groupFilter || (!share && player.fields.scoutingGroup === groupFilter)));
 
+  const selectedPortraits = playerCards.filter(({ key }) => portraitKeys.has(key));
+  const allVisibleSelected = visibleCards.length > 0 && visibleCards.every(({ key }) => portraitKeys.has(key));
+
+  async function exportTrombinoscope() {
+    if (portraitBusy || !selectedPortraits.length) return;
+    setPortraitBusy(true);
+    setNotice("");
+    try {
+      const { createTrombinoscopePdf } = await import("@/lib/institutionnel/trombinoscope-pdf");
+      const pdf = await createTrombinoscopePdf(selectedPortraits.map(({ player }) => ({
+        first_name: player.fields.prenom,
+        last_name: player.fields.nom,
+        club_name: player.fields.club,
+        category: birthYear(player),
+        photo_url: player.photo,
+        jersey_number: player.fields.maillot,
+        position_primary: positionLabel(primaryPosition(player)),
+      })), { name: "MyBasket · Scouting" }, {
+        includePosition: true, includeCategory: true, jerseyMode: "edit",
+      });
+      pdf.save("MyBasket-Trombinoscope-Scouting.pdf");
+    } catch {
+      setNotice("Impossible de générer le trombinoscope. Réessaie.");
+    } finally { setPortraitBusy(false); }
+  }
+
   return <div className={styles.workspace}>
     <div className={styles.nav} role="group" aria-label="Scouting">
       {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"], ["comparison", "Comparaison"]] as const).map(([id, label]) =>
@@ -750,6 +779,9 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
           </span>
         </div>
         <div className={styles.playersCommands}>
+          <button type="button" disabled={portraitBusy} aria-pressed={selectPortraits} onClick={() => setSelectPortraits(current => !current)}>
+            <Images size={15} aria-hidden="true"/> Trombinoscope
+          </button>
           <button type="button" disabled={busy} onClick={() => {setShowImport(true);setShowNotesImport(false);}}>
             <Upload size={15} aria-hidden="true"/> Importer un fichier
           </button>
@@ -813,9 +845,38 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         </div>)}
       </section>}
       {(incoming || playerCards.length > 0) && !visibleCards.length && <p>{groupFilter || yearFilter ? "Aucune fiche pour ces filtres." : "Aucune fiche joueur."}</p>}
+      {selectPortraits && <div className={styles.noteImportBar} role="group" aria-label="Sélection du trombinoscope">
+        <p role="status">{selectedPortraits.length} joueur{selectedPortraits.length === 1 ? "" : "s"} sélectionné{selectedPortraits.length === 1 ? "" : "s"}</p>
+        <div className={styles.actions}>
+          <button type="button" disabled={portraitBusy || !visibleCards.length} onClick={() => setPortraitKeys(current => {
+            const next = new Set(current);
+            for (const { key } of visibleCards) {
+              if (allVisibleSelected) next.delete(key);
+              else next.add(key);
+            }
+            return next;
+          })}>{allVisibleSelected ? "Décocher les fiches affichées" : "Sélectionner les fiches affichées"}</button>
+          <button type="button" disabled={portraitBusy || !selectedPortraits.length} onClick={() => setPortraitKeys(new Set())}>Vider la sélection</button>
+          <button type="button" className={styles.primary} disabled={portraitBusy || !selectedPortraits.length}
+            onClick={() => void exportTrombinoscope()}>{portraitBusy ? "Préparation du PDF…" : "Télécharger le trombinoscope"}</button>
+        </div>
+      </div>}
       <ul className={styles.playerCards}>{visibleCards.map(({ player, key, share }) => {
         const shared = share !== null;
-        return <li key={key}>
+        return <li key={key} data-portrait-selected={selectPortraits && portraitKeys.has(key)}>
+        {selectPortraits && <label className={styles.portraitCheckbox}>
+          <input type="checkbox" checked={portraitKeys.has(key)} disabled={portraitBusy}
+            aria-label={`Sélectionner ${playerName(player)} pour le trombinoscope`}
+            onChange={event => {
+              const checked = event.target.checked;
+              setPortraitKeys(current => {
+                const next = new Set(current);
+                if (checked) next.add(key);
+                else next.delete(key);
+                return next;
+              });
+            }}/> Inclure dans le PDF
+        </label>}
         <div className={styles.cardIdentity}>
           <PlayerPhoto player={player} />
           <div>
