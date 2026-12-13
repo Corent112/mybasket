@@ -9,7 +9,7 @@ import ScoutingShare from "./ScoutingShare";
 import styles from "./PlayerScouting.module.css";
 
 import ScoutingNotesImport, { type NoteAssignment } from "./ScoutingNotesImport";
-import { noteKey, readScoutingNotes } from "@/lib/scouting-notes";
+import { noteFieldLabels, noteKey, readScoutingNotes } from "@/lib/scouting-notes";
 import PlayerReport from "./PlayerReport";
 import {
   groups, positions, identity, morphology, average, formatRating, scoutingRadar, radarPoint,
@@ -438,6 +438,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     const next = new Map(players.map(player => [player.id, player]));
     const created = new Map<string, string>();
     const touched = new Set<string>();
+    const needsSummary = new Set<string>();
     const date = new Date().toISOString();
     let added = 0;
     for (const row of rows) {
@@ -457,20 +458,44 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         setNotice("Une fiche sélectionnée est introuvable. Vérifie les associations.");
         return false;
       }
-      const history = readScoutingNotes(player.fields);
-      if (history.some(note => noteKey(note.text) === noteKey(row.note))) continue;
-      history.push({ text: row.note.trim(), date });
-      next.set(id, { ...player, fields: { ...player.fields, scoutingNotes: JSON.stringify(history) } });
+      const fields = { ...player.fields };
+      let changed = false;
+      const conflictingValues: string[] = [];
+      for (const [key, value] of Object.entries(row.fields)) {
+        if (!fields[key]?.trim()) {
+          fields[key] = value;
+          changed = true;
+        } else if (noteKey(fields[key]) !== noteKey(value)) {
+          conflictingValues.push(`${noteFieldLabels[key]} indiqué dans le document : ${value}`);
+        }
+      }
+      const main = primaryPosition(player) || row.poste;
+      const secondary = secondaryPositions(player);
+      const posts = [...new Set([main, ...(secondary.length ? secondary : row.secondary)].filter(Boolean))];
+      if (main !== primaryPosition(player) || posts.some(post => !player.positions.includes(post))) changed = true;
+
+      if (row.poste && row.poste !== main) conflictingValues.push(`Poste principal indiqué dans le document : ${positionLabel(row.poste)}`);
+      const history = readScoutingNotes(fields);
+      const additions = [row.note.trim(), ...conflictingValues].filter(Boolean)
+        .filter(value => !history.some(note => noteKey(note.text) === noteKey(value)));
+      if (additions.length) {
+        history.push(...additions.map(text => ({text, date})));
+        fields.scoutingNotes = JSON.stringify(history);
+        needsSummary.add(id);
+        added += additions.length;
+        changed = true;
+      }
+      if (!changed) continue;
+      next.set(id, { ...player, fields, primaryPosition: main, positions: posts });
       touched.add(id);
-      added++;
     }
-    if (!added) {
-      setNotice("Ces observations figurent déjà dans les fiches sélectionnées.");
+    if (!touched.size) {
+      setNotice("Les fiches sélectionnées contiennent déjà ces observations ou ces données.");
       return false;
     }
 
     setNotice("");
-    const reports = [...touched].map(id => {
+    const reports = [...needsSummary].map(id => {
       const fields = next.get(id)!.fields;
       return {
         id,
@@ -501,11 +526,16 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     if (!await persist([...next.values()])) return false;
     setDraft(current => {
       if (editingShare || !touched.has(current.id)) return current;
-      const fields = next.get(current.id)!.fields;
-      return { ...current, fields: { ...current.fields, scoutingNotes: fields.scoutingNotes, scoutingNotesSummary: fields.scoutingNotesSummary } };
+      const updated = next.get(current.id)!;
+      const fields = { ...updated.fields };
+      const previous = players.find(player => player.id === current.id);
+      for (const [key, value] of Object.entries(current.fields)) {
+        if (value !== previous?.fields[key]) fields[key] = value;
+      }
+      return { ...updated, fields };
     });
     setShowNotesImport(false);
-    setNotice(`${added} observation(s) ajoutée(s) sur ${touched.size} fiche(s). Bilans actualisés.`);
+    setNotice(`${touched.size} fiche(s) alimentée(s) · ${added} observation(s) ajoutée(s).`);
     return true;
   }
 
@@ -699,16 +729,19 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       </section>)}
       <section><h3>Conclusion et verdict</h3>{stars("niveau", "Niveau immédiat")}{stars("potentiel", "Potentiel à 2–3 ans")}
         {choices("verdict", "Verdict", ["À revoir", "À recruter", "Ne correspond pas"])}
+      </section>
+      <section>
+        <h3>Commentaires du joueur</h3>
         <label>Synthèse libre<textarea rows={4} maxLength={3000} value={draft.fields.synthese || ""} onChange={e => change("synthese", e.target.value)}/></label>
+        {draft.fields.scoutingNotesSummary && <>
+          <h4>Bilan des observations</h4>
+          <p className={styles.notesText}>{draft.fields.scoutingNotesSummary}</p>
+          <details><summary>Notes source ({readScoutingNotes(draft.fields).length})</summary>
+            <ul>{readScoutingNotes(draft.fields).map((note, index) => <li key={index} className={styles.notesText}>{note.text}</li>)}</ul>
+          </details>
+        </>}
       </section>
       <section><h3>Profil du joueur</h3><ScoutingRadar fields={draft.fields}/></section>
-      {draft.fields.scoutingNotesSummary && <section>
-        <h3>Bilan des observations</h3>
-        <p className={styles.notesText}>{draft.fields.scoutingNotesSummary}</p>
-        <details><summary>Notes source ({readScoutingNotes(draft.fields).length})</summary>
-          <ul>{readScoutingNotes(draft.fields).map((note, index) => <li key={index} className={styles.notesText}>{note.text}</li>)}</ul>
-        </details>
-      </section>}
       </fieldset>
       <div className={styles.actions}>
         <button type="button" onClick={exportFile}>Exporter CSV</button>

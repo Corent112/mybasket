@@ -1,9 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { playerName, type Player } from "@/lib/scouting-player";
+import { positionLabel, playerName, type Player } from "@/lib/scouting-player";
 import { normalizeScoutingText } from "@/lib/scouting-roster-import";
-import type { NoteExtract } from "@/lib/scouting-notes";
+import { noteFieldLabels, type NoteExtract } from "@/lib/scouting-notes";
 import styles from "./PlayerScouting.module.css";
 
 export type NoteAssignment = NoteExtract & { target: string };
@@ -56,7 +56,7 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
   }
 
   const valid = notes.some(row => row.target !== SKIP) && notes.every(row => row.target === SKIP ||
-    (row.note.trim() && (row.target === CREATE ? row.prenom.trim() && row.nom.trim() : players.some(p => p.id === row.target))));
+    ((row.note.trim() || row.poste || row.secondary.length || Object.keys(row.fields).length) && (row.target === CREATE ? row.prenom.trim() && row.nom.trim() : players.some(p => p.id === row.target))));
 
   return <section>
     <div className={styles.heading}><h3>Importer des notes</h3>
@@ -75,6 +75,14 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
         const candidates = matches.length > 1 ? matches : players;
         return <section key={index}>
           <div className={styles.heading}><strong>{[row.prenom, row.nom].filter(Boolean).join(" ") || "Joueur à identifier"}</strong></div>
+          {(row.poste || row.secondary.length > 0 || Object.keys(row.fields).length > 0) && <details open>
+            <summary>Données proposées pour les champs vides</summary>
+            <ul>
+              {Object.entries(row.fields).map(([key,value]) => <li key={key}>{noteFieldLabels[key]} · {value}</li>)}
+              {row.poste && <li>Poste principal · {positionLabel(row.poste)}</li>}
+              {row.secondary.length > 0 && <li>Postes secondaires · {row.secondary.map(positionLabel).join(", ")}</li>}
+            </ul>
+          </details>}
           <label>Observation<textarea rows={3} value={row.note} maxLength={6000} disabled={disabled}
             onChange={event => update(index, {note:event.target.value})}/></label>
           <label>{matches.length > 1 ? "Plusieurs joueurs ont ce prénom" : "Fiche associée"}
