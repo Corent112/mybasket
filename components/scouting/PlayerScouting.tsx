@@ -10,7 +10,7 @@ import ScoutingShare from "./ScoutingShare";
 import styles from "./PlayerScouting.module.css";
 
 import ScoutingNotesImport, { type NoteAssignment } from "./ScoutingNotesImport";
-import { noteFieldLabels, noteKey, readScoutingNotes, recapScoutingNotes } from "@/lib/scouting-notes";
+import { mergeScoutingNotes, noteFieldLabels, noteKey, readScoutingNotes, recapScoutingNotes } from "@/lib/scouting-notes";
 import PlayerReport from "./PlayerReport";
 import {
   groups, positions, identity, morphology, average, formatRating, scoutingRadar, radarPoint,
@@ -471,14 +471,11 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       if (main !== primaryPosition(player) || posts.some(post => !player.positions.includes(post))) changed = true;
 
       if (row.poste && row.poste !== main) conflictingValues.push(`Poste principal indiqué dans le document : ${positionLabel(row.poste)}`);
-      const history = readScoutingNotes(fields);
-      const additions = [row.note.trim(), ...conflictingValues].filter(Boolean)
-        .filter(value => !history.some(note => noteKey(note.text) === noteKey(value)));
-      if (additions.length) {
-        history.push(...additions.map(text => ({text, date})));
-        fields.scoutingNotes = JSON.stringify(history);
+      const merged = mergeScoutingNotes(readScoutingNotes(fields), [row.note, ...conflictingValues], date);
+      if (merged.added || merged.removed) {
+        fields.scoutingNotes = JSON.stringify(merged.notes);
         needsSummary.add(id);
-        added += additions.length;
+        added += merged.added;
         changed = true;
       }
       if (!changed) continue;

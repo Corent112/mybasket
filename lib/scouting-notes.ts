@@ -17,6 +17,23 @@ export function readScoutingNotes(fields: Fields): ScoutingNote[] {
   }
 }
 
+export function mergeScoutingNotes(history: ScoutingNote[], observations: string[], date: string) {
+  const keys = new Set<string>();
+  const notes: ScoutingNote[] = [];
+  function add(note: ScoutingNote) {
+    const key = noteKey(note.text.replace(/[’‘]/g, "'").trim().replace(/(?<!\.)\.$/u, ""));
+    if (!key || keys.has(key)) return false;
+    keys.add(key);
+    notes.push(note);
+    return true;
+  }
+  history.forEach(add);
+  const removed = history.length - notes.length;
+  let added = 0;
+  for (const text of observations) if (add({ text: text.trim(), date })) added++;
+  return { notes, added, removed };
+}
+
 export const noteRatingLabels = Object.fromEntries([
   ...groups.flatMap(([key, title, labels]) => labels.map((label, index) => [key + index, title + " · " + label])),
   ["niveau", "Niveau immédiat"], ["potentiel", "Potentiel à 2–3 ans"],
