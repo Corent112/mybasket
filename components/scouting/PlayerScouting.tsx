@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import ScoutingRosterImport, { type ScoutingImportCandidate } from "./ScoutingRosterImport";
 import { normalizeScoutingText } from "@/lib/scouting-roster-import";
 import ScoutingGroupPicker from "./ScoutingGroupPicker";
+import ScoutingPlayerComments from "./ScoutingPlayerComments";
 import ScoutingShare from "./ScoutingShare";
 import styles from "./PlayerScouting.module.css";
 
@@ -729,17 +730,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       <section><h3>Conclusion et verdict</h3>{stars("niveau", "Niveau immédiat")}{stars("potentiel", "Potentiel à 2–3 ans")}
         {choices("verdict", "Verdict", ["À revoir", "À recruter", "Ne correspond pas"])}
       </section>
-      <section>
-        <h3>Commentaires du joueur</h3>
-        <label>Synthèse libre<textarea rows={4} maxLength={3000} value={draft.fields.synthese || ""} onChange={e => change("synthese", e.target.value)}/></label>
-        {draft.fields.scoutingNotesSummary && <>
-          <h4>{draft.fields.scoutingNotesSummaryMode === "recap" ? "Récapitulatif des observations" : "Bilan des observations"}</h4>
-          <p className={styles.notesText}>{draft.fields.scoutingNotesSummary}</p>
-          <details><summary>Notes source ({readScoutingNotes(draft.fields).length})</summary>
-            <ul>{readScoutingNotes(draft.fields).map((note, index) => <li key={index} className={styles.notesText}>{note.text}</li>)}</ul>
-          </details>
-        </>}
-      </section>
+      <ScoutingPlayerComments fields={draft.fields} readOnly={viewOnly} onChange={value => change("synthese", value)}/>
       <section><h3>Profil du joueur</h3><ScoutingRadar fields={draft.fields}/></section>
       </fieldset>
       <div className={styles.actions}>
