@@ -7,6 +7,7 @@ import ScoutingRosterImport, { type ScoutingImportCandidate } from "./ScoutingRo
 import { normalizeScoutingText } from "@/lib/scouting-roster-import";
 import ScoutingGroupPicker from "./ScoutingGroupPicker";
 import ScoutingPlayerComments from "./ScoutingPlayerComments";
+import ScoutingComparison from "./ScoutingComparison";
 import ScoutingShare from "./ScoutingShare";
 import styles from "./PlayerScouting.module.css";
 
@@ -18,7 +19,7 @@ import {
   playerName, primaryPosition, secondaryPositions, positionLabel, type Fields, type Player,
 } from "@/lib/scouting-player";
 
-type Panel = "questionnaire" | "joueurs" | "ranking";
+type Panel = "questionnaire" | "joueurs" | "ranking" | "comparison";
 type PlayerGroup = { id: string; name: string; color: string };
 type ReceivedPlayer = { sender_id: string; player: Player; can_edit: boolean; revision: number };
 type CopyOffer = { id: string; prenom: string | null; nom: string | null; sender_email: string | null };
@@ -150,7 +151,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   }, [supabase, ownerId, workspaceRefresh]);
 
   useEffect(() => {
-    if (panel !== "joueurs" && !(panel === "questionnaire" && editingShare)) return;
+    if (panel !== "joueurs" && panel !== "comparison" && !(panel === "questionnaire" && editingShare)) return;
     let active = true;
     let loading = false;
     async function loadReceived() {
@@ -650,7 +651,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     </details>;
   }
 
-  const playerCards = panel === "joueurs" ? [
+  const playerCards = panel === "joueurs" || panel === "comparison" ? [
     ...players.map(player => ({ player, key: player.id, share: null })),
     ...(incoming?.shares ?? []).map(share => ({ player: share.player, key: share.sender_id + ":" + share.player.id, share })),
   ] : [];
@@ -667,8 +668,8 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
 
   return <div className={styles.workspace}>
     <div className={styles.nav} role="group" aria-label="Scouting">
-      {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"]] as const).map(([id, label]) =>
-        <button type="button" key={id} aria-pressed={panel === id} disabled={photoBusy} onClick={() => {setPanel(id);setNotice("");if (id !== "joueurs") setIncoming(null);}}>{label}</button>)}
+      {([["questionnaire", "Questionnaire"], ["joueurs", "Joueurs"], ["ranking", "Ranking"], ["comparison", "Comparaison"]] as const).map(([id, label]) =>
+        <button type="button" key={id} aria-pressed={panel === id} disabled={photoBusy} onClick={() => {setPanel(id);setNotice("");if (id !== "joueurs" && id !== "comparison") setIncoming(null);}}>{label}</button>)}
     </div>
     {notice && <p className={styles.status} role="status">{notice}</p>}
     {!ready && !notice && <p>Chargement des fiches…</p>}
@@ -841,6 +842,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       </li>;
       })}</ul>
     </section>}
+    {ready && panel === "comparison" && <ScoutingComparison cards={playerCards}/>}
     {ready && panel === "ranking" && <div className={styles.rankingLayout}>
       <section>
         <div className={styles.heading}>
