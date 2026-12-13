@@ -56,3 +56,29 @@ export function normalizeNoteExtract(raw: Record<string, unknown>): NoteExtract 
   return { prenom: roster.prenom, nom: roster.nom, note: typeof raw.note === "string" ? raw.note.trim().slice(0,6000) : "",
     fields, poste: roster.poste, secondary };
 }
+
+export function parseLabeledScoutingNotes(source: string): NoteExtract[] {
+  const rows: NoteExtract[] = [];
+  let current: NoteExtract | undefined;
+  const header = /^\s*(?:[-*•]\s+)?([\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*){0,3})\s*:\s*(.*)$/u;
+  for (const line of source.trim().split(/\r?\n/)) {
+    const match = header.exec(line);
+    if (match) {
+      const [prenom, ...surname] = match[1].trim().split(/\s+/);
+      current = { prenom, nom: surname.join(" "), note: match[2], fields: {}, poste: "", secondary: [] };
+      rows.push(current);
+    } else if (current) {
+      current.note += "\n" + line;
+    } else if (line.trim()) return [];
+  }
+  return rows.map(row => ({ ...row, note: row.note.trim() })).filter(row => row.note);
+}
+
+export function recapScoutingNotes(notes: string[]) {
+  const recent = notes.slice(-3).map(note => {
+    const compact = note.replace(/\s+/g, " ").trim();
+    return "• " + (compact.length > 420 ? compact.slice(0, 417) + "…" : compact);
+  });
+  const title = notes.length === 1 ? "1 observation enregistrée." : `${notes.length} observations enregistrées.`;
+  return [title, ...recent].join("\n");
+}

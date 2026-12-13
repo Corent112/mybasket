@@ -123,7 +123,7 @@ export function buildScoutingReport(player: Player) {
   text(`Verdict : ${f.verdict || "En attente"}`);
   text(f.synthese || "Synthèse non renseignée");
   if (f.scoutingNotesSummary) {
-    heading("Bilan des observations");
+    heading(f.scoutingNotesSummaryMode === "recap" ? "Récapitulatif des observations" : "Bilan des observations");
     text(f.scoutingNotesSummary);
   }
   const pages = pdf.getNumberOfPages();

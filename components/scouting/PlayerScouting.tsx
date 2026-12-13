@@ -10,7 +10,7 @@ import ScoutingShare from "./ScoutingShare";
 import styles from "./PlayerScouting.module.css";
 
 import ScoutingNotesImport, { type NoteAssignment } from "./ScoutingNotesImport";
-import { noteFieldLabels, noteKey, readScoutingNotes } from "@/lib/scouting-notes";
+import { noteFieldLabels, noteKey, readScoutingNotes, recapScoutingNotes } from "@/lib/scouting-notes";
 import PlayerReport from "./PlayerReport";
 import {
   groups, positions, identity, morphology, average, formatRating, scoutingRadar, radarPoint,
@@ -499,25 +499,32 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         contexte: [fields.synthese, fields.athComment, fields.techComment, fields.mentalComment, fields.morphoComment].filter(Boolean),
       };
     });
-    try {
-      for (let offset = 0; offset < reports.length; offset += 6) {
-        const batch = reports.slice(offset, offset + 6);
+    let recaps = 0;
+    for (let offset = 0; offset < reports.length; offset += 6) {
+      const batch = reports.slice(offset, offset + 6);
+      let summaries = new Map<string, string>();
+      try {
         const body = new FormData();
         body.set("mode", "summary");
         body.set("text", JSON.stringify(batch));
-        const response = await fetch("/api/scouting/notes", { method: "POST", body });
+        const response = await fetch("/api/scouting/notes", { method: "POST", body, signal: AbortSignal.timeout(15000) });
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error);
-        for (const { id } of batch) {
-          const bilan = (data.bilans as {id: string; bilan: string}[]).find(row => row.id === id)?.bilan;
-          if (!bilan) throw new Error("Un bilan est incomplet. Tu peux relancer l’enregistrement.");
-          const player = next.get(id)!;
-          next.set(id, { ...player, fields: { ...player.fields, scoutingNotesSummary: bilan } });
+        if (response.ok && Array.isArray(data.bilans)) {
+          summaries = new Map(data.bilans.map((row: {id:string;bilan:string}) => [row.id, row.bilan]));
         }
+      } catch {
+        // Si la synthèse est indisponible, les observations restent enregistrables.
       }
-    } catch (reason) {
-      setNotice(reason instanceof Error ? reason.message : "Impossible de produire les bilans.");
-      return false;
+      for (const { id, notes } of batch) {
+        const bilan = summaries.get(id)?.trim();
+        if (!bilan) recaps++;
+        const player = next.get(id)!;
+        next.set(id, { ...player, fields: {
+          ...player.fields,
+          scoutingNotesSummary: bilan || recapScoutingNotes(notes),
+          scoutingNotesSummaryMode: bilan ? "summary" : "recap",
+        } });
+      }
     }
     if (!await persist([...next.values()])) return false;
     setDraft(current => {
@@ -531,7 +538,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
       return { ...updated, fields };
     });
     setShowNotesImport(false);
-    setNotice(`${touched.size} fiche(s) alimentée(s) · ${added} observation(s) ajoutée(s).`);
+    setNotice(`${touched.size} fiche(s) alimentée(s) · ${added} observation(s) ajoutée(s).` + (recaps ? " Un récapitulatif est affiché lorsque la synthèse automatique est indisponible." : ""));
     return true;
   }
 
@@ -730,7 +737,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         <h3>Commentaires du joueur</h3>
         <label>Synthèse libre<textarea rows={4} maxLength={3000} value={draft.fields.synthese || ""} onChange={e => change("synthese", e.target.value)}/></label>
         {draft.fields.scoutingNotesSummary && <>
-          <h4>Bilan des observations</h4>
+          <h4>{draft.fields.scoutingNotesSummaryMode === "recap" ? "Récapitulatif des observations" : "Bilan des observations"}</h4>
           <p className={styles.notesText}>{draft.fields.scoutingNotesSummary}</p>
           <details><summary>Notes source ({readScoutingNotes(draft.fields).length})</summary>
             <ul>{readScoutingNotes(draft.fields).map((note, index) => <li key={index} className={styles.notesText}>{note.text}</li>)}</ul>

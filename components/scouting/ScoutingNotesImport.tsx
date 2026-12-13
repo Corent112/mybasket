@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { positionLabel, playerName, type Player } from "@/lib/scouting-player";
 import { normalizeScoutingText } from "@/lib/scouting-roster-import";
-import { noteFieldLabels, type NoteExtract } from "@/lib/scouting-notes";
+import { noteFieldLabels, parseLabeledScoutingNotes, type NoteExtract } from "@/lib/scouting-notes";
 import styles from "./PlayerScouting.module.css";
 
 export type NoteAssignment = NoteExtract & { target: string };
@@ -26,6 +26,7 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
   const [notes, setNotes] = useState<NoteAssignment[]>([]);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const [directRead, setDirectRead] = useState(false);
   const disabled = busy || working;
 
   async function extract() {
@@ -39,10 +40,23 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
         source += "\n" + await file.text();
       } else if (file) body.set("file", file);
       body.set("text", source);
-      const response = await fetch("/api/scouting/notes", { method:"POST", body });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error);
-      setNotes((data.notes as NoteExtract[]).map(row => {
+      const direct = body.has("file") ? [] : parseLabeledScoutingNotes(source);
+      let extracted: NoteExtract[];
+      setDirectRead(false);
+      try {
+        const response = await fetch("/api/scouting/notes", {
+          method: "POST", body,
+          signal: AbortSignal.timeout(direct.length ? 12000 : 115000),
+        });
+        const data = await response.json();
+        if (!response.ok || !Array.isArray(data.notes) || !data.notes.length) throw new Error(data.error || "Aucune note détectée.");
+        extracted = data.notes;
+      } catch (reason) {
+        if (!direct.length) throw reason;
+        extracted = direct;
+        setDirectRead(true);
+      }
+      setNotes(extracted.map(row => {
         const matches = matchesFor(players, row.prenom);
         return { ...row, target: matches.length === 1 ? matches[0].id : "" };
       }));
@@ -70,6 +84,7 @@ export default function ScoutingNotesImport({ players, busy, onClose, onImport }
         onClick={() => void extract()}>{working ? "Lecture des notes…" : "Analyser et associer"}</button>
     </> : <>
       <p>Vérifie les associations avant d’ajouter les notes aux fiches.</p>
+      {directRead && <p role="status">Notes lues ligne par ligne. Tu peux les vérifier et les importer.</p>}
       <div className={styles.form}>{notes.map((row, index) => {
         const matches = matchesFor(players, row.prenom);
         const candidates = matches.length > 1 ? matches : players;
