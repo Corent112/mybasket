@@ -1,19 +1,23 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 
 const cache = new Map<string, string>();
 let tasks = Promise.resolve();
-function snapshot(src: string, time: number): Promise<string> {
+function snapshot(src: string, time: number, signal: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const video = document.createElement("video");
     video.muted = true; video.preload = "metadata"; video.crossOrigin = "anonymous";
     let done = false;
     const finish = (url?: string) => {
       if (done) return; done = true; clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+      video.onloadedmetadata = video.onloadeddata = video.onseeked = video.onerror = null;
       video.removeAttribute("src"); video.load();
       if (url) resolve(url); else reject(new Error("Miniature indisponible"));
     };
-    const timer = window.setTimeout(() => finish(), 8000);
+    const cancel = () => finish();
+    const timer = window.setTimeout(cancel, 8000);
+    signal.addEventListener("abort", cancel, { once: true });
     const draw = () => {
       if (video.readyState < 2) return;
       try {
@@ -30,30 +34,35 @@ function snapshot(src: string, time: number): Promise<string> {
 }
 
 /** Lazy, serialized frame extraction avoids decoding hundreds of sources together. */
-export default function ClipThumbnail({ src, time }: { src?: string | null; time: number }) {
+const ClipThumbnail = memo(function ClipThumbnail({ src, time, paused = false }: { src?: string | null; time: number; paused?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [url, setUrl] = useState("");
+  const [frame, setFrame] = useState<{ key: string; url: string }>();
+  const key = src ? `${src}:${time.toFixed(1)}` : "";
+  const url = frame?.key === key ? frame?.url : undefined;
   useEffect(() => {
-    setUrl(""); if (!src || !ref.current) return;
-    const key = `${src}:${time.toFixed(1)}`;
-    let active = true;
-    if (cache.has(key)) { setUrl(cache.get(key)!); return; }
+    if (!src || !ref.current || paused) return;
+    const controller = new AbortController();
+    const cached = cache.get(key);
+    if (cached) { setFrame({ key, url: cached }); return; }
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(entry => entry.isIntersecting)) return;
       observer.disconnect();
       tasks = tasks.then(async () => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         try {
-          const frame = cache.get(key) || await snapshot(src, time);
+          const frame = cache.get(key) || await snapshot(src, time, controller.signal);
           if (cache.size > 300) cache.delete(cache.keys().next().value!);
-          cache.set(key, frame); if (active) setUrl(frame);
+          cache.set(key, frame);
+          if (!controller.signal.aborted) setFrame({ key, url: frame });
         } catch { /* The unavailable-video placeholder stays visible. */ }
       });
     });
     observer.observe(ref.current);
-    return () => { active = false; observer.disconnect(); };
-  }, [src, time]);
+    return () => { controller.abort(); observer.disconnect(); };
+  }, [src, time, key, paused]);
   return <span ref={ref} style={{ width: "100%", height: "100%", display: "grid", placeItems: "center" }}>
     {url ? <img src={url} alt="Miniature du clip source" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span style={{ fontSize: 11 }}>{src ? "▶" : "Vidéo indisponible"}</span>}
   </span>;
-}
+});
+
+export default ClipThumbnail;

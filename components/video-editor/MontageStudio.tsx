@@ -304,7 +304,8 @@ export default function MontageStudio({
   const [localExportProgress, setLocalExportProgress] = useState(0);
   const [montagePlaying, setMontagePlaying] = useState(false);
   const montageAudioRef = useRef<HTMLAudioElement | null>(null);
-  const playStartedAtRef = useRef<{ wall: number; timeline: number } | null>(null);
+  const playheadRef = useRef(playhead);
+  playheadRef.current = playhead;
   const hydratedRef = useRef(false);
   const historyRef = useRef<MontageItem[][]>([]);
   const historyIndexRef = useRef(-1);
@@ -494,6 +495,8 @@ export default function MontageStudio({
     if (loading || libraryError || !teamId) return;
     const key = `${teamId}:${montageId}`;
     if (loadedKeyRef.current === key) { setEditorReady(true); return; }
+    setMontagePlaying(false);
+    setPlayhead(0);
     hydratedRef.current = false;
     setEditorReady(false);
     if (!montageId) {
@@ -662,7 +665,13 @@ export default function MontageStudio({
     const snapshot = recoveryDraft.snapshot;
     if (!Array.isArray(snapshot.items)) { flash('Cette copie locale est illisible.'); return; }
     setTitle(snapshot.title || 'Montage'); setCoachNote(snapshot.note || ''); setAssignedPlayerId(snapshot.playerId || '');
-    setItems(snapshot.items.map(item => ({ ...item, action:actions.find(action => action.id === item.action_id) })));
+    if (draftFingerprint(items, title, coachNote, assignedPlayerId) !== savedFingerprintRef.current &&
+      !window.confirm("Remplacer le montage affiché par la copie locale ?")) return;
+    setMontagePlaying(false);
+    setClipPreviewIndex(null);
+    setSelectedIndex(0);
+    setPlayhead(0);
+    setItems(snapshot.items.map(item => ({ ...item, action: actions.find(action => String(action.id) === String(item.action_id)) })));
     setRecoveryDraft(null); setLocalSavedFingerprint(recoveryDraft.fingerprint); flash('Montage local restauré.');
   };
 
@@ -1264,11 +1273,11 @@ export default function MontageStudio({
     }
   };
 
-  const saveMontage = async () => {
+  const saveMontage = async (keepRecovery = false) => {
     if (saveBusyRef.current) return;
     if (!teamId) { flash("Choisis une équipe avant d’enregistrer."); return; }
     if (!editorReady || loading || !draftIsReady) { flash("Le montage n’est pas encore chargé. Réessaie dans un instant."); return; }
-    if (recoveryDraft) { flash("Choisis d’abord la version du montage à conserver."); return; }
+    if (recoveryDraft && (!keepRecovery || montageId)) { flash("Choisis d’abord la version du montage à conserver."); return; }
     const snapshot = enforceTimelineSequence(items);
     const fingerprint = draftFingerprint(snapshot, title, coachNote, assignedPlayerId);
     if (montageId && fingerprint === savedFingerprintRef.current) { flash("Toutes les modifications sont déjà enregistrées."); return; }
@@ -1285,7 +1294,7 @@ export default function MontageStudio({
         title: title.trim() || "Nouveau montage", coach_note: coachNote,
       };
       const payload = snapshot.map((item, index) => {
-        const sourceActionId = item.action?.id || (item.item_type === "clip" ? item.action_id : null);
+        const sourceActionId = item.action?.id || item.action_id || null;
         if (["clip", "freeze"].includes(item.item_type) && !sourceActionId) throw new Error("Une source vidéo est introuvable. Le montage précédent est conservé.");
         if (item.item_type === "clip" && (!Number.isFinite(item.clip_start) || !Number.isFinite(item.clip_end) || item.clip_start < 0 || item.clip_end <= item.clip_start)) throw new Error("Bornes du clip invalides.");
         return {
@@ -1304,7 +1313,7 @@ export default function MontageStudio({
       // Playlist sources remain available after saving or deleting film segments.
       montageVersionRef.current = result.updated_at;
       savedFingerprintRef.current = fingerprint;
-      if (draftScope?.key) void discardMontageDraft(draftScope.key, fingerprint).catch(() => {});
+      if (draftScope?.key && !recoveryDraft) void discardMontageDraft(draftScope.key, fingerprint).catch(() => {});
       failedFingerprintRef.current = "";
       loadedKeyRef.current = `${teamId}:${result.id}`;
       setMontageId(result.id);
@@ -1470,84 +1479,124 @@ export default function MontageStudio({
   const timelineStartOf = (item: MontageItem, index: number) =>
     item.timeline_start ?? items.slice(0, index).reduce((sum, row) => sum + itemDuration(row), 0);
 
-  const totalDuration = Math.max(
-    0,
-    ...items.map((item, index) => timelineStartOf(item, index) + itemDuration(item)),
-  );
+  const timelineEntries = useMemo(() => items.map((item, index) => ({
+    item, index, start: item.timeline_start ?? 0,
+    end: (item.timeline_start ?? 0) + montageItemDuration(item),
+  })), [items]);
+  const totalDuration = useMemo(() => timelineEntries.reduce((end, entry) => Math.max(end, entry.end), 0), [timelineEntries]);
 
   const activeEntryAt = (track: "video" | "overlay" | "audio", time: number) =>
-    items
-      .map((item, index) => ({ item, index, start: timelineStartOf(item, index) }))
-      .find(({ item, start }) => {
-        const resolvedTrack = item.track || (item.item_type === "audio" ? "audio" : item.item_type === "clip" || item.item_type === "freeze" ? "video" : "overlay");
-        return resolvedTrack === track && time >= start && time < start + itemDuration(item);
-      });
+    timelineEntries.find(({ item, start, end }) => montageTrack(item) === track && time >= start && time < end);
 
   const activeVideoEntry = activeEntryAt("video", playhead);
-  const activeOverlayEntries = items
-    .map((item, index) => ({ item, index, start: timelineStartOf(item, index) }))
-    .filter(({ item, start }) => {
-      const resolvedTrack = item.track || (item.item_type === "audio" ? "audio" : item.item_type === "clip" || item.item_type === "freeze" ? "video" : "overlay");
-      return resolvedTrack === "overlay" && playhead >= start && playhead < start + itemDuration(item);
-    });
+  const activeOverlayEntries = timelineEntries.filter(({ item, start, end }) =>
+    montageTrack(item) === "overlay" && playhead >= start && playhead < end);
   const activeAudioEntry = activeEntryAt("audio", playhead);
+  const playingItem = activeVideoEntry?.item;
+  const playingSource = actionVideoUrl(playingItem?.action, matchMap);
+  const sourceDuration = playingItem ? Math.max(.1, playingItem.clip_end - playingItem.clip_start) : 0;
+  const clipRate = clamp(playingItem?.playbackRate ?? 1, .25, 4);
+  const passDuration = sourceDuration / clipRate;
+  const repeatCount = Math.max(1, Math.round(playingItem?.repeatCount ?? 1));
+  const pass = playingItem?.item_type === "clip" && activeVideoEntry
+    ? Math.min(repeatCount - 1, Math.floor((playhead - activeVideoEntry.start + 1e-8) / passDuration))
+    : 0;
+  const nextVideoStart = timelineEntries.find(({ item, start }) =>
+    montageTrack(item) === "video" && start > playhead)?.start ?? totalDuration;
 
   useEffect(() => {
-    if (!montagePlaying) {
-      playStartedAtRef.current = null;
-      videoRef.current?.pause();
-      montageAudioRef.current?.pause();
+    if (!montagePlaying) return;
+    const entry = activeVideoEntry;
+    const item = entry?.item;
+    const video = videoRef.current;
+    const needsVideo = item?.item_type === "clip" || item?.item_type === "freeze";
+    if (needsVideo && (!video || !playingSource || failedVideos.includes(playingSource))) {
+      setSelectedIndex(entry.index);
+      setPlayhead(entry.start);
+      setMontagePlaying(false);
+      flash("Vidéo indisponible pour ce clip. Reconnecte le fichier du match.");
       return;
     }
 
-    playStartedAtRef.current = { wall: performance.now(), timeline: playhead };
-    let raf = 0;
-    const tick = (now: number) => {
-      const started = playStartedAtRef.current;
-      if (!started) return;
-      const next = started.timeline + ((now - started.wall) / 1000) * playbackRate;
-      if (next >= totalDuration) {
-        setPlayhead(totalDuration);
-        setMontagePlaying(false);
+    const segmentStart = entry ? entry.start + pass * passDuration : playheadRef.current;
+    const segmentEnd = entry
+      ? item?.item_type === "clip" && pass < repeatCount - 1 ? segmentStart + passDuration : entry.end
+      : nextVideoStart;
+    let position = clamp(playheadRef.current, segmentStart, segmentEnd);
+    let frame = 0;
+    let lastFrame = 0;
+    let lastPublished = 0;
+    let stopped = false;
+    let ready = !needsVideo;
+    const freeze = item?.item_type === "freeze";
+
+    const stop = (message: string) => {
+      if (stopped) return;
+      if (entry) setSelectedIndex(entry.index);
+      setMontagePlaying(false);
+      flash(message);
+    };
+    const prepareVideo = () => {
+      if (!video || !item || stopped) return;
+      const target = freeze
+        ? numberValue(item.freeze_time ?? item.clip_start)
+        : item.clip_start + (position - segmentStart) * clipRate;
+      if (Number.isFinite(video.duration) && target >= video.duration) {
+        stop("Le début de ce clip dépasse la durée de la vidéo.");
         return;
       }
-      setPlayhead(next);
-      raf = requestAnimationFrame(tick);
+      video.playbackRate = playbackRate * clipRate;
+      if (Math.abs(video.currentTime - target) > .035) video.currentTime = target;
+      ready = true;
+      if (!freeze) void video.play().catch(error => {
+        if (error?.name !== "AbortError") stop("La lecture n’a pas démarré. Appuie de nouveau sur Lire.");
+      });
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [montagePlaying, playbackRate, totalDuration]);
-
-  useEffect(() => {
-    if (!montagePlaying || !activeVideoEntry) return;
-    const { item, start } = activeVideoEntry;
-    if (!['clip','freeze'].includes(item.item_type)) return;
-    const url = actionVideoUrl(item.action, matchMap);
-    if (!url || failedVideos.includes(url)) {
-      setMontagePlaying(false);
-      setSelectedIndex(activeVideoEntry.index);
-      setPlayhead(start);
-      flash("Vidéo indisponible pour ce clip. Reconnecte le fichier du match.");
+    if (needsVideo && video) {
+      video.pause();
+      if (video.readyState >= 1) prepareVideo();
+      else video.addEventListener("loadedmetadata", prepareVideo, { once: true });
     }
-  }, [montagePlaying, activeVideoEntry?.index, matchMap, failedVideos, flash]);
 
-  useEffect(() => {
-    if (!montagePlaying || !activeVideoEntry) return;
-    const { item, start } = activeVideoEntry;
-    const video = videoRef.current;
-    if (!video || !item.action) return;
-    const itemRate = clamp(item.playbackRate ?? 1, 0.25, 4);
-    const sourceDuration = Math.max(0.1, item.clip_end - item.clip_start);
-    const elapsed = Math.max(0, playhead - start);
-    const sourceElapsed = (elapsed * itemRate) % sourceDuration;
-    const target = item.item_type === "freeze"
-      ? numberValue(item.freeze_time ?? item.clip_start)
-      : item.clip_start + sourceElapsed;
-    if (Math.abs(video.currentTime - target) > 0.35) video.currentTime = target;
-    video.playbackRate = playbackRate * itemRate;
-    if (item.item_type === "freeze") video.pause();
-    else if (video.paused) void video.play().catch(() => {});
-  }, [montagePlaying, playhead, activeVideoEntry?.index, playbackRate]);
+    const tick = (now: number) => {
+      const elapsed = lastFrame ? (now - lastFrame) / 1000 : 0;
+      lastFrame = now;
+      if (ready && (!needsVideo || (video && !video.seeking && video.readyState >= 2))) {
+        if (needsVideo && video && item && !freeze) {
+          if (video.ended && video.currentTime < item.clip_end - .08) {
+            stop("La vidéo se termine avant la fin du clip.");
+            return;
+          }
+          const passEnd = item.clip_start + (segmentEnd - segmentStart) * clipRate;
+          position = video.ended || video.currentTime >= passEnd - .005
+            ? segmentEnd
+            : Math.max(position, segmentStart + (video.currentTime - item.clip_start) / clipRate);
+        } else {
+          position += Math.min(elapsed, .1) * playbackRate;
+        }
+        if (position >= segmentEnd) {
+          setPlayhead(segmentEnd);
+          if (segmentEnd >= totalDuration) {
+            if (entry) setSelectedIndex(entry.index);
+            setMontagePlaying(false);
+          }
+          return;
+        }
+        if (now - lastPublished >= 80) {
+          lastPublished = now;
+          setPlayhead(position);
+        }
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => {
+      stopped = true;
+      cancelAnimationFrame(frame);
+      video?.removeEventListener("loadedmetadata", prepareVideo);
+      video?.pause();
+    };
+  }, [montagePlaying, activeVideoEntry, nextVideoStart, playingSource, failedVideos, pass, passDuration, repeatCount, clipRate, playbackRate, totalDuration, flash]);
 
   useEffect(() => {
     const audio = montageAudioRef.current;
@@ -1563,7 +1612,7 @@ export default function MontageStudio({
     audio.volume = clamp(item.volume ?? 1, 0, 1);
     audio.playbackRate = playbackRate;
     const target = Math.max(0, playhead - start);
-    if (Math.abs(audio.currentTime - target) > 0.35) audio.currentTime = target;
+    if (!audio.seeking && Math.abs(audio.currentTime - target) > 0.7) audio.currentTime = target;
     if (audio.paused) void audio.play().catch(() => {});
   }, [montagePlaying, playhead, activeAudioEntry?.index, playbackRate]);
 
@@ -2154,11 +2203,11 @@ export default function MontageStudio({
         <div className="mp-header-actions">
           <button onClick={presentMontage} disabled={!items.length}>▶ Présenter</button>
           <button ref={exportRef} onClick={exportMontageLocally} disabled={rendering || !items.length}>⇩ {rendering ? "Rendu…" : "Exporter le film"}</button>
-          <button className="gold" onClick={saveMontage} disabled={saving || loading || !teamId || Boolean(recoveryDraft)}>Enregistrer</button>
+          <button className="gold" onClick={() => void saveMontage()} disabled={saving || loading || !teamId || Boolean(recoveryDraft)}>Enregistrer</button>
         </div>
       </header>
 
-      {recoveryDraft && draftIsReady && <div className="mp-recovery"><span role="status">Une version non synchronisée est disponible sur cet appareil.</span> <button onClick={restoreDraft}>Restaurer le montage local</button> <button onClick={() => { if (draftScope?.key) void discardMontageDraft(draftScope.key).then(() => setRecoveryDraft(null)).catch(() => flash('La copie locale n’a pas pu être écartée.')); else setRecoveryDraft(null); }}>Garder la version en ligne</button></div>}
+      {recoveryDraft && draftIsReady && <div className="mp-recovery"><span role="status">Une version non synchronisée est disponible sur cet appareil.</span> <button onClick={restoreDraft}>Restaurer le montage local</button>{!montageId && items.length > 0 && <button disabled={saving} onClick={() => void saveMontage(true)}>Enregistrer le montage affiché séparément</button>} <button onClick={() => { if (draftScope?.key) void discardMontageDraft(draftScope.key).then(() => setRecoveryDraft(null)).catch(() => flash('La copie locale n’a pas pu être écartée.')); else setRecoveryDraft(null); }}>{montageId ? "Garder la version en ligne" : "Écarter la copie locale"}</button></div>}
       {transferError && <div role="alert" style={{ padding: 12, background: "#fff0f0", color: "#941b32" }}>Transfert Montage : {transferError} <button onClick={() => { receiptTokensRef.current.clear(); window.dispatchEvent(new Event(MONTAGE_INCOMING_EVENT)); }}>Réessayer</button></div>}
       <div className="mp-guide">
         <nav aria-label="Étapes du montage">
@@ -2340,7 +2389,7 @@ export default function MontageStudio({
                 >
                   <input type="checkbox" aria-label={`Sélectionner ${clipLabel(action)}`} disabled={!hasBounds} title={!hasBounds ? "Cette action ne possède pas de timecode vidéo." : "Sélectionner ce clip"} checked={selectedLibraryIds.has(id)} onChange={() => toggleLibrarySelection(id)} />
                   <button className="mp-match-clip-open" onClick={() => setClipPreviewIndex(index)}>
-                    <span className="mp-match-thumb"><ClipThumbnail src={actionVideoUrl(action, matchMap)} time={clipStart(action)} /><small>{hasBounds ? `${duration.toFixed(1)} s` : "Sans timecode"}</small></span>
+                    <span className="mp-match-thumb"><ClipThumbnail paused={montagePlaying || clipPreviewPlaying} src={actionVideoUrl(action, matchMap)} time={clipStart(action)} /><small>{hasBounds ? `${duration.toFixed(1)} s` : "Sans timecode"}</small></span>
                     <span className="mp-match-copy">
                       <strong>{clipLabel(action)}</strong>
                       <small>{actionSub(action, matchMap)} · {matchMap.get(String(action.match_id))?.match_date || "Date inconnue"}</small>
@@ -2585,6 +2634,7 @@ export default function MontageStudio({
             <button aria-label="Élément précédent" disabled={selectedIndex <= 0 || !items.length} onClick={()=>selectTimelineItem(selectedIndex-1)}>⏮</button>
             <button aria-label={montagePlaying ? "Mettre en pause le montage" : "Lire le montage"} disabled={!items.length} onClick={()=>{
               setClipPreviewIndex(null);
+              if (montagePlaying && activeVideoEntry) setSelectedIndex(activeVideoEntry.index);
               if (playhead >= totalDuration) setPlayhead(0);
               setMontagePlaying((value) => !value);
             }}>{montagePlaying ? "❚❚" : "▶"}</button>
@@ -2828,7 +2878,7 @@ export default function MontageStudio({
                     <strong className="mp-lane-label">{label}</strong>
                     <div className="mp-lane-body" data-track={track} onDragOver={event=>event.preventDefault()} onDrop={event=>dropOnTrack(event,track)}>
                       {items.map((item,index)=>montageTrack(item)===track && <button key={`${item.action_id}:${index}`} data-item-index={index} title={`${item.title} · ${formatClipTime(itemDuration(item))}${item.action?' · '+actionSub(item.action,matchMap):''}`} className={`mp-story-card type-${item.item_type} ${selectedIndex===index?'selected':''}`} style={{left:timelineStartOf(item,index)*timelineScale,width:Math.max(2,itemDuration(item)*timelineScale),top:track==='overlay'?(overlaySlots.get(index) || 0)*34+3:3}} onClick={()=>selectTimelineItem(index)} draggable onDragStart={event=>event.dataTransfer.setData('text/mybasket-story-index',String(index))} onDragOver={event=>event.preventDefault()} onDrop={event=>dropOnTrack(event,track,track==='video'?index:undefined)}>
-                        {track==='video' && <div className="mp-story-visual">{item.item_type==='clip'?<ClipThumbnail src={actionVideoUrl(item.action,matchMap)} time={item.clip_start}/>:<span>{item.title}</span>}</div>}
+                        {track==='video' && <div className="mp-story-visual">{item.item_type==='clip'?<ClipThumbnail paused={montagePlaying || clipPreviewPlaying} src={actionVideoUrl(item.action,matchMap)} time={item.clip_start}/>:<span>{item.title}</span>}</div>}
                         <strong className="mp-story-title">{item.title || item.item_type}</strong>
                         <small>{formatClipTime(itemDuration(item))}</small>
                         <b onClick={event=>{event.stopPropagation();removeItem(index);}}>×</b>
