@@ -3,7 +3,7 @@
 import { useState } from "react";
 import {
   formatRating, groups, playerName, positionLabel, primaryPosition, radarPoint, ratingValue,
-  scoutingRadar, type Player,
+  scoutingRadar, secondaryPositions, type Player,
 } from "@/lib/scouting-player";
 import styles from "./PlayerScouting.module.css";
 
@@ -21,6 +21,15 @@ export default function ScoutingComparison({ cards }: { cards: { key: string; pl
     return <tr key={key}><th scope="row">{label}</th>
       {[a, b].map((score, index) => <td key={index} data-leads={a !== null && b !== null && a !== b && score === Math.max(a, b)}
         style={{color: colors[index]}}>{score === null ? <span className={styles.help}>Non évalué</span> : formatRating(score)}</td>)}
+    </tr>;
+  }
+
+  function positionRow(label: string, value: (player: Player) => string) {
+    return <tr><th scope="row">{label}</th>
+      {selected.map((card, index) => {
+        const post = card ? value(card.player) : "";
+        return <td key={index} style={{ color: colors[index] }}>{post || <span className={styles.help}>Non renseigné</span>}</td>;
+      })}
     </tr>;
   }
 
@@ -48,6 +57,18 @@ export default function ScoutingComparison({ cards }: { cards: { key: string; pl
     {!selected[0] || !selected[1] ? <p className={styles.help}>
       {cards.length < 2 ? "Il faut au moins deux fiches joueurs pour lancer une comparaison." : "Sélectionne deux joueurs pour afficher la comparaison."}
     </p> : <>
+      <table className={styles.compareScores}>
+        <caption>Niveau, potentiel et postes</caption>
+        <thead><tr><th scope="col">Critère</th>{selected.map((card, index) =>
+          <th key={index} scope="col" style={{color: colors[index]}}>{card && playerName(card.player)}</th>)}</tr></thead>
+        <tbody>
+          {scoreRow("Niveau actuel / 5", ratingValue(selected[0].player.fields.niveau), ratingValue(selected[1].player.fields.niveau), "current")}
+          {scoreRow("Potentiel à long terme (2–3 ans) / 5", ratingValue(selected[0].player.fields.potentiel),
+            ratingValue(selected[1].player.fields.potentiel), "potential")}
+          {positionRow("Poste principal", player => positionLabel(primaryPosition(player)))}
+          {positionRow("Postes secondaires", player => secondaryPositions(player).map(positionLabel).filter(Boolean).join(" · "))}
+        </tbody>
+      </table>
       <div className={styles.compareChart}>
         <h4>Radars superposés</h4>
         {!axes.some(series => series.some(axis => axis.score !== null)) && <p className={styles.help}>Aucune note renseignée pour ces deux joueurs.</p>}
@@ -87,8 +108,8 @@ export default function ScoutingComparison({ cards }: { cards: { key: string; pl
         <caption>Comparaison des notes sur 5</caption>
         <thead><tr><th scope="col">Critère</th>{selected.map((card, index) => <th key={index} scope="col" style={{color: colors[index]}}>{card && playerName(card.player)}</th>)}</tr></thead>
         <tbody>
-          <tr className={styles.compareGroup}><th scope="rowgroup" colSpan={3}>Moyennes et projection</th></tr>
-          {labels.map((label, index) => scoreRow(label, axes[0][index].score, axes[1][index].score, label))}
+          <tr className={styles.compareGroup}><th scope="rowgroup" colSpan={3}>Moyennes par catégorie</th></tr>
+          {labels.slice(0, groups.length).map((label, index) => scoreRow(label, axes[0][index].score, axes[1][index].score, label))}
         </tbody>
         {groups.map(([group, title, labels]) => <tbody key={group}>
           <tr className={styles.compareGroup}><th scope="rowgroup" colSpan={3}>{title}</th></tr>
