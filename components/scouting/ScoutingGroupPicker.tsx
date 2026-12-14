@@ -78,8 +78,8 @@ export default function ScoutingGroupPicker({ groups, value, playerName, disable
         }
         if (open) setOpen(false);
         else if (groups.length) {
-          const next = groups[(index + 1) % groups.length];
-          if (next.id !== value) onChange(next.id);
+          const nextId = groups[index + 1]?.id ?? "";
+          if (nextId !== value) onChange(nextId);
         } else setOpen(true);
       }}>
       <span className={styles.cardGroupDot} aria-hidden="true" style={{ backgroundColor: group?.color }}/>
