@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
-import { ChevronDown, Images, Layers3, NotebookPen, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
+import { ChevronDown, Images, Layers3, NotebookPen, Pencil, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import ScoutingRosterImport, { type ScoutingImportCandidate } from "./ScoutingRosterImport";
 import { normalizeScoutingText } from "@/lib/scouting-roster-import";
@@ -98,6 +98,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const supabase = useMemo(() => createClient(), []);
   const [players, setPlayers] = useState<Player[]>([]);
   const [playerGroups, setPlayerGroups] = useState<PlayerGroup[]>([]);
+  const [renamingGroup, setRenamingGroup] = useState<{ id: string; name: string } | null>(null);
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupColor, setNewGroupColor] = useState("#dc2626");
   const [birthYearFilter, setBirthYearFilter] = useState("");
@@ -283,6 +284,24 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     }
   }
 
+  async function renameGroup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!renamingGroup || busy) return;
+    const { id } = renamingGroup;
+    const name = renamingGroup.name.trim();
+    const group = playerGroups.find(row => row.id === id);
+    if (!group || !name) return;
+    if (group.name === name) { setRenamingGroup(null); return; }
+    if (playerGroups.some(row => row.id !== id && row.name.toLowerCase() === name.toLowerCase())) {
+      setNotice("Ce nom de groupe est déjà utilisé.");
+      return;
+    }
+    if (await persist(players, playerGroups.map(row => row.id === id ? { ...row, name } : row))) {
+      setRenamingGroup(null);
+      setNotice("Groupe renommé.");
+    }
+  }
+
   async function removeGroup(group: PlayerGroup) {
     if (busy || !window.confirm(`Supprimer « ${group.name} » et le retirer des fiches associées ?`)) return;
     function clearGroup(player: Player): Player {
@@ -293,6 +312,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
     if (await persist(players.map(clearGroup), playerGroups.filter(row => row.id !== group.id))) {
       setDraft(clearGroup);
       setGroupFilter(current => current === group.id ? "" : current);
+      setRenamingGroup(current => current?.id === group.id ? null : current);
       setNotice("Groupe supprimé.");
     }
   }
@@ -819,10 +839,23 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
             <span className={styles.groupSwatch} style={{ backgroundColor: group.color }} aria-hidden="true"/>
             <span className={styles.groupTitle}>{group.name}</span>
             <span className={styles.groupTotal}>{groupCounts.get(group.id) ?? 0} fiches</span>
+            <button type="button" className={styles.groupDelete} disabled={busy} aria-label={`Renommer le groupe ${group.name}`}
+              title="Renommer le groupe" onClick={() => setRenamingGroup({ id: group.id, name: group.name })}>
+              <Pencil size={15} aria-hidden="true"/>
+            </button>
             <button type="button" className={styles.groupDelete} disabled={busy} aria-label={`Supprimer le groupe ${group.name}`}
               title="Supprimer le groupe" onClick={() => void removeGroup(group)}><Trash2 size={16} aria-hidden="true"/></button>
           </li>)}</ul>}
-          <form className={styles.groupCreate} onSubmit={addGroup}>
+          {renamingGroup && <form className={styles.groupCreate} onSubmit={renameGroup}>
+            <label>Nouveau nom du groupe<input required maxLength={48} autoFocus key={renamingGroup.id}
+              value={renamingGroup.name} onChange={event => {
+                const name = event.target.value;
+                setRenamingGroup(current => current && { ...current, name });
+              }}/></label>
+            <button type="submit" className={styles.primary} disabled={busy || !renamingGroup.name.trim()}>Enregistrer</button>
+            <button type="button" disabled={busy} onClick={() => setRenamingGroup(null)}>Annuler</button>
+          </form>}
+          {!renamingGroup && <form className={styles.groupCreate} onSubmit={addGroup}>
             <label>Nom du groupe<input required maxLength={48} placeholder="Ex. Groupe 1" value={newGroupName}
               onChange={event => setNewGroupName(event.target.value)}/></label>
             <label>Couleur<input type="color" value={newGroupColor}
@@ -830,7 +863,7 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
             <button type="submit" className={styles.primary} disabled={busy || !newGroupName.trim()}>
               <Plus size={16} aria-hidden="true"/> Créer le groupe
             </button>
-          </form>
+          </form>}
         </div>
       </details>
       {showNotesImport && <ScoutingNotesImport players={players} busy={busy} onImport={importNotes} onClose={() => setShowNotesImport(false)}/>}
