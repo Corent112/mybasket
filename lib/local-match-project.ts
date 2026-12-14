@@ -116,7 +116,7 @@ export const getVideoDuration = (file: File): Promise<number> =>
     };
     video.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error("Impossible de lire les métadonnées de cette vidéo."));
+      reject(new Error("Ce navigateur ne peut pas lire cette vidéo. Essaie une copie au format MP4 (H.264)."));
     };
     video.src = url;
   });
@@ -167,13 +167,24 @@ export const pickVideoFile = async (): Promise<{ file: File; handle?: FileSystem
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "video/*,.mp4,.mov,.m4v,.webm";
+    input.hidden = true;
     input.onchange = () => {
       const file = input.files?.[0];
+      input.remove();
       if (file) resolve({ file });
       else reject(new Error("Aucun fichier sélectionné."));
     };
-    input.oncancel = () => reject(new DOMException("Sélection annulée", "AbortError"));
-    input.click();
+    input.oncancel = () => {
+      input.remove();
+      reject(new DOMException("Sélection annulée", "AbortError"));
+    };
+    document.body.append(input);
+    try {
+      input.click();
+    } catch (error) {
+      input.remove();
+      reject(error);
+    }
   });
 };
 

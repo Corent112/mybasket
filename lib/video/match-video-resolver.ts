@@ -159,6 +159,9 @@ export async function restoreMatchVideoForClip(
     });
     if (!restored) return { video: null, expected };
 
+    const linkedDuringRestore = getLocalMatchVideo(matchId);
+    if (linkedDuringRestore) return { video: linkedDuringRestore, expected: linkedDuringRestore.fingerprint };
+
     setLocalMatchVideo(restored);
     return { video: restored, expected };
   })();
@@ -179,6 +182,7 @@ export async function relinkMatchVideo(
   matchId: string,
   teamId: string,
   expected?: MatchProjectFingerprint | null,
+  localPlayback?: { onPersistenceWarning?: () => void },
 ): Promise<LocalMatchVideo | null> {
   if (!matchId) return null;
 
@@ -206,13 +210,23 @@ export async function relinkMatchVideo(
     if (!ok) return null;
   }
 
-  if (!expectedFingerprint || !fingerprintsMatch(expectedFingerprint, fingerprint)) {
-    await saveMatchLocalMedia(supabaseClient(), { matchId, teamId, fingerprint });
-  }
+  const persist = async () => {
+    if (!expectedFingerprint || !fingerprintsMatch(expectedFingerprint, fingerprint)) {
+      await saveMatchLocalMedia(supabaseClient(), { matchId, teamId, fingerprint });
+    }
+  };
 
-  const ownerId = await currentOwnerId();
-  rememberFileName(ownerId, matchId, picked.file.name);
-  if (picked.handle) await savePersistentFileHandle(matchId, picked.handle, ownerId);
+  const rememberFile = async () => {
+    const ownerId = await currentOwnerId();
+    if (localPlayback && getLocalMatchVideo(matchId)?.file !== picked.file) return;
+    rememberFileName(ownerId, matchId, picked.file.name);
+    if (picked.handle) await savePersistentFileHandle(matchId, picked.handle, ownerId);
+  };
+
+  if (!localPlayback) {
+    await persist();
+    await rememberFile();
+  }
 
   // Idem : une seule sélection manuelle suffit pour toute la session.
   rememberSessionVideos([picked.file]);
@@ -225,5 +239,9 @@ export async function relinkMatchVideo(
   };
 
   setLocalMatchVideo(video);
+  if (localPlayback) {
+    void persist().catch(() => localPlayback.onPersistenceWarning?.());
+    void rememberFile().catch(() => localPlayback.onPersistenceWarning?.());
+  }
   return video;
 }

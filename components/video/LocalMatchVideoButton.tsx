@@ -17,6 +17,8 @@ type Props = {
   compact?: boolean;
   /** Libellé explicite quand aucune vidéo n'est disponible pour ce match. */
   emptyLabel?: string;
+  directSelection?: boolean;
+  onPersistenceWarning?: () => void;
   onConnected?: (url: string) => void;
 };
 
@@ -25,6 +27,8 @@ export default function LocalMatchVideoButton({
   teamId,
   compact = false,
   emptyLabel,
+  directSelection = false,
+  onPersistenceWarning,
   onConnected,
 }: Props) {
   useLocalMatchVideoVersion();
@@ -32,6 +36,7 @@ export default function LocalMatchVideoButton({
   const [expected, setExpected] = useState<MatchProjectFingerprint | null>(null);
   const [busy, setBusy] = useState(false);
   const [autoTried, setAutoTried] = useState(false);
+  const [message, setMessage] = useState("");
   const connected = getLocalMatchVideo(matchId);
 
   useEffect(() => {
@@ -64,11 +69,12 @@ export default function LocalMatchVideoButton({
 
   const connect = async (replaceFile = false) => {
     setBusy(true);
+    setMessage("");
     try {
       // Depuis un clic utilisateur, on tente d'abord de réutiliser le handle
       // déjà mémorisé dans IndexedDB. Chrome peut alors redemander uniquement
       // l'autorisation, sans obliger le coach à retrouver le fichier.
-      const restored = replaceFile ? { video: null, expected: connected?.fingerprint ?? expected } : await restoreMatchVideoForClip(matchId, teamId, {
+      const restored = replaceFile || directSelection ? { video: null, expected: connected?.fingerprint ?? expected } : await restoreMatchVideoForClip(matchId, teamId, {
         interactive: true,
       });
       if (restored.video) {
@@ -83,21 +89,33 @@ export default function LocalMatchVideoButton({
         matchId,
         teamId,
         restored.expected ?? expected,
+        directSelection ? { onPersistenceWarning } : undefined,
       );
       if (!result) return;
       setExpected(result.fingerprint);
       onConnected?.(result.url);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") return;
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Impossible de reconnecter la vidéo.",
-      );
+      const reason = error instanceof Error ? error.message : "Impossible de reconnecter la vidéo.";
+      if (directSelection) setMessage(reason);
+      else window.alert(reason);
     } finally {
       setBusy(false);
     }
   };
+
+  if (directSelection) {
+    const fileName = connected?.file.name ?? expected?.name;
+    return (
+      <div className="local-video-selection">
+        <button type="button" className="local-video-picker" onClick={() => void connect()} disabled={busy}>
+          {busy ? "Vérification du fichier…" : connected ? "Choisir un autre fichier" : (emptyLabel ?? "Choisir la vidéo du match")}
+        </button>
+        {fileName && <small>Fichier attendu · {fileName}</small>}
+        {message && <small role="alert">{message}</small>}
+      </div>
+    );
+  }
 
   if (connected) {
     return (

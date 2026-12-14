@@ -15,7 +15,7 @@ import useLocalMatchVideoVersion from "@/hooks/useLocalMatchVideoVersion";
 import { exportTimelineLocally, downloadLocalExport, shareLocalExport, type LocalExportResult, type LocalExportOverlay, type LocalExportSource } from "@/lib/local-montage-export";
 import LocalMatchVideoButton from "@/components/video/LocalMatchVideoButton";
 import { requestVideoFromOpenTabs } from "@/lib/video/local-video-bridge";
-import { restoreMatchVideoForClip, relinkMatchVideo } from "@/lib/video/match-video-resolver";
+import { restoreMatchVideoForClip } from "@/lib/video/match-video-resolver";
 import { createClient } from "@/lib/supabase/client";
 
 type TeamRow = { id: string; name: string };
@@ -261,7 +261,6 @@ export default function MontageStudio({
   const [rendering, setRendering] = useState(false);
   const [toast, setToast] = useState("");
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [reconnecting, setReconnecting] = useState(false);
   const [failedVideos, setFailedVideos] = useState<string[]>([]);
   const [historyAvailability, setHistoryAvailability] = useState({ undo: false, redo: false });
   const [panelTab, setPanelTab] = useState<"clips" | "playlists" | "settings">("clips");
@@ -2025,19 +2024,7 @@ export default function MontageStudio({
     setMontagePlaying(false);
     setClipPreviewIndex(null);
   };
-  const replaceSourceVideo = async (action: ActionRow) => {
-    if (!action.match_id || reconnecting) return;
-    setReconnecting(true);
-    try {
-      const result = await relinkMatchVideo(String(action.match_id), String(action.team_id || teamId));
-      if (result) {
-        setFailedVideos(current => current.filter(url => url !== result.url));
-        flash("Vidéo du match remplacée. Les actions et timecodes sont conservés.");
-      }
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === "AbortError")) flash(error instanceof Error ? error.message : "Connexion de la vidéo impossible.");
-    } finally { setReconnecting(false); }
-  };
+  const warnVideoPersistence = () => flash("La vidéo est lisible ici. Les informations de reconnexion n’ont pas pu être enregistrées.");
   const selectTimelineItem = (index: number) => {
     if (!items[index]) return;
     setMontagePlaying(false);
@@ -2167,11 +2154,11 @@ export default function MontageStudio({
         <div className="mp-header-actions">
           <button onClick={presentMontage} disabled={!items.length}>▶ Présenter</button>
           <button ref={exportRef} onClick={exportMontageLocally} disabled={rendering || !items.length}>⇩ {rendering ? "Rendu…" : "Exporter le film"}</button>
-          <button className="gold" onClick={saveMontage} disabled={saving || loading || !teamId}>Enregistrer</button>
+          <button className="gold" onClick={saveMontage} disabled={saving || loading || !teamId || Boolean(recoveryDraft)}>Enregistrer</button>
         </div>
       </header>
 
-      {recoveryDraft && draftIsReady && <div role="status" style={{padding:14,background:'#fff4dc',color:'#603d0f'}}>Une version non synchronisée est disponible sur cet appareil. <button onClick={restoreDraft}>Restaurer le montage local</button> <button onClick={() => { if (draftScope?.key) void discardMontageDraft(draftScope.key).then(() => setRecoveryDraft(null)).catch(() => flash('La copie locale n’a pas pu être écartée.')); else setRecoveryDraft(null); }}>Garder la version en ligne</button></div>}
+      {recoveryDraft && draftIsReady && <div className="mp-recovery"><span role="status">Une version non synchronisée est disponible sur cet appareil.</span> <button onClick={restoreDraft}>Restaurer le montage local</button> <button onClick={() => { if (draftScope?.key) void discardMontageDraft(draftScope.key).then(() => setRecoveryDraft(null)).catch(() => flash('La copie locale n’a pas pu être écartée.')); else setRecoveryDraft(null); }}>Garder la version en ligne</button></div>}
       {transferError && <div role="alert" style={{ padding: 12, background: "#fff0f0", color: "#941b32" }}>Transfert Montage : {transferError} <button onClick={() => { receiptTokensRef.current.clear(); window.dispatchEvent(new Event(MONTAGE_INCOMING_EVENT)); }}>Réessayer</button></div>}
       <div className="mp-guide">
         <nav aria-label="Étapes du montage">
@@ -2391,7 +2378,23 @@ export default function MontageStudio({
                   onPlay={()=>setClipPreviewPlaying(true)}
                   onPause={()=>setClipPreviewPlaying(false)}
                 />
-              ) : <div className="mp-stage-empty"><strong>La vidéo du match doit être reliée</strong><span>Choisis le fichier original pour lire ce clip et les autres clips de ce match.</span>{previewAction.match_id && <LocalMatchVideoButton matchId={String(previewAction.match_id)} teamId={teamId} emptyLabel="Choisir la vidéo du match" />}{previewSourceUrl && <button disabled={reconnecting} onClick={() => replaceSourceVideo(previewAction)}>Remplacer le fichier vidéo</button>}</div>}
+              ) : (
+                <div className="mp-stage-empty mp-stage-connect">
+                  <strong>{previewSourceUrl ? "Lecture de la vidéo impossible" : "Vidéo du match à relier"}</strong>
+                  {previewAction.match_id ? (
+                    <>
+                      <span>Choisis le fichier original pour lire les clips de ce match.</span>
+                      <LocalMatchVideoButton
+                        key={String(previewAction.match_id)}
+                        matchId={String(previewAction.match_id)}
+                        teamId={String(previewAction.team_id || teamId)}
+                        directSelection
+                        onPersistenceWarning={warnVideoPersistence}
+                      />
+                    </>
+                  ) : <span>Ce clip n’est associé à aucun match.</span>}
+                </div>
+              )}
             </div>
 
             {!hasMontageBounds(previewAction) && <p role="status">Cette action n’a pas de timecode vidéo exploitable. Le match doit être synchronisé avec sa vidéo dans LiveStats avant de pouvoir l’insérer.</p>}
@@ -2438,14 +2441,15 @@ export default function MontageStudio({
               />
             ) : stageItem?.action?.match_id ? (
               <div className="mp-stage-empty mp-stage-connect">
-                <strong>La vidéo du match doit être reliée</strong>
+                <strong>{stageSourceUrl ? "Lecture de la vidéo impossible" : "Vidéo du match à relier"}</strong>
                 <span>Choisis le fichier original pour lire les clips de ce match.</span>
                 <LocalMatchVideoButton
+                  key={String(stageItem.action.match_id)}
                   matchId={String(stageItem.action.match_id)}
                   teamId={String(stageItem.action.team_id || teamId)}
-                  emptyLabel="Choisir la vidéo du match"
+                  directSelection
+                  onPersistenceWarning={warnVideoPersistence}
                 />
-                {stageSourceUrl && <button disabled={reconnecting} onClick={() => replaceSourceVideo(stageItem.action!)}>Remplacer le fichier vidéo</button>}
               </div>
             ) : (
               <div className="mp-stage-empty">{!visibleOverlayEntries.length && <div className="mp-stage-intro">
@@ -2913,6 +2917,8 @@ export default function MontageStudio({
         .mp-advanced-filters{border:1px solid var(--line);border-radius:9px;margin:8px 0;padding:8px}.mp-advanced-filters summary{cursor:pointer;font-size:12px;font-weight:700}.mp-advanced-filters[open] summary{margin-bottom:10px}
         .mp-library,.mp-match-clips,.mp-inspector,.mp-center{height:clamp(320px,46vh,540px)}
         .mp-stage{width:min(100%,calc((clamp(320px,46vh,540px) - 170px) * 1.77778));margin-inline:auto}
+        .mp-recovery{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:12px;background:#fff4dc;color:#603d0f}.mp-recovery button{background:#fff;border:1px solid #ae864f;border-radius:8px;padding:8px 12px;cursor:pointer}.mp-recovery button:first-of-type{background:#603d0f;color:#fff}
+        .mp-stage-connect{min-width:0;max-width:100%;color:#e8e9ed}.mp-stage-connect strong{color:#fff;font-size:16px}.mp-stage-connect :global(.local-video-selection){display:grid;justify-items:center;gap:8px;min-width:0}.mp-stage-connect :global(.local-video-picker){padding:10px 16px;border:1px solid #fff;border-radius:8px;background:#fff;color:#6b1a2c;font-weight:700;cursor:pointer}.mp-stage-connect :global(.local-video-picker:disabled){opacity:.75;cursor:wait}.mp-stage-connect :global(small){color:#e8e9ed;overflow-wrap:anywhere}
         .mp-stage-connect{position:relative;z-index:2;display:grid;gap:12px;padding:24px;text-align:center}.mp-time input{width:100%;min-width:0;accent-color:var(--wine)}
         .mp-tools button{font-size:11px}.mp-story-toolbar button{font-size:11px}.mp-header-actions{flex-wrap:wrap}.mp-project-name{min-width:0}.mp-project-name input{min-width:0;width:100%}
         @media(max-width:1450px){.mp-grid{grid-template-columns:160px minmax(260px,.85fr) minmax(320px,1.2fr)}.mp-inspector{grid-column:1/-1;height:auto;min-height:0;max-height:260px;grid-row:3}.mp-brand em{display:none}.mp-storyboard{grid-row:2}}
