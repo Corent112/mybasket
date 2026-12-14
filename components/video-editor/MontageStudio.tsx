@@ -1510,7 +1510,7 @@ export default function MontageStudio({
     const item = entry?.item;
     const video = videoRef.current;
     const needsVideo = item?.item_type === "clip" || item?.item_type === "freeze";
-    if (needsVideo && (!video || !playingSource || failedVideos.includes(playingSource))) {
+    if (entry && needsVideo && (!video || !playingSource || failedVideos.includes(playingSource))) {
       setSelectedIndex(entry.index);
       setPlayhead(entry.start);
       setMontagePlaying(false);
