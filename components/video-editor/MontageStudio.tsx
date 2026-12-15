@@ -2592,24 +2592,13 @@ export default function MontageStudio({
         <div className="mp-header-actions">
           <button type="button" aria-pressed={loopProjection} onClick={() => {setLoopProjection(!loopProjection);if (loopProjection) projectionLoop.current = null;}}>Boucle</button>
           <button onClick={presentMontage} disabled={!items.length}>▶ Présenter</button>
-          <button ref={exportRef} onClick={exportMontageLocally} disabled={rendering || !items.length}>⇩ {rendering ? "Rendu…" : "Exporter le film"}</button>
-          <button className="gold" onClick={() => void saveMontage()} disabled={saving || loading || !teamId || Boolean(recoveryDraft)}>Enregistrer</button>
+          <button ref={exportRef} onClick={exportMontageLocally} disabled={rendering || !items.length} className="mp-export-main">⇩ {rendering ? "Rendu…" : "Exporter"}</button>
+          <button onClick={() => void saveMontage()} disabled={saving || loading || !teamId || Boolean(recoveryDraft)}>Enregistrer</button>
         </div>
       </header>
 
       {recoveryDraft && draftIsReady && <div className="mp-recovery"><span role="status">Une version non synchronisée est disponible sur cet appareil.</span> <button onClick={restoreDraft}>Restaurer le montage local</button>{!montageId && items.length > 0 && <button disabled={saving} onClick={() => void saveMontage(true)}>Enregistrer le montage affiché séparément</button>} <button onClick={() => { if (draftScope?.key) void discardMontageDraft(draftScope.key).then(() => setRecoveryDraft(null)).catch(() => flash('La copie locale n’a pas pu être écartée.')); else setRecoveryDraft(null); }}>{montageId ? "Garder la version en ligne" : "Écarter la copie locale"}</button></div>}
       {transferError && <div role="alert" style={{ padding: 12, background: "#fff0f0", color: "#941b32" }}>Transfert Montage : {transferError} <button onClick={() => { receiptTokensRef.current.clear(); window.dispatchEvent(new Event(MONTAGE_INCOMING_EVENT)); }}>Réessayer</button></div>}
-      <div className="mp-guide">
-        <nav aria-label="Étapes du montage">
-          <button type="button" onClick={chooseClips}><b>1</b> Choisir les clips</button>
-          <button type="button" onClick={() => filmRef.current?.focus()}><b>2</b> Organiser le film</button>
-          <button type="button" disabled={!items.length} onClick={() => exportRef.current?.focus()}><b>3</b> Exporter</button>
-        </nav>
-        <button type="button" className="mp-view-toggle" aria-pressed={advancedView} onClick={() => {
-          setAdvancedView(current => !current);
-          setToolTab("edit");
-        }}>{advancedView ? "Revenir à la vue simple" : "Outils avancés"}</button>
-      </div>
       <main className="mp-grid">
         <nav className="mp-workspace-nav" aria-label="Organisation du montage">
           <select className="mp-library-select" aria-label="Équipe des clips" disabled={saving} value={teamId || ""} onChange={event => { if (!confirmDraftExit()) return; setTeamId(event.target.value); setMontageId(""); setSelectedThemeId(""); setSelectedPlayerFilter(""); setSelectedMatchFilter(""); setLibrarySelection([]); }}>
@@ -2618,7 +2607,10 @@ export default function MontageStudio({
           <div role="tablist" aria-label="Panneau de travail">
             {([['clips','Clips'],['playlists','Playlists'],['settings','Réglages']] as const).map(([id,label]) => <button key={id} id={`mp-tab-${id}`} role="tab" aria-selected={panelTab===id} aria-controls={`mp-panel-${id}`} onClick={()=>setPanelTab(id)}>{label}</button>)}
           </div>
-          <small>{filmItems.length} élément{filmItems.length === 1 ? "" : "s"} dans le film</small>
+          <button type="button" className="mp-view-toggle" aria-pressed={advancedView} onClick={() => {
+            setAdvancedView(current => !current);
+            setToolTab("edit");
+          }}>{advancedView ? "Vue simple" : "Vue détaillée"}</button>
         </nav>
         <aside className="mp-library" id="mp-panel-playlists" role="tabpanel" aria-labelledby="mp-tab-playlists" hidden={panelTab!=="playlists"}>
           <div className="mp-playlist-title">
@@ -2687,6 +2679,7 @@ export default function MontageStudio({
         </aside>
 
         <aside ref={clipList} className="mp-match-clips" id="mp-panel-clips" role="tabpanel" aria-labelledby="mp-tab-clips" hidden={panelTab!=="clips"}>
+          <h2 className="mp-block-title">Clips des matchs</h2>
           <div className="mp-clip-collections" role="tablist" aria-label="Bibliothèque de clips">
             {([["all", "Matchs"], ["project", "Clips du projet"], ["received", "Clips envoyés"]] as const).map(([view, label]) =>
               <button key={view} type="button" role="tab" aria-selected={libraryView === view} onClick={() => {
@@ -2702,17 +2695,16 @@ export default function MontageStudio({
           {replaceIndex !== null && <div className="mp-replace-banner">Choisis le clip de remplacement. <button onClick={() => setReplaceIndex(null)}>Annuler</button></div>}
           <div className="mp-match-clips-head">
             <div>
-              <strong>{libraryView === "project" ? "Clips du projet" : libraryView === "received" ? "Clips envoyés" : selectedThemeId ? themes.find(theme => theme.id === selectedThemeId)?.name : "Clips disponibles"}</strong>
+              <strong>{libraryView === "project" ? "Clips du projet" : libraryView === "received" ? "Clips envoyés" : selectedThemeId ? themes.find(theme => theme.id === selectedThemeId)?.name : libraryMatch?.opponent || "Tous les clips"}</strong>
               <span>{previewActions.length}</span>
             </div>
-            <select value={filter} onChange={(e) => setFilter(e.target.value as "all" | "made" | "missed" | "video")}>
-              <option value="all">Tout</option>
-              <option value="made">Marqués</option>
-              <option value="missed">Ratés</option>
-              <option value="video">Avec vidéo</option>
-            </select>
+
           </div>
 
+          {libraryView === "all" && matches.length > 0 && <div className="mp-match-shortcuts" aria-label="Choisir rapidement un match">
+            {matches.slice(0, 3).map(match => <button key={match.id} type="button" aria-pressed={selectedMatchFilter === match.id}
+              onClick={() => showMatchClips(match.id)}>{match.opponent || match.match_date || "Match"}</button>)}
+          </div>}
           {libraryView !== "project" && <><label className="mp-match-source">
             <strong>Match source</strong>
             <select className="mp-library-select" value={selectedMatchFilter} onChange={event => showMatchClips(event.target.value)}>
@@ -2736,6 +2728,9 @@ export default function MontageStudio({
             {getLocalMatchVideoUrl(libraryMatch.id) && <small>Disponible pour tous les clips de ce match tant que la page reste ouverte.</small>}
           </div>}
           </>}
+          <input className="mp-clips-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher un clip…" />
+
+          <details className="mp-advanced-filters"><summary>Plus de filtres et tri</summary>
           <select className="mp-library-select" aria-label="Filtrer par quart-temps" value={clipQuarter} onChange={event => setClipQuarter(event.target.value)}>
             <option value="">Tous les quarts-temps</option>
             {[...new Set(actions.map(action => action.quarter).filter(value => value != null))].sort((a,b) => a - b).map(quarter =>
@@ -2745,9 +2740,12 @@ export default function MontageStudio({
             <option value="">Toutes les actions</option>
             {Array.from(new Set(actions.map(action => action.action_type).filter(Boolean))).map(type => <option key={type!} value={type!}>{tags.label(type!)}</option>)}
           </select>
-          <input className="mp-clips-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Rechercher un clip…" />
-
-          <details className="mp-advanced-filters"><summary>Plus de filtres et tri</summary>
+            <select aria-label="Filtrer par résultat" value={filter} onChange={(e) => setFilter(e.target.value as "all" | "made" | "missed" | "video")}>
+              <option value="all">Tout</option>
+              <option value="made">Marqués</option>
+              <option value="missed">Ratés</option>
+              <option value="video">Avec vidéo</option>
+            </select>
           <div className="mp-quick-filters">
             <button className={libraryView === "all" ? "on" : ""} onClick={() => openClipCollection("all")}>Tous</button>
             <button className={libraryView === "players" ? "on" : ""} onClick={() => openClipCollection("players")}>Joueurs</button>
@@ -2780,12 +2778,11 @@ export default function MontageStudio({
           <select className="mp-library-select" aria-label="Trier les clips" value={clipSort} onChange={event => setClipSort(event.target.value)}>
             <option value="received">Derniers clips reçus</option><option value="recent">Matchs les plus récents</option><option value="oldest">Matchs les plus anciens</option><option value="player">Joueur / titre</option><option value="action">Type d’action</option>
           </select>
-          <button onClick={() => { setSearch(""); setFilter("all"); setSelectedMatchFilter(""); setSelectedActionFilter(""); setSelectedPlayerFilter(""); setSelectedSystemFilter(""); setSelectedContextFilter(""); }}>Réinitialiser les filtres</button>
-          </details>
-          <div style={{ padding: "8px 0", display: "grid", gap: 6 }}>
+          <button onClick={() => { setSearch(""); setFilter("all"); setClipQuarter(""); setSelectedActionFilter(""); setSelectedPlayerFilter(""); setSelectedSystemFilter(""); setSelectedContextFilter(""); }}>Réinitialiser les filtres</button>
             <button type="button" disabled={!previewActions.some(hasMontageBounds)} onClick={() =>
               setLibrarySelection(previewActions.filter(hasMontageBounds).map(action => action.id))}>Sélectionner les clips filtrés</button>
-            {librarySelection.length > 0 ? <>
+          </details>
+          {librarySelection.length > 0 && <div className="mp-batch-selection">
             <strong>{librarySelection.length} actions sélectionnées · {new Set(actions.filter(action => selectedLibraryIds.has(String(action.id))).map(action => action.match_id)).size} matchs</strong>
             <button disabled={!librarySelection.length} onClick={addSelectedLibraryClips}>＋ Ajouter la sélection à la timeline</button>
             {libraryView !== "project" && <button type="button" onClick={() => { keepProjectClips(previewActions.filter(action => selectedLibraryIds.has(action.id))); setLibrarySelection([]); }}>Garder la sélection dans le projet</button>}
@@ -2793,8 +2790,7 @@ export default function MontageStudio({
               <option value="">Ajouter à une playlist…</option>{themes.map(theme=><option key={theme.id} value={theme.id}>{theme.name}</option>)}
             </select>}
             <button onClick={() => setLibrarySelection([])}>Vider la sélection</button>
-            </> : <small>Ouvre un clip pour le regarder, ou coche plusieurs clips à ajouter.</small>}
-          </div>
+          </div>}
           <div className="mp-match-clip-list">
             {libraryError ? <div className="mp-empty">Bibliothèque indisponible : {libraryError}</div> : loading ? <div className="mp-empty">Chargement…</div> :
             previewActions.length === 0 ? <div className="mp-empty">Aucun clip ne correspond à cette vue. Ajuste les filtres ou ouvre un autre match.</div> :
@@ -2805,7 +2801,7 @@ export default function MontageStudio({
               const duration = Math.max(.1, clipEnd(action) - clipStart(action));
               return (
                 <div
-                  className="mp-match-clip"
+                  className="mp-match-clip" data-active={previewAction?.id === action.id || (clipPreviewIndex == null && selected?.action_id === action.id)}
                   key={id}
                   draggable={hasBounds}
                   onDragStart={(event) => {
@@ -3226,9 +3222,14 @@ export default function MontageStudio({
 
 
         <aside className="mp-inspector" id="mp-panel-settings" role="tabpanel" aria-labelledby="mp-tab-settings" data-inspector-open={panelTab === "settings"}>
-          <div className="mp-detail-title"><strong>Détails du clip</strong><small>Agis sur le clip sélectionné</small></div>
+          <h2 className="mp-block-title">Clip sélectionné</h2>
+          {selected && <div className="mp-inspector-card">
+            {selected.action && <span className="mp-inspector-thumb"><ClipThumbnail src={actionVideoUrl(selected.action,matchMap)}
+              time={selected.clip_start} paused={montagePlaying || clipPreviewPlaying} /></span>}
+            <div><strong>{selected.title}</strong><small>{selected.action ? actionSub(selected.action,matchMap) : ""} · {formatClipTime(itemDuration(selected))}</small></div>
+          </div>}
           {selected?.item_type === "clip" && <div className="mp-tactical-actions">
-            <button type="button" onClick={() => document.getElementById("mp-trim-start")?.focus()}>Ajuster la coupe</button>
+            <button type="button" onClick={() => { const settings = document.getElementById("mp-inspector-options"); if (settings instanceof HTMLDetailsElement) settings.open = true; document.getElementById("mp-trim-start")?.focus(); }}>Ajuster la coupe</button>
             <details><summary>Décaler le passage</summary><div>
               {[-1,1].map(delta => <button key={delta} type="button" onClick={() => {
                 const bounds = slipMontageClip(selected,delta,sourceDurationOf(selected));
@@ -3243,6 +3244,8 @@ export default function MontageStudio({
             }}>Comparer deux actions</button>
           </div>}
           {!selected ? <div className="mp-empty">Sélectionne un élément.</div> : (
+            <details id="mp-inspector-options" className="mp-inspector-options" key={selectedIndex} open={selected.item_type !== "clip"}>
+              <summary>Réglages détaillés</summary>
             <div className="mp-inspector-form">
               <label>Titre<input value={selected.title} onChange={(e)=>updateSelected({title:e.target.value})}/></label>
               <label>Type<div className="mp-readonly">{selected.item_type}</div></label>
@@ -3333,6 +3336,7 @@ export default function MontageStudio({
               <button disabled={selectedIndex >= items.length - 1} onClick={() => moveItem(selectedIndex, selectedIndex + 1)}>Déplacer après →</button>
               <button className="danger" onClick={()=>removeItem(selectedIndex)}>🗑 Retirer de la timeline</button>
             </div>
+            </details>
           )}
 
           {selected?.item_type === "freeze" && (
@@ -3376,7 +3380,7 @@ export default function MontageStudio({
             </div>
           )}
 
-          <label className="mp-project-note">Notes projet<textarea value={coachNote} onChange={(e)=>setCoachNote(e.target.value)}/></label>
+          <details className="mp-inspector-options"><summary>Notes du projet</summary><textarea aria-label="Notes du projet" value={coachNote} onChange={(e)=>setCoachNote(e.target.value)}/></details>
         </aside>
           <div className="mp-storyboard" ref={filmRef} tabIndex={-1}>
           {!advancedView ? <section className="mp-film">
@@ -3407,7 +3411,7 @@ export default function MontageStudio({
           </section> : <>
           <div className="mp-timeline-head">
             <div>
-              <strong>Ma timeline — {title}</strong>
+              <strong>Timeline</strong>
               <small>{items.length} élément{items.length>1?"s":""} · {totalDuration.toFixed(1)}s</small>
             </div>
             <div>
@@ -3417,12 +3421,36 @@ export default function MontageStudio({
             </div>
           </div>
 
+            <div className="mp-story-toolbar">
+              <button type="button" disabled={selected?.item_type !== "clip"} onClick={splitSelectedClip}>✂ Scinder</button>
+              <button onClick={chooseClips}>▣ Ajouter des clips</button>
+              <button onClick={() => addDesignItem("title")}>T Titre</button>
+              <button onClick={() => imageInputRef.current?.click()}>▧ Image</button>
+              <button onClick={addFreezeItem}>❄ Arrêt sur image</button>
+              <button onClick={() => addDesignItem("text")}>Ⅱ Pause / texte</button>
+              <button onClick={() => audioInputRef.current?.click()}>♫ Audio</button>
+              <button disabled={!selected} onClick={() => setToolTab('transitions')}>⌁ Transition</button>
+              <div className="mp-zoom"><span>Zoom</span><input aria-label="Zoom de la timeline" type="range" min="0.5" max="8" step="0.25" value={timelineZoom} onChange={(e)=>setTimelineZoom(numberValue(e.target.value))}/></div>
+            </div>
             <div className="mp-timeline-scroll">
               <div className="mp-timeline-content" style={{width:timelineWidth+78}}>
                 <div className="mp-time-ruler" style={{width:timelineWidth}} onClick={event=>{const time=timelineTimeAt(event);setMontagePlaying(false);setPlayhead(Math.min(totalDuration,time));const entry=activeEntryAt('video',time);if(entry)setSelectedIndex(entry.index);}}>
                   {Array.from({length:Math.ceil(timelineWidth/timelineScale/5)},(_,index)=><span key={index} style={{left:index*5*timelineScale}}>{formatClipTime(index*5)}</span>)}
                 </div>
-                {([['overlay','Titres / images'],['video','Clips'],['audio','Audio']] as const).map(([track,label])=>(
+                {([['overlay','Titres'],['video','Vidéo'],['drawing','Dessins'],['audio','Audio']] as const).map(([track,label]) => track === 'drawing' ? (
+                <div key={track} className="mp-drawing-lane">
+                  <strong>Dessins</strong>
+                  {filmItems.flatMap(({item,index}) => item.annotations.map(drawing => {
+                    const rate = item.playbackRate ?? 1;
+                    const start = item.item_type === "freeze" ? 0 : Math.max(0,(drawing.start-item.clip_start)/rate);
+                    const end = item.item_type === "freeze" ? itemDuration(item) : Math.min(itemDuration(item),(drawing.end-item.clip_start)/rate);
+                    return end > start ? <button type="button" key={`${index}:${drawing.id}`}
+                      style={{left:78+(timelineStartOf(item,index)+start)*timelineScale,width:Math.max(16,(end-start)*timelineScale)}}
+                      onClick={() => {selectTimelineItem(index);setPlayhead(timelineStartOf(item,index)+start);setSelectedDrawingId(drawing.id);setPanelTab("settings");}}
+                      title={`Dessin lié à ${item.title}`}>↳ {drawing.text || "Dessin"}</button> : null;
+                  }))}
+                </div>
+                ) : (
                   <div key={track} className={`mp-timeline-lane track-${track}`} style={{height:track==='overlay'?Math.max(1,slotEnds.length)*34:track==='video'?66:32}}>
                     <strong className="mp-lane-label">{label}</strong>
                     <div className="mp-lane-body" data-track={track} onDragOver={event=>event.preventDefault()} onDrop={event=>dropOnTrack(event,track)}>
@@ -3459,31 +3487,10 @@ export default function MontageStudio({
                     </div>
                   </div>
                 ))}
-                <div className="mp-drawing-lane">
-                  <strong>Dessins</strong>
-                  {filmItems.flatMap(({item,index}) => item.annotations.map(drawing => {
-                    const rate = item.playbackRate ?? 1;
-                    const start = item.item_type === "freeze" ? 0 : Math.max(0,(drawing.start-item.clip_start)/rate);
-                    const end = item.item_type === "freeze" ? itemDuration(item) : Math.min(itemDuration(item),(drawing.end-item.clip_start)/rate);
-                    return end > start ? <button type="button" key={`${index}:${drawing.id}`}
-                      style={{left:78+(timelineStartOf(item,index)+start)*timelineScale,width:Math.max(16,(end-start)*timelineScale)}}
-                      onClick={() => {selectTimelineItem(index);setPlayhead(timelineStartOf(item,index)+start);setSelectedDrawingId(drawing.id);setPanelTab("settings");}}
-                      title={`Dessin lié à ${item.title}`}>↳ {drawing.text || "Dessin"}</button> : null;
-                  }))}
-                </div>
                 <i className="mp-timeline-playhead" style={{left:78+playhead*timelineScale}} />
               </div>
             </div>
-            <div className="mp-story-toolbar">
-              <button onClick={chooseClips}>▣ Ajouter des clips</button>
-              <button onClick={() => addDesignItem("title")}>T Titre</button>
-              <button onClick={() => imageInputRef.current?.click()}>▧ Image</button>
-              <button onClick={addFreezeItem}>❄ Freeze</button>
-              <button onClick={() => addDesignItem("text")}>Ⅱ Pause / texte</button>
-              <button onClick={() => audioInputRef.current?.click()}>♫ Audio</button>
-              <button disabled={!selected} onClick={() => setToolTab('transitions')}>⌁ Transition</button>
-              <div className="mp-zoom"><span>Zoom</span><input aria-label="Zoom de la timeline" type="range" min="0.5" max="8" step="0.25" value={timelineZoom} onChange={(e)=>setTimelineZoom(numberValue(e.target.value))}/></div>
-            </div>
+
           </>}
           </div>
       </main>
