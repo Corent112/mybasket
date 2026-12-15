@@ -1842,7 +1842,7 @@ return (
       <button className={managementView === "scouting" ? "on" : ""} onClick={() => setManagementView("scouting")}>
         Scouting
       </button>
-      <Link href="/montages">Montage</Link>
+      <Link href="/montages"><span aria-hidden="true">🎬</span> Montage</Link>
 
     </div>
 
@@ -4142,6 +4142,10 @@ const CSS = `
 .mc-management-tabs a{
   display:inline-flex;
   align-items:center;
+  gap:.35rem;
+  font:inherit;
+  font-size:.875rem;
+  line-height:1.2;
   text-decoration:none;
   border:1px solid #efe6db;
   background:#fff;
