@@ -182,7 +182,7 @@ export async function relinkMatchVideo(
   matchId: string,
   teamId: string,
   expected?: MatchProjectFingerprint | null,
-  localPlayback?: { onPersistenceWarning?: () => void },
+  localPlayback?: { sessionOnly?: boolean; onPersistenceWarning?: () => void },
 ): Promise<LocalMatchVideo | null> {
   if (!matchId) return null;
 
@@ -239,7 +239,7 @@ export async function relinkMatchVideo(
   };
 
   setLocalMatchVideo(video);
-  if (localPlayback) {
+  if (localPlayback && !localPlayback.sessionOnly) {
     void persist().catch(() => localPlayback.onPersistenceWarning?.());
     void rememberFile().catch(() => localPlayback.onPersistenceWarning?.());
   }
