@@ -18,6 +18,7 @@ type Props = {
   /** Libellé explicite quand aucune vidéo n'est disponible pour ce match. */
   emptyLabel?: string;
   directSelection?: boolean;
+  sessionOnly?: boolean;
   onPersistenceWarning?: () => void;
   onConnected?: (url: string) => void;
 };
@@ -28,6 +29,7 @@ export default function LocalMatchVideoButton({
   compact = false,
   emptyLabel,
   directSelection = false,
+  sessionOnly = false,
   onPersistenceWarning,
   onConnected,
 }: Props) {
@@ -89,7 +91,7 @@ export default function LocalMatchVideoButton({
         matchId,
         teamId,
         restored.expected ?? expected,
-        directSelection ? { onPersistenceWarning } : undefined,
+        directSelection ? { sessionOnly, onPersistenceWarning } : undefined,
       );
       if (!result) return;
       setExpected(result.fingerprint);
@@ -111,7 +113,7 @@ export default function LocalMatchVideoButton({
         <button type="button" className="local-video-picker" onClick={() => void connect()} disabled={busy}>
           {busy ? "Vérification du fichier…" : connected ? "Choisir un autre fichier" : (emptyLabel ?? "Choisir la vidéo du match")}
         </button>
-        {fileName && <small>Fichier attendu · {fileName}</small>}
+        {fileName && <small>{connected ? "Fichier relié" : "Fichier attendu"} · {fileName}</small>}
         {message && <small role="alert">{message}</small>}
       </div>
     );

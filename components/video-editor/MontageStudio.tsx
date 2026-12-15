@@ -748,6 +748,28 @@ export default function MontageStudio({
   const actionsById = useMemo(() => new Map(actions.map((action) => [String(action.id), action])), [actions]);
   const selectedLibraryIds = useMemo(() => new Set(librarySelection), [librarySelection]);
 
+  const clipsPerMatch = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const action of actions) {
+      if (action.match_id && hasMontageBounds(action)) {
+        counts.set(action.match_id, (counts.get(action.match_id) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [actions]);
+  const libraryMatch = matchMap.get(selectedMatchFilter);
+
+  const showMatchClips = (matchId: string) => {
+    openClipCollection("all");
+    setSelectedMatchFilter(matchId);
+    setSearch("");
+    setFilter("all");
+    setSelectedActionFilter("");
+    setSelectedPlayerFilter("");
+    setSelectedSystemFilter("");
+    setSelectedContextFilter("");
+  };
+
   const withReceivedDetails = (action: ActionRow): ActionRow => {
     const incoming = receivedById.get(String(action.id))?.clip;
     return incoming ? { ...action, clip_title: incoming.title || action.clip_title, resolved_clip_start: incoming.clipStart ?? action.resolved_clip_start, resolved_clip_end: incoming.clipEnd ?? action.resolved_clip_end } : action;
@@ -801,7 +823,8 @@ export default function MontageStudio({
       const repeats=Math.max(1,Math.round(frame.repeatCount ?? 1));
       video.currentTime=frame.item_type==='freeze'?numberValue(frame.freeze_time ?? frame.clip_start):frame.clip_start+(elapsed>=duration*repeats?duration:elapsed%duration);
     };
-    if(video.readyState>=1) seek();else video.addEventListener('loadedmetadata',seek,{once:true});
+    if (video.readyState >= 1 && video.currentSrc === video.src) seek();
+    else video.addEventListener('loadedmetadata', seek, { once: true });
     return()=>video.removeEventListener('loadedmetadata',seek);
   }, [selectedIndex, selected, items, playhead, montagePlaying, matchMap, localVideoVersion]);
 
@@ -1554,7 +1577,7 @@ export default function MontageStudio({
     };
     if (needsVideo && video) {
       video.pause();
-      if (video.readyState >= 1) prepareVideo();
+      if (video.readyState >= 1 && video.currentSrc === video.src) prepareVideo();
       else video.addEventListener("loadedmetadata", prepareVideo, { once: true });
     }
 
@@ -1638,6 +1661,10 @@ export default function MontageStudio({
 
   const previewAction =
     clipPreviewIndex == null ? null : previewActions[clipPreviewIndex] || null;
+
+  useEffect(() => {
+    setClipPreviewPlaying(false);
+  }, [previewAction?.id]);
 
   useEffect(() => {
     if (!previewAction?.match_id || !teamId) return;
@@ -2003,7 +2030,7 @@ export default function MontageStudio({
       video.currentTime = start;
       setClipPreviewPlaying(false);
     };
-    if (video.readyState >= 1) seek();
+    if (video.readyState >= 1 && video.currentSrc === video.src) seek();
     else video.addEventListener("loadedmetadata", seek, { once: true });
     const tick = () => {
       if (video.currentTime >= end) {
@@ -2073,7 +2100,6 @@ export default function MontageStudio({
     setMontagePlaying(false);
     setClipPreviewIndex(null);
   };
-  const warnVideoPersistence = () => flash("La vidéo est lisible ici. Les informations de reconnexion n’ont pas pu être enregistrées.");
   const selectTimelineItem = (index: number) => {
     if (!items[index]) return;
     setMontagePlaying(false);
@@ -2314,10 +2340,28 @@ export default function MontageStudio({
             </select>
           </div>
 
-          <select className="mp-library-select" aria-label="Filtrer par match" value={selectedMatchFilter} onChange={e => setSelectedMatchFilter(e.target.value)}>
-            <option value="">Tous les matchs</option>
-            {matches.map(match => <option key={match.id} value={match.id}>{match.opponent || "Adversaire"} · {match.match_date || "Date inconnue"}</option>)}
-          </select>
+          <label className="mp-match-source">
+            <strong>Match source</strong>
+            <select className="mp-library-select" value={selectedMatchFilter} onChange={event => showMatchClips(event.target.value)}>
+              <option value="">Tous les matchs</option>
+              {matches.map(match => {
+                const count = clipsPerMatch.get(match.id) ?? 0;
+                return <option key={match.id} value={match.id}>
+                  {match.opponent || "Adversaire"} · {match.match_date || "Date inconnue"} · {count} clip{count !== 1 ? "s" : ""}{getLocalMatchVideoUrl(match.id) ? " · Vidéo reliée" : ""}
+                </option>;
+              })}
+            </select>
+          </label>
+          {libraryMatch && <div className="mp-match-source-status">
+            <LocalMatchVideoButton
+              key={libraryMatch.id}
+              matchId={libraryMatch.id}
+              teamId={String(libraryMatch.team_id || teamId)}
+              directSelection
+              sessionOnly
+            />
+            {getLocalMatchVideoUrl(libraryMatch.id) && <small>Disponible pour tous les clips de ce match tant que la page reste ouverte.</small>}
+          </div>}
           <select className="mp-library-select" aria-label="Filtrer par action" value={selectedActionFilter} onChange={e => setSelectedActionFilter(e.target.value)}>
             <option value="">Toutes les actions</option>
             {Array.from(new Set(actions.map(action => action.action_type).filter(Boolean))).map(type => <option key={type!} value={type!}>{tags.label(type!)}</option>)}
@@ -2438,7 +2482,7 @@ export default function MontageStudio({
                         matchId={String(previewAction.match_id)}
                         teamId={String(previewAction.team_id || teamId)}
                         directSelection
-                        onPersistenceWarning={warnVideoPersistence}
+                        sessionOnly
                       />
                     </>
                   ) : <span>Ce clip n’est associé à aucun match.</span>}
@@ -2497,7 +2541,7 @@ export default function MontageStudio({
                   matchId={String(stageItem.action.match_id)}
                   teamId={String(stageItem.action.team_id || teamId)}
                   directSelection
-                  onPersistenceWarning={warnVideoPersistence}
+                  sessionOnly
                 />
               </div>
             ) : (
@@ -2944,6 +2988,7 @@ export default function MontageStudio({
         .mp-render-status{margin-top:8px;padding:10px;border-radius:10px;background:#faf6ec;border:1px solid #ead9af;display:grid;grid-template-columns:1fr auto;gap:8px;font-size:10px}.mp-render-progress{grid-column:1/-1;height:5px;background:#eee;border-radius:99px;overflow:hidden}.mp-render-progress i{display:block;height:100%;background:var(--gold)}
         .mp-timeline-head{display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding:8px 4px}.mp-timeline-head strong{font-size:14px}.mp-timeline-head small{margin-left:8px;color:#858992}.mp-timeline-head button{border:1px solid #ddd;background:#fff;border-radius:7px}.mp-timeline-head span{font-size:9px;margin:0 5px}
         .mp-storyboard{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fafbfc}.mp-storyboard-ruler{height:30px;padding:0 12px;display:flex;justify-content:space-between;align-items:end;border-bottom:1px solid var(--line);color:#8a8e96;font-size:8px}.mp-storyboard-strip{min-height:118px;padding:10px;display:flex;gap:7px;overflow:auto;align-items:stretch}.mp-storyboard-empty{flex:1;border:1px dashed #cfd3d9;border-radius:9px;display:grid;place-items:center;color:#969aa2;font-size:11px}.mp-story-card{min-width:125px;max-width:160px;border:1px solid #dde0e5;background:#fff;border-radius:9px;padding:5px;text-align:left;position:relative}.mp-story-card.selected{border:2px solid var(--wine)}.mp-story-visual{height:58px;border-radius:6px;background:linear-gradient(135deg,#d7c0a1,#7b1730);display:grid;place-items:center;color:#fff}.mp-story-title{display:block;font-size:9px;margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mp-story-card small{font-size:8px;color:#888}.mp-story-card>b{position:absolute;right:5px;top:5px;background:#fff;border-radius:50%;width:18px;height:18px;display:grid;place-items:center}.mp-story-index{position:absolute;left:8px;top:8px;z-index:2;background:#111c;color:#fff;border-radius:5px;padding:2px 4px;font-size:7px}.mp-story-add{min-width:80px;border:1px dashed #cfd3d9;background:#fff;border-radius:9px;font-size:20px;color:var(--wine)}.mp-story-add small{display:block;font-size:8px;color:#777}.mp-story-toolbar{display:flex;gap:6px;align-items:center;border-top:1px solid var(--line);padding:8px;flex-wrap:wrap}.mp-story-toolbar button{border:0;background:#fff;border-radius:7px;padding:7px 9px;font-size:9px}.mp-zoom{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:8px}
+        .mp-match-source,.mp-match-source-status{display:grid;gap:5px;min-width:0}.mp-match-source strong{font-size:11px;color:var(--wine)}.mp-match-source-status{border:1px solid var(--line);border-radius:8px;background:#faf6f7;padding:7px;color:#5f3943}.mp-match-source-status small{display:block;font-size:10px;overflow-wrap:anywhere}.mp-match-source-status :global(.local-video-selection){display:grid;gap:4px;min-width:0}.mp-match-source-status :global(.local-video-picker){border:1px solid var(--wine);border-radius:6px;background:var(--wine);color:white;padding:6px;font-size:11px;cursor:pointer}
         .mp-match-clips-head{display:flex;justify-content:space-between;align-items:center}.mp-match-clips-head>div{display:flex;gap:7px;align-items:center}.mp-match-clips-head strong{font-size:16px}.mp-match-clips-head span{background:#f0e4e7;color:var(--wine);font-size:9px;font-weight:900;border-radius:99px;padding:3px 6px}.mp-match-clips-head select{border:1px solid #e0e2e6;background:#fff;border-radius:8px;padding:7px;font-size:9px}.mp-clips-search{width:100%;margin-top:10px;border:1px solid #e0e2e6;border-radius:9px;padding:9px 10px;font-size:10px}.mp-quick-filters{display:flex;gap:5px;margin:8px 0;overflow:auto}.mp-quick-filters button{border:0;background:#f0f1f3;color:#737780;border-radius:999px;padding:6px 8px;font-size:8px;white-space:nowrap}.mp-quick-filters button.on{background:var(--wine);color:#fff}.mp-library-select{width:100%;border:1px solid #e0e2e6;border-radius:8px;padding:8px;margin-bottom:8px;font-size:9px;background:#fff}
         .mp-match-clip-list{display:grid;gap:7px}.mp-match-clip{display:grid;grid-template-columns:18px minmax(0,1fr) 27px 30px;gap:4px;align-items:center;border-bottom:1px solid #eee;padding:5px 0}.mp-match-clip-open{border:0;background:transparent;display:grid;grid-template-columns:72px minmax(0,1fr);gap:7px;text-align:left;min-width:0}.mp-match-thumb{height:45px;border-radius:7px;background:linear-gradient(135deg,#3b2b27,#8b6346);color:#fff;display:grid;place-items:center;position:relative}.mp-match-thumb small{position:absolute;right:3px;bottom:3px;background:#000b;border-radius:4px;padding:2px 3px;font-size:7px}.mp-match-copy{min-width:0}.mp-match-copy strong,.mp-match-copy small{display:block}.mp-match-copy strong{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mp-match-copy small{font-size:8px;color:#858992;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mp-mini-star,.mp-mini-add{width:27px;height:27px;border:1px solid #ddd;background:#fff;border-radius:7px}.mp-mini-star.on{color:#c69222}.mp-mini-add{font-size:17px;color:var(--wine)}
         .mp-detail-title{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px}.mp-detail-title strong,.mp-detail-title small{display:block}.mp-detail-title strong{font-size:16px}.mp-detail-title small{font-size:9px;color:#8a8e96;margin-top:3px}.mp-inspector-form{display:grid;gap:10px}.mp-inspector-form label{font-size:9px;color:#6f737c;font-weight:800}.mp-inspector-form input,.mp-inspector-form textarea,.mp-inspector-form select{width:100%;margin-top:4px;border:1px solid #e0e2e6;background:#fff;border-radius:8px;padding:8px;color:#222}.mp-readonly{margin-top:4px;background:#f4f5f7;border-radius:8px;padding:8px}.mp-empty{border:1px dashed #d3d6db;border-radius:9px;padding:16px;text-align:center;color:#90949c;font-size:10px}.mp-clip-time-readable,.mp-trim-panel,.mp-nudge,.mp-design-controls,.mp-drawing-list,.mp-project-box{border:1px solid var(--line);border-radius:9px;padding:9px}.mp-clip-time-readable{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;font-size:8px}.mp-clip-time-readable span,.mp-clip-time-readable b{display:block}.mp-trim-labels{display:flex;justify-content:space-between;font-size:8px}.mp-trim-range input{width:100%}.mp-nudge{display:flex;gap:5px;flex-wrap:wrap}.mp-nudge button,.mp-inspector-form button{border:1px solid #e0e2e6;background:#fff;border-radius:7px;padding:7px;font-size:9px}.mp-danger{color:#b62d40!important}.mp-share-modal,.mp-preview-modal{position:fixed;inset:0;background:#0009;z-index:80;display:grid;place-items:center;padding:20px}.mp-share,.mp-preview-card{background:#fff;color:#222;border-radius:14px;max-width:760px;width:min(94vw,760px);padding:18px}.mp-preview-card video{width:100%;background:#000;border-radius:10px}.mp-modal-tags{display:flex;gap:5px;flex-wrap:wrap}.mp-modal-tags i{font-style:normal;background:#f1f2f4;border-radius:99px;padding:4px 7px;font-size:8px}

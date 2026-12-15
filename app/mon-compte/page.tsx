@@ -1842,6 +1842,7 @@ return (
       <button className={managementView === "scouting" ? "on" : ""} onClick={() => setManagementView("scouting")}>
         Scouting
       </button>
+      <Link href="/montages">Montage</Link>
 
     </div>
 
@@ -4137,7 +4138,11 @@ const CSS = `
   margin:1rem 0 1.2rem;
 }
 
-.mc-management-tabs button{
+.mc-management-tabs button,
+.mc-management-tabs a{
+  display:inline-flex;
+  align-items:center;
+  text-decoration:none;
   border:1px solid #efe6db;
   background:#fff;
   color:#6B1A2C;
@@ -4147,7 +4152,8 @@ const CSS = `
   box-shadow:0 8px 20px rgba(60,30,20,.06);
 }
 
-.mc-management-tabs button:hover{
+.mc-management-tabs button:hover,
+.mc-management-tabs a:hover{
   border-color:#D4A24C;
   background:#fff8ef;
 }
