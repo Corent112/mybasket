@@ -66,7 +66,7 @@ export function buildScoutingReport(player: Player) {
     }
   }
   const month = Number(f.naissance?.slice(5, 7));
-  const birth = month ? f.naissance.split("-").reverse().join("/") + " · T" + Math.ceil(month / 3) : "Non renseignée";
+  const birth = month ? f.naissance.split("-").reverse().join("/") + " · T" + Math.ceil(month / 3) : /^\d{4}$/.test(f.naissance || "") ? f.naissance : "Non renseignée";
   text(`Club : ${f.club || "—"} · Maillot : ${f.maillot || "—"}`, 140);
   text(`Naissance : ${birth}`, 140);
   text(`Poste principal : ${positionLabel(primaryPosition(player)) || "—"}`, 140);
