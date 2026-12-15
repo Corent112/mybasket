@@ -1,3 +1,4 @@
+import { ALL_FORMATS, AudioBufferSource, BlobSource, BufferTarget, CanvasSource, Input, Mp4OutputFormat, Output, VideoSampleSink, canEncodeAudio, canEncodeVideo, type VideoSample } from "mediabunny";
 import { tacticalDrawingPath } from "./montage/drawing-path";
 import { transitionProgress, type MontageTransition } from "./montage/transition";
 
@@ -69,32 +70,6 @@ export type LocalExportResult = {
   extension: "mp4" | "webm";
 };
 
-const bestMimeType = () => {
-  const candidates = [
-    "video/mp4;codecs=h264,aac",
-    "video/mp4",
-    "video/webm;codecs=vp9,opus",
-    "video/webm;codecs=vp8,opus",
-    "video/webm",
-  ];
-  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || "video/webm";
-};
-
-const waitFor = (target: EventTarget, event: string) =>
-  new Promise<void>((resolve, reject) => {
-    const ok = () => { cleanup(); resolve(); };
-    const bad = () => { cleanup(); reject(new Error(`Erreur média pendant ${event}.`)); };
-    const timeout = setTimeout(bad, 10000);
-    const cleanup = () => {
-      clearTimeout(timeout);
-      target.removeEventListener(event, ok);
-      target.removeEventListener("error", bad);
-    };
-    target.addEventListener(event, ok, { once: true });
-    target.addEventListener("error", bad, { once: true });
-  });
-
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 const loadImage = (url: string) => new Promise<HTMLImageElement>((resolve, reject) => {
@@ -256,12 +231,7 @@ const drawOverlay = async (
   ctx.restore();
 };
 
-/**
- * Export navigateur non destructif du montage. Rend les clips, ralentis,
- * répétitions, freezes, annotations et overlays dans un Canvas puis capture
- * le résultat via MediaRecorder. MP4 est utilisé quand Safari/Chrome le
- * supporte, sinon WebM reste le fallback sûr.
- */
+/** Render at explicit timeline timestamps so decoding stalls do not change clip lengths. */
 export const exportTimelineLocally = async (
   sources: LocalExportSource[],
   overlays: LocalExportOverlay[],
@@ -270,203 +240,169 @@ export const exportTimelineLocally = async (
   audioTracks: LocalExportAudio[] = [],
 ): Promise<LocalExportResult> => {
   if (!sources.length) throw new Error("Aucun clip à exporter.");
-
+  const fps = 30;
   const canvas = document.createElement("canvas");
   canvas.width = 1920;
   canvas.height = 1080;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Canvas indisponible.");
-
-  const video = document.createElement("video");
-  video.playsInline = true;
-  video.muted = false;
-  video.crossOrigin = "anonymous";
-
-  const stream = canvas.captureStream(30);
-  const audioContext = new AudioContext();
-  const destination = audioContext.createMediaStreamDestination();
-  const matchGain = audioContext.createGain();
-  audioContext.createMediaElementSource(video).connect(matchGain).connect(destination);
-  const soundTracks = audioTracks.map(track => {
-    const element = document.createElement("audio");
-    element.crossOrigin = "anonymous";
-    element.preload = "auto";
-    element.src = track.url;
-    const gain = audioContext.createGain();
-    audioContext.createMediaElementSource(element).connect(gain).connect(destination);
-    return { ...track, element, gain };
-  });
-  for (const track of destination.stream.getAudioTracks()) stream.addTrack(track);
-  const syncAudio = (time: number, matchVolume: number) => {
-    let duck = false;
-    for (const sound of soundTracks) {
-      const elapsed = time - sound.start;
-      if (elapsed < 0 || elapsed >= sound.duration) { sound.element.pause(); continue; }
-      duck ||= Boolean(sound.voice);
-      sound.gain.gain.value = sound.volume * clamp(Math.min(
-        sound.fadeIn ? elapsed/sound.fadeIn : 1,
-        sound.fadeOut ? (sound.duration-elapsed)/sound.fadeOut : 1,
-      ),0,1);
-      if (sound.element.readyState >= 1 && !sound.element.seeking && Math.abs(sound.element.currentTime-elapsed) > .25) sound.element.currentTime = elapsed;
-      if (sound.element.paused && !sound.element.ended) void sound.element.play().catch(() => {});
-    }
-    matchGain.gain.value = matchVolume * (duck ? .25 : 1);
-  };
-
-  const mimeType = bestMimeType();
-  const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
-  const chunks: BlobPart[] = [];
-  recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-  const stopped = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
-  await audioContext.resume();
-  const startRecording = () => {
-    if (recorder.state === "inactive") recorder.start(500);
-    else if (recorder.state === "paused") recorder.resume();
-  };
-  const pauseRecording = () => {
-    if (recorder.state === "recording") recorder.pause();
-    for (const { element } of soundTracks) element.pause();
-  };
-
-  const imageCache = new Map<string, HTMLImageElement>();
-  const total = sources.reduce((sum, source) => {
-    const base = source.type === "freeze" || source.type === "card"
-      ? Math.max(0.1, Number(source.duration ?? (source.type === "card" ? 4 : 2)))
-      : Math.max(0.1, Number(source.end) - Number(source.start)) / clamp(Number(source.playbackRate ?? 1), 0.25, 4);
-    return sum + base * Math.max(1, Math.round(Number(source.repeatCount ?? 1)));
-  }, 0);
-  let renderedTimeline = 0;
-
   const previous = document.createElement("canvas");
   previous.width = canvas.width;
   previous.height = canvas.height;
   const previousContext = previous.getContext("2d");
+  const encodeOptions = { width:canvas.width, height:canvas.height, bitrate:8_000_000 };
+  const videoCodec = await canEncodeVideo("avc",encodeOptions) ? "avc"
+    : await canEncodeVideo("vp9",encodeOptions) ? "vp9" : null;
+  if (!videoCodec) throw new Error("Ce navigateur ne dispose pas d’un encodeur MP4 utilisable.");
+  const audioCodec = await canEncodeAudio("aac",{numberOfChannels:2,sampleRate:48000}) ? "aac"
+    : await canEncodeAudio("opus",{numberOfChannels:2,sampleRate:48000}) ? "opus" : null;
+  if (!audioCodec) throw new Error("Ce navigateur ne dispose pas d’un encodeur audio compatible.");
+
+  const clips = sources.flatMap(source => {
+    const rate = clamp(source.playbackRate ?? 1,.25,4);
+    const start = source.type === "freeze" ? source.freezeTime ?? source.start : source.start;
+    const duration = Math.max(.1,source.type === "freeze" || source.type === "card"
+      ? source.duration ?? (source.type === "card" ? 4 : 2) : (source.end-start)/rate);
+    const repeats = source.type === "clip" || !source.type ? Math.max(1,Math.round(source.repeatCount ?? 1)) : 1;
+    return Array.from({length:repeats},() => ({source, rate, start, duration}));
+  });
+  const total = clips.reduce((sum,clip) => sum+clip.duration,0);
+  const target = new BufferTarget();
+  const output = new Output({format:new Mp4OutputFormat({fastStart:"in-memory"}),target});
+  const encoder = new CanvasSource(canvas,{codec:videoCodec,bitrate:encodeOptions.bitrate});
+  const sound = new AudioBufferSource({codec:audioCodec,bitrate:160_000});
+  output.addVideoTrack(encoder,{frameRate:fps});
+  output.addAudioTrack(sound);
+  const mixer = new OfflineAudioContext(2,Math.ceil(total*48000),48000);
+  const inputs = new Map<string,{blob:Blob; input:Input}>();
+  const decoded = new Map<string,AudioBuffer>();
+  const imageCache = new Map<string,HTMLImageElement>();
+  const inputFor = async (url: string) => {
+    const cached = inputs.get(url);
+    if (cached) return cached;
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Un média du montage est inaccessible.");
+    const blob = await response.blob();
+    const media = {blob,input:new Input({source:new BlobSource(blob),formats:ALL_FORMATS})};
+    inputs.set(url,media);
+    return media;
+  };
+  const audioFor = async (url:string) => {
+    const cached = decoded.get(url);
+    if (cached) return cached;
+    const {blob,input} = await inputFor(url);
+    if (!await input.getPrimaryAudioTrack()) return null;
+    const buffer = await mixer.decodeAudioData(await blob.arrayBuffer());
+    decoded.set(url,buffer);
+    return buffer;
+  };
+  const mix = (buffer:AudioBuffer, time:number, offset:number, duration:number, rate:number, volume:number) => {
+    if (offset >= buffer.duration || duration <= 0) return null;
+    const player = mixer.createBufferSource();
+    const gain = mixer.createGain();
+    player.buffer = buffer;
+    player.playbackRate.value = rate;
+    gain.gain.value = volume;
+    player.connect(gain).connect(mixer.destination);
+    player.start(time,offset,Math.min(buffer.duration-offset,duration*rate));
+    return gain.gain;
+  };
+
+  let timeline = 0;
+  let frame = 0;
   let hasPrevious = false;
-  const drawVideoFrame = (source: LocalExportSource, elapsed: number, duration: number) => {
+  const drawFrame = async (source:LocalExportSource, elapsed:number, duration:number, time:number, sample:VideoSample|null, sourceTime:number) => {
     const progress = transitionProgress(elapsed,duration,source.transitionDuration);
     ctx.fillStyle = source.transition === "white" ? "#fff" : "#000";
     ctx.fillRect(0,0,canvas.width,canvas.height);
-    if (hasPrevious && ["dissolve","wipe","slide"].includes(source.transition ?? "")) ctx.drawImage(previous,0,0);
-    const vw = video.videoWidth || 1920;
-    const vh = video.videoHeight || 1080;
-    const scale = Math.min(canvas.width/vw,canvas.height/vh);
-    const width = vw*scale, height = vh*scale;
-    ctx.save();
-    if (source.transition === "fade" || source.transition === "white") {
-      ctx.globalAlpha = Math.min(progress,transitionProgress(duration-elapsed,duration,source.transitionDuration));
-    } else if (source.transition === "dissolve" && hasPrevious) ctx.globalAlpha = progress;
-    if (source.transition === "wipe") {
-      ctx.beginPath();ctx.rect(0,0,canvas.width*progress,canvas.height);ctx.clip();
+    if (sample) {
+      if (hasPrevious && ["dissolve","wipe","slide"].includes(source.transition ?? "")) ctx.drawImage(previous,0,0);
+      const scale = Math.min(canvas.width/sample.displayWidth,canvas.height/sample.displayHeight);
+      const width = sample.displayWidth*scale, height = sample.displayHeight*scale;
+      ctx.save();
+      if (source.transition === "fade" || source.transition === "white") ctx.globalAlpha = Math.min(progress,transitionProgress(duration-elapsed,duration,source.transitionDuration));
+      else if (source.transition === "dissolve" && hasPrevious) ctx.globalAlpha = progress;
+      if (source.transition === "wipe") {
+        ctx.beginPath();ctx.rect(0,0,canvas.width*progress,canvas.height);ctx.clip();
+      }
+      const slide = source.transition === "slide" ? canvas.width*(1-progress) : 0;
+      sample.draw(ctx,(canvas.width-width)/2+slide,(canvas.height-height)/2,width,height);
+      ctx.restore();
+      for (const annotation of source.annotations ?? []) drawAnnotation(ctx,annotation,sourceTime);
     }
-    const slide = source.transition === "slide" ? canvas.width*(1-progress) : 0;
-    ctx.drawImage(video,(canvas.width-width)/2+slide,(canvas.height-height)/2,width,height);
-    ctx.restore();
+    if (source.card) await drawOverlay(ctx,{...source.card,timelineStart:time-elapsed,duration},time,imageCache);
+    for (const overlay of overlays) await drawOverlay(ctx,overlay,time,imageCache);
+    await encoder.add(time,Math.min(1/fps,total-time));
+    onProgress?.(clamp(time/total*100,0,99));
   };
-  const capturePrevious = () => { previousContext?.drawImage(canvas,0,0); hasPrevious = true; };
 
   try {
-    for (const source of sources) {
-      if (source.type === "card") {
-        video.pause();
-        const duration=Math.max(.1,Number(source.duration ?? 4));
-        startRecording();
-        const started=performance.now();
-        while((performance.now()-started)/1000<duration) {
-          const elapsed=(performance.now()-started)/1000;
-          ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
-          if(source.card) await drawOverlay(ctx,{...source.card,timelineStart:renderedTimeline,duration},renderedTimeline+elapsed,imageCache);
-          for(const overlay of overlays) await drawOverlay(ctx,overlay,renderedTimeline+elapsed,imageCache);
-          syncAudio(renderedTimeline + elapsed, 0);
-          onProgress?.(clamp((renderedTimeline+elapsed)/total*100,0,100));
-          await sleep(1000/30);
-        }
-        pauseRecording();
-        capturePrevious();
-        renderedTimeline+=duration;
-        continue;
-      }
-      if (video.getAttribute("src") !== source.url) {
-        const ready = waitFor(video, "loadedmetadata");
-        video.src = source.url;
-        video.load();
-        await ready;
-      }
-
-      const sourceStart = Number(source.type === "freeze" ? source.freezeTime ?? source.start : source.start);
-      const sourceEnd = Math.max(sourceStart, Number(source.end));
-      const rate = clamp(Number(source.playbackRate ?? 1), 0.25, 4);
-      const repeats = Math.max(1, Math.round(Number(source.repeatCount ?? 1)));
-      const segmentDuration = source.type === "freeze"
-        ? Math.max(0.1, Number(source.duration ?? 2))
-        : Math.max(0.1, sourceEnd - sourceStart) / rate;
-
-      for (let repeat = 0; repeat < repeats; repeat += 1) {
-        if (Math.abs(video.currentTime-sourceStart) > .001 || video.seeking || video.readyState < 2) {
-          const seeked = waitFor(video, "seeked");
-          video.currentTime = sourceStart;
-          await seeked;
-        }
-        video.playbackRate = rate;
-
-        if (source.type === "freeze") {
-          video.pause();
-          startRecording();
-          const started = performance.now();
-          while ((performance.now() - started) / 1000 < segmentDuration) {
-            const elapsed = (performance.now() - started) / 1000;
-            drawVideoFrame(source,elapsed,segmentDuration);
-            for (const annotation of source.annotations || []) drawAnnotation(ctx, annotation, sourceStart);
-            syncAudio(renderedTimeline + elapsed, 0);
-            for (const overlay of overlays) await drawOverlay(ctx, overlay, renderedTimeline + elapsed, imageCache);
-            onProgress?.(clamp(((renderedTimeline + elapsed) / total) * 100, 0, 100));
-            await sleep(1000 / 30);
-          }
-        } else {
-          await video.play();
-          startRecording();
-          await new Promise<void>((resolve, reject) => {
-            const tick = async () => {
-              const localSource = Math.max(0, video.currentTime - sourceStart);
-              const elapsed = localSource / rate;
-              drawVideoFrame(source,elapsed,segmentDuration);
-              for (const annotation of source.annotations || []) drawAnnotation(ctx, annotation, video.currentTime);
-              syncAudio(renderedTimeline + elapsed, source.volume ?? 1);
-              for (const overlay of overlays) await drawOverlay(ctx, overlay, renderedTimeline + elapsed, imageCache);
-              onProgress?.(clamp(((renderedTimeline + elapsed) / total) * 100, 0, 100));
-
-              if (video.currentTime >= sourceEnd - 0.02 || video.ended) {
-                video.pause();
-                resolve();
-                return;
-              }
-              requestAnimationFrame(() => { void tick().catch(reject); });
-            };
-            void tick().catch(reject);
-          });
-        }
-        pauseRecording();
-        capturePrevious();
-        renderedTimeline += segmentDuration;
-      }
+    await output.start();
+    for (const track of audioTracks) {
+      const buffer = await audioFor(track.url);
+      if (!buffer) continue;
+      const duration = Math.min(track.duration,total-track.start);
+      const gain = mix(buffer,track.start,0,duration,1,track.volume);
+      if (!gain) continue;
+      const fadeIn = Math.min(duration/2,track.fadeIn ?? 0);
+      const fadeOut = Math.min(duration/2,track.fadeOut ?? 0);
+      gain.setValueAtTime(fadeIn ? 0 : track.volume,track.start);
+      if (fadeIn) gain.linearRampToValueAtTime(track.volume,track.start+fadeIn);
+      gain.setValueAtTime(track.volume,track.start+duration-fadeOut);
+      if (fadeOut) gain.linearRampToValueAtTime(0,track.start+duration);
     }
-  } finally {
-    if (recorder.state !== "inactive") { recorder.stop(); await stopped; }
-    stream.getTracks().forEach((track) => track.stop());
-    soundTracks.forEach(({ element }) => { element.pause(); element.removeAttribute("src"); element.load(); });
-    await audioContext.close();
-    video.pause();
-    video.removeAttribute("src");
-    video.load();
-  }
 
-  onProgress?.(100);
-  const bytes = new Blob(chunks);
-  const header = new Uint8Array(await bytes.slice(0,12).arrayBuffer());
-  const extension = String.fromCharCode(...header.slice(4,8)) === "ftyp" ? "mp4" : "webm";
-  const actualMimeType = extension === "mp4" ? "video/mp4" : "video/webm";
-  const blob = new Blob([bytes], { type:actualMimeType });
-  const file = new File([blob], `${fileName}.${extension}`, { type:actualMimeType });
-  return { blob, file, mimeType:actualMimeType, extension };
+    for (const {source,rate,start,duration} of clips) {
+      const end = timeline+duration;
+      const times: number[] = [];
+      while (frame/fps < end-1e-8 && frame/fps < total) times.push(frame++/fps);
+      if (source.type === "card") {
+        for (const time of times) await drawFrame(source,time-timeline,duration,time,null,0);
+      } else {
+        const {input} = await inputFor(source.url);
+        const track = await input.getPrimaryVideoTrack();
+        if (!track) throw new Error("Une source vidéo du montage est illisible.");
+        const sink = new VideoSampleSink(track);
+        if (source.type === "freeze") {
+          const sample = await sink.getSample(start);
+          if (!sample) throw new Error("Image introuvable au repère de l’arrêt sur image.");
+          try { for (const time of times) await drawFrame(source,time-timeline,duration,time,sample,start); }
+          finally { sample.close(); }
+        } else {
+          const buffer = await audioFor(source.url);
+          const volume = source.volume ?? 1;
+          const gain = buffer ? mix(buffer,timeline,start,duration,rate,volume) : null;
+          if (gain) {
+            const voices = audioTracks.filter(audio => audio.voice && audio.start < end && audio.start+audio.duration > timeline);
+            const boundaries = [timeline,...voices.flatMap(voice => [Math.max(timeline,voice.start),Math.min(end,voice.start+voice.duration)])].sort((a,b) => a-b);
+            for (const time of boundaries) gain.setValueAtTime(volume*(voices.some(voice => time >= voice.start && time < voice.start+voice.duration) ? .25 : 1),time);
+          }
+          const sourceTimes = times.map(time => start+Math.max(0,time-timeline)*rate);
+          let index = 0;
+          for await (const sample of sink.samplesAtTimestamps(sourceTimes)) {
+            if (!sample) throw new Error("Image source indisponible à la coupe.");
+            try { await drawFrame(source,times[index]-timeline,duration,times[index],sample,sourceTimes[index]); }
+            finally { sample.close(); }
+            index++;
+          }
+        }
+      }
+      if (times.length && previousContext) { previousContext.drawImage(canvas,0,0); hasPrevious = true; }
+      timeline = end;
+    }
+    encoder.close();
+    await sound.add(await mixer.startRendering());
+    sound.close();
+    await output.finalize();
+    if (!target.buffer?.byteLength) throw new Error("Le fichier vidéo est vide.");
+    onProgress?.(100);
+    const mimeType = "video/mp4";
+    const file = new File([target.buffer],`${fileName}.mp4`,{type:mimeType});
+    return {blob:file,file,mimeType,extension:"mp4"};
+  } finally {
+    if (output.state !== "finalized" && output.state !== "canceled") await output.cancel();
+    for (const {input} of inputs.values()) input.dispose();
+  }
 };
 
 // Compatibilité avec les anciens appels du Lot 1/2.
