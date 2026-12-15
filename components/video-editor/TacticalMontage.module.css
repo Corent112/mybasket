@@ -94,3 +94,5 @@
 .workspace.workspace :global([data-transition=dissolve]) { background:linear-gradient(90deg,#6b1a2c,#d4a24c); }
 .workspace.workspace :global([data-transition=wipe]) { background:linear-gradient(120deg,#6b1a2c 50%,#d4a24c 50%); }
 .workspace.workspace :global([data-transition=slide]) { background:linear-gradient(30deg,#6b1a2c 38%,#d4a24c 38%,#d4a24c 63%,#6b1a2c 63%); }
+.workspace.workspace :global(.mp-waveform) { display:flex; align-items:center; gap:1px; position:absolute; inset:3px; pointer-events:none; opacity:.65; }
+.workspace.workspace :global(.mp-waveform i) { background:#bd9cda; flex:1; min-width:1px; }

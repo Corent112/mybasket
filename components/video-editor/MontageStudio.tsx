@@ -7,6 +7,7 @@ import { MONTAGE_INCOMING_EVENT, incomingMontageKey, readIncomingClips, markInco
 import { enforceTimelineSequence, montageItemDuration, montageTrack } from "@/lib/montage/timeline-sequence";
 import tacticalStyles from "./TacticalMontage.module.css";
 import { montageTransitions, transitionProgress, type MontageTransition } from "@/lib/montage/transition";
+import { tacticalDrawingPath } from "@/lib/montage/drawing-path";
 import MontageComparison from "./MontageComparison";
 import { rollMontageCut, slipMontageClip } from "@/lib/montage/tactical-edit";
 import ClipThumbnail from "@/components/video-editor/ClipThumbnail";
@@ -52,7 +53,7 @@ type MontageRow = {
 
 type Drawing = {
   id: string;
-  kind: "arrow" | "line" | "circle" | "zone" | "freehand" | "text" | "tracker";
+  kind: "arrow" | "line" | "circle" | "zone" | "freehand" | "text" | "tracker" | "curve" | "pass" | "dribble" | "halo";
   x1: number;
   y1: number;
   x2: number;
@@ -113,9 +114,10 @@ type MontageItem = {
   fadeIn?: number;
   fadeOut?: number;
   voice?: boolean;
+  waveform?: number[];
 };
 
-type ProjectClip = { actionId: string; title: string; start: number; end: number };
+type ProjectClip = { actionId: string; title: string; start: number; end: number; sourceName?: string };
 type DraftSnapshot = { projectClips?: ProjectClip[]; items: Omit<MontageItem, 'action'>[]; title: string; note: string; playerId: string };
 
 type Props = {
@@ -289,6 +291,10 @@ export default function MontageStudio({
   const [comparisonIndex, setComparisonIndex] = useState<number | null>(null);
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null);
   const [freezeReplay, setFreezeReplay] = useState(false);
+  const [loopProjection, setLoopProjection] = useState(false);
+  const projectionLoop = useRef<number | null>(null);
+  const voiceRecorder = useRef<MediaRecorder | null>(null);
+  const [recordingVoice, setRecordingVoice] = useState(false);
   const transitionFrame = useRef<HTMLCanvasElement>(null);
   const sourceDurations = useRef(new Map<string, number>());
   const filmRef = useRef<HTMLDivElement>(null);
@@ -297,7 +303,7 @@ export default function MontageStudio({
   const [titleDraft, setTitleDraft] = useState("");
   const [titlePlacement, setTitlePlacement] = useState<"overlay" | "video">("overlay");
   const [titleTarget, setTitleTarget] = useState("");
-  const [titleStyle, setTitleStyle] = useState<"center" | "lower-third" | "chapter">("center");
+  const [titleStyle, setTitleStyle] = useState<"center" | "lower-third" | "chapter" | "score" | "credits">("center");
   const [drawMode, setDrawMode] = useState<Drawing["kind"]>("arrow");
   const [drawColor, setDrawColor] = useState("#ffd34d");
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
@@ -828,7 +834,7 @@ export default function MontageStudio({
         return true;
       }).map(action => ({
         actionId: action.id, title: action.clip_title || clipLabel(action),
-        start: clipStart(action), end: clipEnd(action),
+        start: clipStart(action), end: clipEnd(action), sourceName: getLocalMatchVideo(action.match_id)?.file.name,
       }));
       return additions.length ? [...current, ...additions] : current;
     });
@@ -1498,7 +1504,7 @@ export default function MontageStudio({
           duration: montageItemDuration(item), track: montageTrack(item),
           timeline_start: item.timeline_start ?? 0, volume: item.volume ?? 1,
           freeze_time: item.freeze_time, freeze_duration: item.freeze_duration, annotations: item.annotations,
-          editor_state: { ...item.saved_editor_state, x:item.x ?? 50, y:item.y ?? 50, width:item.width ?? (item.item_type === "image" ? 30 : 70), height:item.height ?? 20, rotation:item.rotation ?? 0, opacity:item.opacity ?? 1, fontSize:item.fontSize ?? (item.item_type === "title" ? 48 : 30), fontFamily:item.fontFamily ?? "Arial", fontWeight:item.fontWeight ?? 800, textAlign:item.textAlign ?? "center", background:item.background ?? "transparent", locked:item.locked ?? false, hidden:item.hidden ?? false, playbackRate:item.playbackRate ?? 1, repeatCount:item.repeatCount ?? 1, transition:item.transition ?? "none", instanceId:item.instanceId ?? null, linkedClipId:item.linkedClipId ?? null, linkedOffset:item.linkedOffset ?? null, color:item.color ?? "#ffffff", fadeIn:item.fadeIn ?? 0, fadeOut:item.fadeOut ?? 0, voice:item.voice ?? false, transitionDuration:item.transitionDuration ?? .25 },
+          editor_state: { ...item.saved_editor_state, x:item.x ?? 50, y:item.y ?? 50, width:item.width ?? (item.item_type === "image" ? 30 : 70), height:item.height ?? 20, rotation:item.rotation ?? 0, opacity:item.opacity ?? 1, fontSize:item.fontSize ?? (item.item_type === "title" ? 48 : 30), fontFamily:item.fontFamily ?? "Arial", fontWeight:item.fontWeight ?? 800, textAlign:item.textAlign ?? "center", background:item.background ?? "transparent", locked:item.locked ?? false, hidden:item.hidden ?? false, playbackRate:item.playbackRate ?? 1, repeatCount:item.repeatCount ?? 1, transition:item.transition ?? "none", instanceId:item.instanceId ?? null, linkedClipId:item.linkedClipId ?? null, linkedOffset:item.linkedOffset ?? null, color:item.color ?? "#ffffff", fadeIn:item.fadeIn ?? 0, fadeOut:item.fadeOut ?? 0, voice:item.voice ?? false, transitionDuration:item.transitionDuration ?? .25, waveform:item.waveform ?? [] },
         };
       });
       const result = await saveMontageAtomically(supabase, id, montagePayload, payload, montageVersionRef.current);
@@ -1760,6 +1766,13 @@ export default function MontageStudio({
           position += Math.min(elapsed, .1) * playbackRate;
         }
         if (position >= segmentEnd) {
+          if (entry && projectionLoop.current === entry.index && video && item?.item_type === "clip") {
+            position = segmentStart;
+            video.currentTime = item.clip_start;
+            setPlayhead(segmentStart);
+            frame = requestAnimationFrame(tick);
+            return;
+          }
           const canvas = transitionFrame.current;
           if (canvas && video?.videoWidth && video.readyState >= 2) {
             const context = canvas.getContext("2d");
@@ -2009,6 +2022,8 @@ export default function MontageStudio({
       center: {},
       "lower-third": { x: 27, y: 82, width: 46, height: 15, fontSize: 32, background: "#301822" },
       chapter: { x: 50, y: 23, width: 76, height: 18, fontSize: 42, background: "#6B1A2C" },
+      score: { x: 50, y: 50, width: 48, height: 24, fontSize: 52, color: "#D4A24C", background: "#6B1A2C" },
+      credits: { x: 50, y: 68, width: 80, height: 20, fontSize: 32, color: "#D4A24C" },
     }[titleStyle];
     const requested = titleTarget === "" ? (selected?.item_type === "clip" ? selectedIndex : items.findIndex(item=>item.item_type==='clip')) : Number(titleTarget);
     const targetIndex = requested >= 0 && items[requested]?.item_type === 'clip' ? requested : -1;
@@ -2089,7 +2104,7 @@ export default function MontageStudio({
     }
   };
 
-  const uploadAudioItem = async (file: File) => {
+  const uploadAudioItem = async (file: File, voice = false) => {
     if (!teamId) return;
     setAudioUploading(true);
     try {
@@ -2109,7 +2124,19 @@ export default function MontageStudio({
 
       const { data } = supabase.storage.from("livestat-montages").getPublicUrl(objectPath);
       const assetUrl = data.publicUrl;
-
+      const waveform: number[] = [];
+      const context = new AudioContext();
+      try {
+        const samples = (await context.decodeAudioData(await file.arrayBuffer())).getChannelData(0);
+        const size = Math.max(1,Math.floor(samples.length/72));
+        for (let index=0; index<72; index++) {
+          let maximum = 0;
+          for (let point=index*size;point<Math.min(samples.length,(index+1)*size);point+=6) maximum = Math.max(maximum,Math.abs(samples[point]));
+          waveform.push(maximum);
+        }
+      } catch {
+        // Playback may support codecs unavailable to the waveform decoder.
+      } finally { await context.close(); }
       const audio = document.createElement("audio");
       audio.preload = "metadata";
       audio.src = assetUrl;
@@ -2137,7 +2164,7 @@ export default function MontageStudio({
           annotations: [],
           track: "audio",
           timeline_start: playhead,
-          volume: 1,
+          volume: 1, waveform, voice,
         };
         const rows = [...current];
         rows.splice(insertAt, 0, next);
@@ -2188,6 +2215,40 @@ export default function MontageStudio({
     setClipPreviewIndex(null);
     setMontagePlaying(false);
   };
+
+  const toggleVoiceRecording = async () => {
+    if (voiceRecorder.current) {
+      if (voiceRecorder.current.state !== "inactive") voiceRecorder.current.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+      let recorder: MediaRecorder;
+      try { recorder = new MediaRecorder(stream); }
+      catch (error) { stream.getTracks().forEach(track => track.stop()); throw error; }
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+      recorder.onstop = () => {
+        stream.getTracks().forEach(track => track.stop());
+        voiceRecorder.current = null;
+        setRecordingVoice(false);
+        if (!chunks.length) return;
+        const type = recorder.mimeType || chunks[0].type;
+        void uploadAudioItem(new File(chunks,`Voix-off.${type.includes("mp4") ? "m4a" : "webm"}`,{type}),true);
+      };
+      voiceRecorder.current = recorder;
+      recorder.start();
+      setRecordingVoice(true);
+    } catch { flash("Le microphone n’est pas accessible."); }
+  };
+  useEffect(() => () => {
+    const recorder = voiceRecorder.current;
+    if (recorder && recorder.state !== "inactive") {
+      recorder.onstop = null;
+      recorder.stop();
+      recorder.stream.getTracks().forEach(track => track.stop());
+    }
+  }, []);
 
   useEffect(() => {
     if (clipPreviewIndex == null) return;
@@ -2296,7 +2357,8 @@ export default function MontageStudio({
       return;
     }
     setClipPreviewIndex(null);
-    setPlayhead(0);
+    projectionLoop.current = loopProjection && selected?.item_type === "clip" ? selectedIndex : null;
+    setPlayhead(projectionLoop.current !== null && selected ? timelineStartOf(selected,selectedIndex) : 0);
     setMontagePlaying(true);
     const stage = document.querySelector<HTMLElement>(".mp-stage");
     if (stage?.requestFullscreen) {
@@ -2483,6 +2545,15 @@ export default function MontageStudio({
 
       if (clipPreviewIndex != null || !items.length ||
         (target instanceof HTMLElement && target.closest("button,a,video") && !target.closest(".mp-story-card"))) return;
+      if (key === "a" && document.fullscreenElement?.classList.contains("mp-stage")) {
+        const entry = activeEntryAt("video",playhead);
+        if (entry && ["clip","freeze"].includes(entry.item.item_type)) {
+          event.preventDefault();
+          setSelectedIndex(entry.index);
+          activateDrawing("arrow");
+        }
+        return;
+      }
       if (event.code === "Space" && !event.repeat) {
         event.preventDefault();
         if (playhead >= totalDuration) setPlayhead(0);
@@ -2519,6 +2590,7 @@ export default function MontageStudio({
         </div>
 
         <div className="mp-header-actions">
+          <button type="button" aria-pressed={loopProjection} onClick={() => {setLoopProjection(!loopProjection);if (loopProjection) projectionLoop.current = null;}}>Boucle</button>
           <button onClick={presentMontage} disabled={!items.length}>▶ Présenter</button>
           <button ref={exportRef} onClick={exportMontageLocally} disabled={rendering || !items.length}>⇩ {rendering ? "Rendu…" : "Exporter le film"}</button>
           <button className="gold" onClick={() => void saveMontage()} disabled={saving || loading || !teamId || Boolean(recoveryDraft)}>Enregistrer</button>
@@ -2803,7 +2875,9 @@ export default function MontageStudio({
                   <strong>{previewSourceUrl ? "Lecture de la vidéo impossible" : "Vidéo du match à relier"}</strong>
                   {previewAction.match_id ? (
                     <>
-                      <span>Choisis le fichier original pour lire les clips de ce match.</span>
+                      <span>{projectClipById.get(previewAction.id)?.sourceName
+                      ? `Reconnecte ${projectClipById.get(previewAction.id)?.sourceName}.`
+                      : "Choisis le fichier original pour lire les clips de ce match."}</span>
                       <LocalMatchVideoButton
                         key={String(previewAction.match_id)}
                         matchId={String(previewAction.match_id)}
@@ -2903,7 +2977,9 @@ export default function MontageStudio({
             ) : stageItem?.action?.match_id ? (
               <div className="mp-stage-empty mp-stage-connect">
                 <strong>{stageSourceUrl ? "Lecture de la vidéo impossible" : "Vidéo du match à relier"}</strong>
-                <span>Choisis le fichier original pour lire les clips de ce match.</span>
+                <span>{projectClipById.get(stageItem.action_id)?.sourceName
+                  ? `Reconnecte ${projectClipById.get(stageItem.action_id)?.sourceName}.`
+                  : "Choisis le fichier original pour lire les clips de ce match."}</span>
                 <LocalMatchVideoButton
                   key={String(stageItem.action.match_id)}
                   matchId={String(stageItem.action.match_id)}
@@ -2963,7 +3039,7 @@ export default function MontageStudio({
                   </marker>
                 </defs>
                 {visibleStageDrawings.map((drawing) => {
-                  if (drawing.kind === "circle") {
+                  if (drawing.kind === "circle" || drawing.kind === "halo") {
                     const radius = Math.hypot(drawing.x2 - drawing.x1, drawing.y2 - drawing.y1);
                     return (
                       <circle
@@ -2971,7 +3047,8 @@ export default function MontageStudio({
                         cx={drawing.x1}
                         cy={drawing.y1}
                         r={radius}
-                        fill="none"
+                        fill={drawing.kind === "halo" ? drawing.color : "none"}
+                        fillOpacity={.25}
                         stroke={drawing.color}
                         strokeWidth={drawing.width}
                       />
@@ -2994,6 +3071,12 @@ export default function MontageStudio({
                       <polyline key={drawing.id} points={points.map((point) => `${point.x},${point.y}`).join(" ")}
                         fill="none" stroke={drawing.color} strokeWidth={drawing.width} strokeLinecap="round" strokeLinejoin="round" />
                     ) : null;
+                  }
+                  if (drawing.kind === "curve" || drawing.kind === "pass" || drawing.kind === "dribble") {
+                    return <path key={drawing.id} d={tacticalDrawingPath(drawing.kind,drawing)} fill="none"
+                      stroke={drawing.color} strokeWidth={drawing.width} strokeLinecap="round"
+                      markerEnd={drawing.kind === "curve" ? "url(#mp-arrow-head)" : undefined}
+                      strokeDasharray={drawing.kind === "pass" ? "10 6" : undefined} />;
                   }
                   if (drawing.kind === "tracker") {
                     const local = Math.max(0, playhead - Number(stageItem?.timeline_start ?? 0));
@@ -3082,9 +3165,10 @@ export default function MontageStudio({
               <button onClick={()=>imageInputRef.current?.click()} disabled={designUploading}>Image</button>
               <button onClick={addFreezeItem}>Arrêt sur image</button>
               <button onClick={()=>audioInputRef.current?.click()} disabled={audioUploading}>Audio</button>
+              <button onClick={() => void toggleVoiceRecording()} disabled={audioUploading}>{recordingVoice ? "Arrêter la voix off" : "Enregistrer une voix off"}</button>
             </>}
             {toolTab==='draw' && <>
-              {([['arrow','Flèche'],['circle','Cercle'],['zone','Zone'],['freehand','Libre']] as const).map(([mode,label]) => <button key={mode} aria-label={label} aria-pressed={drawMode===mode} disabled={!stageVideo || !selected || !['clip','freeze'].includes(selected.item_type)} className={drawMode===mode?'on':''} onClick={()=>activateDrawing(mode)}>{label}</button>)}
+              {([['arrow','Flèche'],['curve','Courbe'],['pass','Passe'],['dribble','Dribble'],['circle','Cercle'],['halo','Halo'],['zone','Zone'],['text','Texte'],['freehand','Libre']] as const).map(([mode,label]) => <button key={mode} aria-label={label} aria-pressed={drawMode===mode} disabled={!stageVideo || !selected || !['clip','freeze'].includes(selected.item_type)} className={drawMode===mode?'on':''} onClick={()=>activateDrawing(mode)}>{label}</button>)}
               <input aria-label="Couleur du dessin" type="color" value={drawColor} onChange={event=>setDrawColor(event.target.value)} />
               <button disabled={!selected?.annotations.length} onClick={()=>selected && updateSelected({annotations:selected.annotations.slice(0,-1)})}>Effacer le dernier</button>
               <small>{!stageVideo || !selected || !['clip','freeze'].includes(selected.item_type) ? 'Sélectionne un clip et reconnecte sa vidéo pour dessiner.' : 'Vidéo en pause : clique et glisse sur l’image. Tes dessins sont enregistrés dans ce montage.'}</small>
@@ -3097,9 +3181,11 @@ export default function MontageStudio({
               }}><option value="">Modèle de titre…</option><option>Carton de match</option><option>Bandeau</option><option>Chapitre</option></select>
               <input aria-label="Texte du nouveau titre" placeholder="Écris ton titre…" value={titleDraft} onChange={event=>setTitleDraft(event.target.value)} />
               <select aria-label="Style du nouveau titre" value={titleStyle} onChange={event => setTitleStyle(event.target.value as typeof titleStyle)}>
-                <option value="center">Centré</option>
-                <option value="lower-third">Bandeau en bas</option>
+                <option value="center">Titre d’ouverture</option>
+                <option value="lower-third">Bandeau joueur</option>
                 <option value="chapter">Titre de chapitre</option>
+                <option value="score">Carton de score</option>
+                <option value="credits">Générique</option>
               </select>
               <select aria-label="Placement du nouveau titre" value={titlePlacement} onChange={event=>setTitlePlacement(event.target.value as 'overlay'|'video')}><option value="overlay">Sur la vidéo</option><option value="video">Carton seul avant un clip</option></select>
               <select aria-label="Clip cible du titre" value={titleTarget} onChange={event=>setTitleTarget(event.target.value)}><option value="">{titlePlacement==='video'?'Avant le clip sélectionné / premier clip':'Au clip sélectionné / curseur'}</option>{items.map((item,index)=>item.item_type==='clip'?<option key={index} value={index}>{index+1} · {item.title}</option>:null)}</select>
@@ -3223,6 +3309,13 @@ export default function MontageStudio({
                       <button className="danger mini" onClick={()=>updateSelected({annotations:selected.annotations.filter((_,i)=>i!==drawingIndex)})}>×</button>
                     </div>
                   ))}
+                  {selectedDrawingId && <div className="mp-inspector-tools" aria-label="Déplacer le dessin sélectionné">
+                    {([["←",-12,0],["→",12,0],["↑",0,-12],["↓",0,12]] as const).map(([label,x,y]) =>
+                      <button key={label} type="button" onClick={() => updateSelected({annotations:selected.annotations.map(drawing => drawing.id !== selectedDrawingId ? drawing : {
+                        ...drawing,x1:drawing.x1+x,y1:drawing.y1+y,x2:drawing.x2+x,y2:drawing.y2+y,
+                        points:drawing.points?.map(point => ({x:point.x+x,y:point.y+y})),
+                      })})}>{label}</button>)}
+                  </div>}
                   <small>Début et fin sont exprimés dans le temps source du clip. Tu peux donc faire apparaître puis disparaître chaque annotation exactement au bon moment.</small>
                 </div>}
               </>}
@@ -3335,6 +3428,8 @@ export default function MontageStudio({
                     <div className="mp-lane-body" data-track={track} onDragOver={event=>event.preventDefault()} onDrop={event=>dropOnTrack(event,track)}>
                       {items.map((item,index)=>montageTrack(item)===track && <button key={`${item.action_id}:${index}`} data-item-index={index} title={`${item.title} · ${formatClipTime(itemDuration(item))}${item.action?' · '+actionSub(item.action,matchMap):''}`} className={`mp-story-card type-${item.item_type} ${selectedIndex===index?'selected':''}`} style={{left:timelineStartOf(item,index)*timelineScale,width:Math.max(2,itemDuration(item)*timelineScale),top:track==='overlay'?(overlaySlots.get(index) || 0)*34+3:3}} onClick={()=>selectTimelineItem(index)} draggable onDragStart={event=>event.dataTransfer.setData('text/mybasket-story-index',String(index))} onDragOver={event=>event.preventDefault()} onDrop={event=>dropOnTrack(event,track,track==='video'?index:undefined)}>
                         {track==='video' && <div className="mp-story-visual">{item.item_type==='clip'?<ClipThumbnail paused={montagePlaying || clipPreviewPlaying} src={actionVideoUrl(item.action,matchMap)} time={item.clip_start}/>:<span>{item.title}</span>}</div>}
+                        {item.waveform?.length ? <span className="mp-waveform" aria-hidden="true">{item.waveform.map((value,i) =>
+                          <i key={i} style={{height:`${Math.max(8,value*100)}%`}} />)}</span> : null}
                         <strong className="mp-story-title">{item.linkedClipId ? "↳ " : ""}{item.title || item.item_type}</strong>
                         <small>{formatClipTime(itemDuration(item))}</small>
                         {item.item_type === "clip" && selectedIndex === index && (["start", "end"] as const).map(edge => (

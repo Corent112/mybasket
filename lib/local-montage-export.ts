@@ -1,8 +1,9 @@
+import { tacticalDrawingPath } from "./montage/drawing-path";
 import { transitionProgress, type MontageTransition } from "./montage/transition";
 
 export type ExportAnnotation = {
   id?: string;
-  kind: "arrow" | "line" | "circle" | "zone" | "freehand" | "text" | "tracker" | "player" | "defender" | "ball" | "cone" | "screen";
+  kind: "arrow" | "line" | "circle" | "zone" | "freehand" | "text" | "tracker" | "curve" | "pass" | "dribble" | "halo" | "player" | "defender" | "ball" | "cone" | "screen";
   x1: number;
   y1: number;
   x2: number;
@@ -83,7 +84,9 @@ const waitFor = (target: EventTarget, event: string) =>
   new Promise<void>((resolve, reject) => {
     const ok = () => { cleanup(); resolve(); };
     const bad = () => { cleanup(); reject(new Error(`Erreur média pendant ${event}.`)); };
+    const timeout = setTimeout(bad, 10000);
     const cleanup = () => {
+      clearTimeout(timeout);
       target.removeEventListener(event, ok);
       target.removeEventListener("error", bad);
     };
@@ -140,10 +143,11 @@ const drawAnnotation = (
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  if (annotation.kind === "circle") {
+  if (annotation.kind === "circle" || annotation.kind === "halo") {
     const radius = Math.hypot(x2 - x1, y2 - y1);
     ctx.beginPath();
     ctx.arc(x1, y1, radius, 0, Math.PI * 2);
+    if (annotation.kind === "halo") { ctx.save();ctx.globalAlpha = .25;ctx.fill();ctx.restore(); }
     ctx.stroke();
   } else if (annotation.kind === "zone") {
     ctx.save();
@@ -174,6 +178,10 @@ const drawAnnotation = (
     ctx.beginPath();
     ctx.arc(x, y, 5 * ((sx + sy) / 2), 0, Math.PI * 2);
     ctx.fill();
+  } else if (["curve","pass","dribble"].includes(annotation.kind)) {
+    if (annotation.kind === "pass") ctx.setLineDash([12,8]);
+    ctx.stroke(new Path2D(tacticalDrawingPath(annotation.kind,{x1,y1,x2,y2})));
+    if (annotation.kind === "curve") drawArrowHead(ctx,(x1+x2)/2-(y2-y1)/3,(y1+y2)/2+(x2-x1)/3,x2,y2,Math.max(18,width*5));
   } else {
     ctx.beginPath();
     ctx.moveTo(x1, y1);
@@ -311,7 +319,14 @@ export const exportTimelineLocally = async (
   recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
   const stopped = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
   await audioContext.resume();
-  recorder.start(500);
+  const startRecording = () => {
+    if (recorder.state === "inactive") recorder.start(500);
+    else if (recorder.state === "paused") recorder.resume();
+  };
+  const pauseRecording = () => {
+    if (recorder.state === "recording") recorder.pause();
+    for (const { element } of soundTracks) element.pause();
+  };
 
   const imageCache = new Map<string, HTMLImageElement>();
   const total = sources.reduce((sum, source) => {
@@ -354,6 +369,7 @@ export const exportTimelineLocally = async (
       if (source.type === "card") {
         video.pause();
         const duration=Math.max(.1,Number(source.duration ?? 4));
+        startRecording();
         const started=performance.now();
         while((performance.now()-started)/1000<duration) {
           const elapsed=(performance.now()-started)/1000;
@@ -364,6 +380,7 @@ export const exportTimelineLocally = async (
           onProgress?.(clamp((renderedTimeline+elapsed)/total*100,0,100));
           await sleep(1000/30);
         }
+        pauseRecording();
         capturePrevious();
         renderedTimeline+=duration;
         continue;
@@ -393,6 +410,7 @@ export const exportTimelineLocally = async (
 
         if (source.type === "freeze") {
           video.pause();
+          startRecording();
           const started = performance.now();
           while ((performance.now() - started) / 1000 < segmentDuration) {
             const elapsed = (performance.now() - started) / 1000;
@@ -405,7 +423,8 @@ export const exportTimelineLocally = async (
           }
         } else {
           await video.play();
-          await new Promise<void>((resolve) => {
+          startRecording();
+          await new Promise<void>((resolve, reject) => {
             const tick = async () => {
               const localSource = Math.max(0, video.currentTime - sourceStart);
               const elapsed = localSource / rate;
@@ -420,18 +439,18 @@ export const exportTimelineLocally = async (
                 resolve();
                 return;
               }
-              requestAnimationFrame(() => { void tick(); });
+              requestAnimationFrame(() => { void tick().catch(reject); });
             };
-            void tick();
+            void tick().catch(reject);
           });
         }
+        pauseRecording();
         capturePrevious();
         renderedTimeline += segmentDuration;
       }
     }
   } finally {
-    recorder.stop();
-    await stopped;
+    if (recorder.state !== "inactive") { recorder.stop(); await stopped; }
     stream.getTracks().forEach((track) => track.stop());
     soundTracks.forEach(({ element }) => { element.pause(); element.removeAttribute("src"); element.load(); });
     await audioContext.close();
@@ -441,10 +460,13 @@ export const exportTimelineLocally = async (
   }
 
   onProgress?.(100);
-  const extension = mimeType.startsWith("video/mp4") ? "mp4" : "webm";
-  const blob = new Blob(chunks, { type: mimeType });
-  const file = new File([blob], `${fileName}.${extension}`, { type: mimeType });
-  return { blob, file, mimeType, extension };
+  const bytes = new Blob(chunks);
+  const header = new Uint8Array(await bytes.slice(0,12).arrayBuffer());
+  const extension = String.fromCharCode(...header.slice(4,8)) === "ftyp" ? "mp4" : "webm";
+  const actualMimeType = extension === "mp4" ? "video/mp4" : "video/webm";
+  const blob = new Blob([bytes], { type:actualMimeType });
+  const file = new File([blob], `${fileName}.${extension}`, { type:actualMimeType });
+  return { blob, file, mimeType:actualMimeType, extension };
 };
 
 // Compatibilité avec les anciens appels du Lot 1/2.
