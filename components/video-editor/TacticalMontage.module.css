@@ -2,8 +2,8 @@
   --wine: #6b1a2c;
   --gold: #d4a24c;
   --line: #45434b;
-  --ink: #f7f4f2;
-  color: #f7f4f2;
+  --ink: #f3f2f4;
+  color: #f3f2f4;
   background: #111116;
   color-scheme: dark;
 }
@@ -21,25 +21,25 @@
 .workspace.workspace :global(.mp-timeline-lane),
 .workspace.workspace :global(.mp-lane-label),
 .workspace.workspace :global(.mp-clip-collections),
-.workspace.workspace :global(.mp-tool-tabs) { background:#1d1c23; color:#f7f4f2; }
+.workspace.workspace :global(.mp-tool-tabs) { background:#1c1e22; color:#f3f2f4; }
 .workspace.workspace :global(.mp-match-source-status),
 .workspace.workspace :global(.mp-match-clip),
 .workspace.workspace :global(.mp-timeline-lane .mp-story-card),
 .workspace.workspace :global(.mp-inspector-form),
-.workspace.workspace :global(.mp-source-card footer button) { background:#292730; color:#f7f4f2; }
+.workspace.workspace :global(.mp-source-card footer button) { background:#292730; color:#f3f2f4; }
 .workspace.workspace :is(button,input,select,textarea),
 .workspace.workspace :global(.mp-project-name input),
 .workspace.workspace :global(.mp-player-bar button),
 .workspace.workspace :global(.mp-player-bar select),
 .workspace.workspace :global(.mp-header-actions > button),
 .workspace.workspace :global(.mp-guide button),
-.workspace.workspace :global(.mp-tools button) { color:#f7f4f2; background:#282730; border-color:#514e58; }
+.workspace.workspace :global(.mp-tools button) { color:#f3f2f4; background:#25272c; border-color:#514e58; }
 .workspace.workspace :global(.mp-accent),
 .workspace.workspace :global(.mp-header-actions .gold),
 .workspace.workspace :global([aria-selected=true]) { background:#d4a24c; color:#171218; }
 .workspace.workspace small,
 .workspace.workspace :global(.mp-match-copy small),
-.workspace.workspace :global(.mp-stage-empty) { color:#d5cdd7; }
+.workspace.workspace :global(.mp-stage-empty) { color:#bcbac3; }
 .workspace.workspace :global(.mp-match-source strong),
 .workspace.workspace :global(.mp-detail-title strong) { color:#e8c378; }
 .workspace.workspace :global(.mp-story-card.selected) { outline:2px solid #d4a24c; outline-offset:-2px; }
@@ -61,7 +61,7 @@
   position:absolute; top:4px; min-height:24px; overflow:hidden; white-space:nowrap; text-align:left;
   background:#6b1a2c; border:1px solid #a95066; border-radius:5px; font-size:11px;
 }
-.workspace.workspace :global(.mp-compare) { display:grid; gap:10px; padding:12px; background:#282730; border-radius:8px; }
+.workspace.workspace :global(.mp-compare) { display:grid; gap:10px; padding:12px; background:#25272c; border-radius:8px; }
 .workspace.workspace :global(.mp-compare header) { display:flex; justify-content:space-between; align-items:center; }
 .workspace.workspace :global(.mp-compare h2) { font-size:1.05rem; margin:0; }
 .workspace.workspace :global(.mp-compare-videos) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
@@ -97,7 +97,7 @@
 .workspace.workspace :global(.mp-waveform) { display:flex; align-items:center; gap:1px; position:absolute; inset:3px; pointer-events:none; opacity:.65; }
 .workspace.workspace :global(.mp-waveform i) { background:#bd9cda; flex:1; min-width:1px; }
 
-.workspace.workspace :global(.mp-block-title) { margin:0 0 12px; font-size:1.08rem; line-height:1.25; color:#f7f4f2; }
+.workspace.workspace :global(.mp-block-title) { margin:0 0 12px; font-size:1.08rem; line-height:1.25; color:#f3f2f4; }
 .workspace.workspace :global(.mp-export-main) { background:#d4a24c; color:#1e151a; border-color:#d4a24c; }
 .workspace.workspace :global(.mp-project-name input) { color:#f6cb83; background:#52202e; border-color:#8f4e5e; }
 .workspace.workspace :global(.mp-save-pill) { color:#ebcbd2; }
@@ -124,14 +124,14 @@
 .workspace.workspace :global(.mp-inspector-thumb) { display:block; width:73px; aspect-ratio:16/9; flex:none; border-radius:5px; overflow:hidden; background:#151418; }
 .workspace.workspace :global(.mp-tactical-actions > button),
 .workspace.workspace :global(.mp-tactical-actions > details) { border:1px solid #59515d; border-radius:7px; }
-.workspace.workspace :global(.mp-tactical-actions > details) { padding:7px; background:#282730; }
+.workspace.workspace :global(.mp-tactical-actions > details) { padding:7px; background:#25272c; }
 .workspace.workspace :global(.mp-tactical-actions summary) { cursor:pointer; }
 .workspace.workspace :global(.mp-tactical-actions > button.mp-accent) { background:#d4a24c; color:#191218; border-color:#d4a24c; font-weight:750; }
 .workspace.workspace :global(.mp-inspector-options) { border-top:1px solid #4f4650; margin-top:10px; padding-top:9px; }
-.workspace.workspace :global(.mp-inspector-options summary) { cursor:pointer; color:#d5cdd7; padding-bottom:7px; }
+.workspace.workspace :global(.mp-inspector-options summary) { cursor:pointer; color:#bcbac3; padding-bottom:7px; }
 .workspace.workspace :global(.mp-inspector-options textarea) { width:100%; min-height:65px; }
 .workspace.workspace :global(.mp-timeline-head),
-.workspace.workspace :global(.mp-story-toolbar) { background:#25232b; color:#f7f4f2; border-color:#48414b; }
+.workspace.workspace :global(.mp-story-toolbar) { background:#25232b; color:#f3f2f4; border-color:#48414b; }
 .workspace.workspace :global(.mp-time-ruler) { color:#e4dae5; }
 .workspace.workspace :global(.mp-timeline-lane.track-overlay .mp-story-card) { background:#6b1a2c; border-color:#a95066; }
 .workspace.workspace :global(.mp-timeline-lane.track-audio .mp-story-card) { background:#31293c; border-color:#856e94; }
@@ -145,4 +145,98 @@
   .workspace.workspace :global(.mp-match-clips),
   .workspace.workspace :global(.mp-library) { height:clamp(390px, 57vh, 640px); }
   .workspace.workspace :global(.mp-stage) { width:min(100%, calc((clamp(390px,57vh,640px) - 108px) * 1.7778)); }
+}
+
+/* Keep the player and clip controls visually distinct from the timeline. */
+.workspace.workspace {
+  --line: #363840;
+  --muted: #bcbac3;
+  background: #141519;
+}
+.workspace.workspace :global(.mp-header) {
+  background: #202126;
+  border-bottom: 1px solid var(--line);
+}
+.workspace.workspace :global(.mp-project-name input) {
+  color: inherit;
+  background: transparent;
+  border-color: transparent;
+}
+.workspace.workspace :global(.mp-save-pill) { color: var(--muted); }
+.workspace.workspace :global(.mp-header-actions .gold) {
+  background: transparent;
+  color: inherit;
+  border-color: var(--line);
+}
+.workspace.workspace :global(.mp-header-actions .mp-export-main) {
+  background: var(--gold);
+  color: #171218;
+  border-color: var(--gold);
+}
+.workspace.workspace :global(.mp-library),
+.workspace.workspace :global(.mp-match-clips),
+.workspace.workspace :global(.mp-center),
+.workspace.workspace :global(.mp-inspector),
+.workspace.workspace :global(.mp-storyboard) {
+  border-radius: 6px;
+  box-shadow: none;
+}
+.workspace.workspace :global(.mp-match-shortcuts button) {
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding-block: 9px;
+}
+.workspace.workspace :global(.mp-match-shortcuts button[aria-pressed=true]) {
+  background: transparent;
+  border-color: var(--gold);
+  color: inherit;
+}
+.workspace.workspace :global(.mp-match-clip:not([data-active=true])) {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--line);
+}
+.workspace.workspace :global(.mp-match-clip[data-active=true]) { box-shadow: none; }
+.workspace.workspace :global(.mp-inspector-card) {
+  background: transparent;
+  border: 0;
+  padding-inline: 0;
+}
+.workspace.workspace :global(.mp-tactical-actions > button),
+.workspace.workspace :global(.mp-tactical-actions > details) {
+  background: transparent;
+  border-color: transparent;
+  border-bottom-color: var(--line);
+  border-radius: 0;
+  padding-block: 10px;
+}
+.workspace.workspace :global(.mp-tactical-actions > button.mp-accent) {
+  background: transparent;
+  color: var(--gold);
+  border-color: var(--gold);
+  border-radius: 5px;
+}
+.workspace.workspace :global(.mp-time input) { accent-color: var(--gold); }
+.workspace.workspace :global(.mp-timeline-playhead) { border-left-width: 1px; }
+.workspace.workspace :global(.mp-time-ruler span),
+.workspace.workspace :global(.mp-lane-label),
+.workspace.workspace :global(.mp-timeline-lane) { border-color: var(--line); }
+.workspace.workspace :global(.mp-timeline-lane .mp-story-title) {
+  font-size: 11px;
+  line-height: 1.2;
+}
+.workspace.workspace :is(button,input,select,textarea):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+@media (min-width:1050px) {
+  .workspace.workspace :global(.mp-grid) {
+    grid-template-columns: minmax(265px, .9fr) minmax(0, 2.4fr) minmax(220px, .82fr);
+  }
+  .workspace.workspace :global(.mp-stage) {
+    width: min(100%, calc((clamp(390px, 57vh, 640px) - 86px) * 1.7778));
+    border-radius: 4px;
+  }
 }
