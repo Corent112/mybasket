@@ -942,67 +942,77 @@ export default function MontageStudio({
 
   const splitSelectedClip = () => {
     if (!selected || selected.item_type !== "clip") return;
-    const current = numberValue(videoRef.current?.currentTime ?? selected.clip_start);
-    if (current <= selected.clip_start + 0.05 || current >= selected.clip_end - 0.05) { flash("Place la tête de lecture à l’intérieur du clip."); return; }
+    if ((selected.repeatCount ?? 1) > 1) {
+      flash("Ramène la répétition à 1 avant de scinder ce clip.");
+      return;
+    }
+    const start = timelineStartOf(selected, selectedIndex);
+    const rate = clamp(selected.playbackRate ?? 1, .25, 4);
+    const current = selected.clip_start + (playhead - start) * rate;
+    if (current <= selected.clip_start + .1 || current >= selected.clip_end - .1) {
+      flash("Place la tête de lecture à l’intérieur du clip.");
+      return;
+    }
     const first = { ...selected, clip_end: current };
-    const second: MontageItem = { ...selected, id: undefined, clip_start: current, timeline_start: timelineStartOf(selected, selectedIndex) + (current-selected.clip_start), annotations: selected.annotations.map(a=>({...a,id:uid()})) };
-    setItems((rows)=>{ const next=[...rows]; next.splice(selectedIndex,1,first,second); return next.map((row,index)=>({...row,sort_order:index})); });
-    setSelectedIndex(selectedIndex+1);
+    const second: MontageItem = {
+      ...selected, id: undefined, clip_start: current, timeline_start: playhead,
+      annotations: selected.annotations.map(annotation => ({ ...annotation, id: uid() })),
+    };
+    setItems(rows => {
+      const next = [...rows];
+      next.splice(selectedIndex, 1, first, second);
+      return next;
+    });
+    setMontagePlaying(false);
+    setClipPreviewIndex(null);
+    setSelectedIndex(selectedIndex + 1);
     flash("Clip scindé ✓");
   };
 
 
-  const beginTimelineTrim = (
-    event: import("react").PointerEvent<HTMLSpanElement>,
-    itemIndex: number,
-    edge: "start" | "end",
-  ) => {
+  const beginTimelineTrim = (event: React.PointerEvent<HTMLSpanElement>, index: number, edge: "start" | "end") => {
+    const item = items[index];
+    if (event.button !== 0 || item?.item_type !== "clip") return;
     event.preventDefault();
     event.stopPropagation();
+    selectTimelineItem(index);
 
-    const item = items[itemIndex];
-    if (!item || item.item_type !== "clip") return;
+    const handle = event.currentTarget;
+    const origin = event.clientX;
+    const pointer = event.pointerId;
+    const source = actionVideoUrl(item.action, matchMap);
+    const rate = clamp(item.playbackRate ?? 1, .25, 4);
+    const repetitions = Math.max(1, Math.round(item.repeatCount ?? 1));
+    let value = edge === "start" ? item.clip_start : item.clip_end;
+    handle.setPointerCapture(pointer);
 
-    const originX = event.clientX;
-    const originStart = item.clip_start;
-    const originEnd = item.clip_end;
-    const actionStart = item.action ? clipStart(item.action) : 0;
-    const actionEnd = item.action ? clipEnd(item.action) : Number.POSITIVE_INFINITY;
-    const pxPerSecond = 45 * timelineZoom;
-
-    const onMove = (moveEvent: PointerEvent) => {
-      const delta = (moveEvent.clientX - originX) / Math.max(1, pxPerSecond);
-
-      setItems((current) =>
-        current.map((row, index) => {
-          if (index !== itemIndex) return row;
-
-          if (edge === "start") {
-            const nextStart = clamp(
-              originStart + delta,
-              actionStart,
-              Math.min(originEnd - 0.1, actionEnd),
-            );
-            return { ...row, clip_start: nextStart };
-          }
-
-          const nextEnd = clamp(
-            originEnd + delta,
-            Math.max(originStart + 0.1, actionStart + 0.1),
-            actionEnd,
-          );
-          return { ...row, clip_end: nextEnd };
-        }),
-      );
+    const move = (drag: PointerEvent) => {
+      if (drag.pointerId !== pointer) return;
+      const video = videoRef.current;
+      const mediaReady = video && video.getAttribute("src") === source && Number.isFinite(video.duration);
+      const maximum = mediaReady ? video.duration : item.clip_end;
+      const delta = (drag.clientX - origin) / timelineScale * rate / repetitions;
+      value = edge === "start"
+        ? clamp(item.clip_start + delta, 0, Math.max(0, item.clip_end - .1))
+        : clamp(item.clip_end + delta, item.clip_start + .1, Math.max(item.clip_start + .1, maximum));
+      if (mediaReady) video.currentTime = value;
     };
-
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
+    const cleanup = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", finish);
+      handle.removeEventListener("lostpointercapture", cleanup);
     };
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
+    const finish = (up: PointerEvent) => {
+      if (up.pointerId !== pointer) return;
+      cleanup();
+      setItems(rows => rows.map((row, i) => i !== index || row !== item ? row : {
+        ...row,
+        ...(edge === "start" ? { clip_start: value } : { clip_end: value }),
+      }));
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", finish);
+    handle.addEventListener("lostpointercapture", cleanup);
   };
 
   const insertionIndex = () =>
@@ -1385,13 +1395,6 @@ export default function MontageStudio({
     setItems(historyRef.current[historyIndexRef.current].map(row=>({...row,annotations:row.annotations.map(a=>({...a}))})));
   }, []);
 
-  useEffect(() => {
-    const onKey=(event:KeyboardEvent)=>{
-      const el=event.target as HTMLElement | null; if(el && ["INPUT","TEXTAREA","SELECT"].includes(el.tagName)) return;
-      if((event.metaKey||event.ctrlKey) && event.key.toLowerCase()==="z"){ event.preventDefault(); event.shiftKey ? redoEdit() : undoEdit(); }
-    };
-    window.addEventListener("keydown",onKey); return()=>window.removeEventListener("keydown",onKey);
-  }, [redoEdit, undoEdit]);
 
   useEffect(() => {
     if (!hydratedRef.current || !teamId || !editorReady || !draftIsReady || recoveryDraft || saving) return;
@@ -2230,6 +2233,76 @@ export default function MontageStudio({
     setPlayhead(ordered[to].timeline_start ?? 0);
   }
 
+  const clipClipboard = useRef<MontageItem | null>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (event.defaultPrevented || event.isComposing || event.altKey || shareOpen ||
+        (target instanceof HTMLElement && (target.isContentEditable || target.closest("input,textarea,select,dialog")))) return;
+
+      const key = event.key.toLowerCase();
+      if (event.metaKey || event.ctrlKey) {
+        if (event.repeat || (event.shiftKey && key !== "z")) return;
+        if (key === "z") {
+          event.preventDefault();
+          event.shiftKey ? redoEdit() : undoEdit();
+        } else if (clipPreviewIndex == null && key === "v" && clipClipboard.current) {
+          event.preventDefault();
+          const source = clipClipboard.current;
+          const index = montageTrack(source) === "video"
+            ? items.findIndex((item, i) => montageTrack(item) === "video" && timelineStartOf(item, i) >= playhead - .001)
+            : -1;
+          const destination = index < 0 ? items.length : index;
+          const copy: MontageItem = {
+            ...source,
+            id: undefined,
+            action_id: source.item_type === "clip" ? source.action_id : `${source.item_type}:${uid()}`,
+            annotations: source.annotations.map(annotation => ({ ...annotation, id: uid() })),
+            timeline_start: playhead,
+          };
+          const next = [...items];
+          next.splice(destination, 0, copy);
+          const ordered = enforceTimelineSequence(next);
+          setItems(ordered);
+          setSelectedIndex(destination);
+          setPlayhead(ordered[destination].timeline_start ?? 0);
+          setMontagePlaying(false);
+        } else if (clipPreviewIndex == null && selected && ["b", "c", "d", "x"].includes(key)) {
+          if (key === "b" && selected.item_type !== "clip") return;
+          event.preventDefault();
+          if (key === "b") splitSelectedClip();
+          if (key === "d") duplicateSelected();
+          if (key === "c" || key === "x") {
+            clipClipboard.current = selected;
+            if (key === "x") {
+              setMontagePlaying(false);
+              removeItem(selectedIndex);
+            }
+            flash(key === "x" ? "Élément coupé" : "Élément copié");
+          }
+        }
+        return;
+      }
+
+      if (clipPreviewIndex != null || !items.length ||
+        (target instanceof HTMLElement && target.closest("button,a,video") && !target.closest(".mp-story-card"))) return;
+      if (event.code === "Space" && !event.repeat) {
+        event.preventDefault();
+        if (playhead >= totalDuration) setPlayhead(0);
+        setMontagePlaying(!montagePlaying);
+      } else if (key === "arrowleft" || key === "arrowright") {
+        event.preventDefault();
+        setMontagePlaying(false);
+        const next = clamp(playhead + (key === "arrowleft" ? -1 : 1) / 30, 0, totalDuration);
+        const entry = filmItems.find(({ item, index }) => next >= timelineStartOf(item, index) && next < timelineStartOf(item, index) + itemDuration(item));
+        if (entry) setSelectedIndex(entry.index);
+        setPlayhead(next);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   return (
     <div className={`montage-pro ${embedded ? "embedded" : ""}`} data-advanced={advancedView}>
       <header className="mp-header">
@@ -2952,6 +3025,11 @@ export default function MontageStudio({
                         {track==='video' && <div className="mp-story-visual">{item.item_type==='clip'?<ClipThumbnail paused={montagePlaying || clipPreviewPlaying} src={actionVideoUrl(item.action,matchMap)} time={item.clip_start}/>:<span>{item.title}</span>}</div>}
                         <strong className="mp-story-title">{item.title || item.item_type}</strong>
                         <small>{formatClipTime(itemDuration(item))}</small>
+                        {item.item_type === "clip" && selectedIndex === index && (["start", "end"] as const).map(edge => (
+                          <span key={edge} className={`mp-trim-handle edge-${edge}`} title={edge === "start" ? "Ajuster le début" : "Ajuster la fin"}
+                            draggable={false} onDragStart={event => event.preventDefault()} onClick={event => event.stopPropagation()}
+                            onPointerDown={event => beginTimelineTrim(event, index, edge)} />
+                        ))}
                         <b onClick={event=>{event.stopPropagation();removeItem(index);}}>×</b>
                       </button>)}
                       {!items.some(item=>montageTrack(item)===track) && <span className="mp-lane-hint">{track==='overlay'?'Glisse un titre ici pour le superposer à la vidéo':track==='video'?'Glisse tes clips ici · un carton placé ici apparaît seul':'Piste audio'}</span>}
@@ -2969,7 +3047,7 @@ export default function MontageStudio({
               <button onClick={() => addDesignItem("text")}>Ⅱ Pause / texte</button>
               <button onClick={() => audioInputRef.current?.click()}>♫ Audio</button>
               <button disabled={!selected} onClick={() => setToolTab('transitions')}>⌁ Transition</button>
-              <div className="mp-zoom"><span>Zoom</span><input type="range" min="0.5" max="3" step="0.25" value={timelineZoom} onChange={(e)=>setTimelineZoom(numberValue(e.target.value))}/></div>
+              <div className="mp-zoom"><span>Zoom</span><input aria-label="Zoom de la timeline" type="range" min="0.5" max="8" step="0.25" value={timelineZoom} onChange={(e)=>setTimelineZoom(numberValue(e.target.value))}/></div>
             </div>
           </>}
           </div>
@@ -3072,6 +3150,9 @@ export default function MontageStudio({
         .mp-title-composer select{max-width:240px;font-size:11px;min-width:0}
         .mp-timeline-scroll{overflow:auto;max-height:240px;border-top:1px solid var(--line)}.mp-timeline-content{position:relative;min-width:100%}.mp-time-ruler{height:24px;position:relative;margin-left:78px;font-size:9px;color:#777;cursor:crosshair}.mp-time-ruler span{position:absolute;top:5px;border-left:1px solid #ddd;padding-left:3px;height:19px}
         .mp-timeline-lane{position:relative;border-top:1px solid #ececf0;background:#fafafa;min-width:100%}.mp-lane-label{position:sticky;left:0;width:78px;height:100%;display:flex;align-items:center;padding:6px;background:#f4f4f6;border-right:1px solid #ddd;z-index:4;font-size:10px;line-height:1.3}.mp-lane-body{position:absolute;left:78px;right:0;top:0;bottom:0}.mp-lane-hint{position:absolute;top:8px;left:10px;font-size:10px;color:#999;pointer-events:none;white-space:nowrap}.mp-timeline-playhead{position:absolute;top:0;bottom:0;border-left:2px solid var(--wine);pointer-events:none;z-index:3}
+        .mp-trim-handle{position:absolute;top:0;bottom:0;width:min(9px,35%);background:var(--wine);cursor:ew-resize;touch-action:none;z-index:2}
+        .mp-trim-handle.edge-start{left:0}.mp-trim-handle.edge-end{right:0}
+        .mp-timeline-lane .mp-story-card.selected.type-clip>b{right:10px}
         .mp-timeline-lane .mp-story-card{position:absolute;min-width:0!important;max-width:none!important;margin:0;padding:2px;border-radius:4px;height:28px;overflow:hidden;display:block}.mp-timeline-lane.track-video .mp-story-card{height:58px;background:#e5edf3}.mp-timeline-lane.track-overlay .mp-story-card{background:#eee2f5;border-color:#d4b8e3}.mp-timeline-lane.track-audio .mp-story-card{height:24px;background:#deefe5;border-color:#a4ceb8}.mp-timeline-lane .mp-story-visual{height:25px;border-radius:2px}.mp-timeline-lane .mp-story-title{font-size:9px;margin:1px 0 0;line-height:11px}.mp-timeline-lane small{font-size:8px;line-height:9px;display:block}.mp-timeline-lane .mp-story-card>b{display:none;width:14px;height:14px;right:1px;top:1px;font-size:11px}.mp-timeline-lane .mp-story-card:is(:hover,.selected)>b{display:grid}
 
       `}</style>
