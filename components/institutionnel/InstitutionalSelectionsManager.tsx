@@ -96,6 +96,7 @@ export default function InstitutionalSelectionsManager({
   onOpenDetection,
 }: Props) {
   const [rows, setRows] = useState<Selection[]>([]);
+  const [canManageSelections, setCanManageSelections] = useState(false);
   const [baseSeason,setBaseSeason]=useState<string|undefined>();
   const [allPlayers, setAllPlayers] = useState<InstitutionalPlayer[]>([]);
   const [secondaryTeams, setSecondaryTeams] = useState<SecondaryTeam[]>([]);
@@ -194,6 +195,7 @@ export default function InstitutionalSelectionsManager({
     }
 
     setRows(selectionJson.selections || []);
+    setCanManageSelections(selectionJson.canManageSelections === true);
     setBaseSeason(playerJson.seasonLabel);
     setAllPlayers((playerJson.players || []).map((player:InstitutionalPlayer)=>withPlayerCategory(player,current?.season_label||playerJson.seasonLabel)));
     setSecondaryTeams(
@@ -206,6 +208,34 @@ export default function InstitutionalSelectionsManager({
   useEffect(() => {
     void load();
   }, [structureId]);
+
+  async function archiveSelection() {
+    if (!current || busy || !canManageSelections) return;
+    const { id, name, season_label: season } = current;
+    const label = season ? `${name} · ${season}` : name;
+    if (!window.confirm(`Supprimer « ${label} » de la liste des sélections ?
+
+La sélection sera archivée. Ses fiches joueurs, ses matchs et son historique seront conservés.`)) return;
+
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/institutionnel/sport/selections", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ structureId, selectionId: id, action: "archive_selection" }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Archivage impossible.");
+      setRows(previous => previous.filter(row => row.id !== id));
+      setOpened(previous => previous === id ? "" : previous);
+      setMessage(`« ${label} » a été archivée.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Archivage impossible. Réessaie.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function editSelection() {
     if (!current) return;
@@ -487,6 +517,7 @@ export default function InstitutionalSelectionsManager({
             <div className="detailActions">
               <button type="button" className="primary" disabled={busy||!current.players?.length} onClick={()=>{setDocScope("all");setDetailTab("documents");setDocAction(null);}}>Créer une action</button>
               <button type="button" disabled={busy} onClick={editSelection}>Modifier les informations</button>
+              {canManageSelections && <button type="button" className="archiveSelection" disabled={busy} onClick={() => void archiveSelection()}>Supprimer la sélection</button>}
               <button className="primary" onClick={()=>setDetailTab("training")}>Créer un événement avec cet effectif</button>
               <button className="primary" onClick={()=>onOpenBase?onOpenBase():window.location.assign(`/institutionnel/${structureId}?tab=Joueurs`)}>Ajouter un joueur dans la base</button>
               <div className="teamActions">{onPrepareSelection&&<button type="button" className="primary" onClick={()=>onPrepareSelection(current.preparation_target_id||current.id)}>Préparer les détections & entraînements</button>}{current.in_my_teams ? <a href={`/equipes/${current.team_id}`}>Ouvrir dans Mes équipes →</a> : <button type="button" disabled={busy} onClick={()=>void publishTeam(current)}>Ajouter à Mes équipes</button>}</div>
@@ -793,6 +824,7 @@ export default function InstitutionalSelectionsManager({
         .selectionCard.on{border-color:#6b1a2c;box-shadow:inset 0 0 0 1px #6b1a2c;background:#fff8fa}
         .detail{display:grid;gap:12px;border-top:1px solid #eadfd8;padding-top:14px}
         .detailActions{display:flex;gap:7px;flex-wrap:wrap}
+        .detailActions .archiveSelection{color:#a32d49;background:white;border:1px solid #dfbdc7}
         .detailActions a{border-radius:9px;background:#fff;color:#6b1a2c;border:1px solid #d9cbc5;text-decoration:none;font-weight:900;padding:9px 12px}
         .featureStrip{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
         .featureStrip span{border:1px solid #eadfd8;border-radius:10px;padding:9px;background:#fff;color:#796a64;font-size:.67rem}

@@ -90,6 +90,7 @@ export async function GET(req: Request) {
   const targetByTeam=new Map((capacities.data||[]).map((team:any)=>[team.id,team.metadata?.institutionPreparationTargetId||null]));
   const capByTeam=new Map((capacities.data||[]).map((team:any)=>[team.id,Number(team.metadata?.institutionSelectionMaxPlayers)===10?10:12]));
   return NextResponse.json({
+    canManageSelections: canManageSport(ctx.member),
     selections: (selections || []).map((selection: any) => ({
       ...selection,
       group_type:(capacities.data||[]).find((team:any)=>team.id===selection.team_id)?.metadata?.institutionGroupType==="pole"?"pole":"selection",
@@ -128,6 +129,24 @@ export async function POST(req: Request) {
 
   if (!canManageSport(ctx.member)) {
     return NextResponse.json({ error: "Droits insuffisants" }, { status: 403 });
+  }
+
+  if (body.action === "archive_selection") {
+    const selectionId = typeof body.selectionId === "string" ? body.selectionId.trim() : "";
+    if (!selectionId) {
+      return NextResponse.json({ error: "Sélection manquante." }, { status: 400 });
+    }
+    const { data, error } = await ctx.admin
+      .from("institutional_selections")
+      .update({ status: "archived" })
+      .eq("structure_id", structureId)
+      .eq("id", selectionId)
+      .select("id")
+      .maybeSingle();
+
+    if (error) return NextResponse.json({ error: "Archivage impossible. Réessaie." }, { status: 400 });
+    if (!data) return NextResponse.json({ error: "Sélection introuvable dans cette institution." }, { status: 404 });
+    return NextResponse.json({ ok: true });
   }
 
   if (body.action === "publish_team") {
