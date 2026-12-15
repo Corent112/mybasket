@@ -2356,7 +2356,7 @@ export default function MontageStudio({
             <LocalMatchVideoButton
               key={libraryMatch.id}
               matchId={libraryMatch.id}
-              teamId={String(libraryMatch.team_id || teamId)}
+              teamId={teamId}
               directSelection
               sessionOnly
             />
