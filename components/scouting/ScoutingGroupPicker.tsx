@@ -15,6 +15,7 @@ export default function ScoutingGroupPicker({ groups, value, playerName, disable
   const [open, setOpen] = useState(false);
   const timer = useRef<number | null>(null);
   const longPressed = useRef(false);
+  const picker = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const firstOption = useRef<HTMLButtonElement>(null);
   const index = groups.findIndex(group => group.id === value);
@@ -26,7 +27,22 @@ export default function ScoutingGroupPicker({ groups, value, playerName, disable
   }
 
   useEffect(() => cancelPress, []);
-  useEffect(() => { if (open) firstOption.current?.focus(); }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    firstOption.current?.focus({ preventScroll: true });
+
+    // Safari can blur a focused button without moving focus to the clicked
+    // option. Keep the menu mounted until the option receives its click.
+    const closeOutside = (event: Event) => {
+      if (event.target instanceof Node && !picker.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside, true);
+    document.addEventListener("focusin", closeOutside);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside, true);
+      document.removeEventListener("focusin", closeOutside);
+    };
+  }, [open]);
 
   function choose(groupId: string) {
     setOpen(false);
@@ -34,10 +50,7 @@ export default function ScoutingGroupPicker({ groups, value, playerName, disable
     if (groupId !== value) onChange(groupId);
   }
 
-  return <div className={styles.cardGroupPicker}
-    onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-    }}
+  return <div ref={picker} className={styles.cardGroupPicker}
     onKeyDown={event => {
       if (event.key === "Escape" && open) {
         event.stopPropagation();
