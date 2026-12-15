@@ -1,0 +1,96 @@
+.workspace.workspace {
+  --wine: #6b1a2c;
+  --gold: #d4a24c;
+  --line: #45434b;
+  --ink: #f7f4f2;
+  color: #f7f4f2;
+  background: #111116;
+  color-scheme: dark;
+}
+.workspace.workspace :global(.mp-header) { background:#6b1a2c; color:#fff; }
+.workspace.workspace :global(.mp-guide),
+.workspace.workspace :global(.mp-workspace-nav),
+.workspace.workspace :global(.mp-library),
+.workspace.workspace :global(.mp-match-clips),
+.workspace.workspace :global(.mp-center),
+.workspace.workspace :global(.mp-inspector),
+.workspace.workspace :global(.mp-storyboard),
+.workspace.workspace :global(.mp-source-card),
+.workspace.workspace :global(.mp-film),
+.workspace.workspace :global(.mp-tools),
+.workspace.workspace :global(.mp-timeline-lane),
+.workspace.workspace :global(.mp-lane-label),
+.workspace.workspace :global(.mp-clip-collections),
+.workspace.workspace :global(.mp-tool-tabs) { background:#1d1c23; color:#f7f4f2; }
+.workspace.workspace :global(.mp-match-source-status),
+.workspace.workspace :global(.mp-match-clip),
+.workspace.workspace :global(.mp-timeline-lane .mp-story-card),
+.workspace.workspace :global(.mp-inspector-form),
+.workspace.workspace :global(.mp-source-card footer button) { background:#292730; color:#f7f4f2; }
+.workspace.workspace :is(button,input,select,textarea),
+.workspace.workspace :global(.mp-project-name input),
+.workspace.workspace :global(.mp-player-bar button),
+.workspace.workspace :global(.mp-player-bar select),
+.workspace.workspace :global(.mp-header-actions > button),
+.workspace.workspace :global(.mp-guide button),
+.workspace.workspace :global(.mp-tools button) { color:#f7f4f2; background:#282730; border-color:#514e58; }
+.workspace.workspace :global(.mp-accent),
+.workspace.workspace :global(.mp-header-actions .gold),
+.workspace.workspace :global([aria-selected=true]) { background:#d4a24c; color:#171218; }
+.workspace.workspace small,
+.workspace.workspace :global(.mp-match-copy small),
+.workspace.workspace :global(.mp-stage-empty) { color:#d5cdd7; }
+.workspace.workspace :global(.mp-match-source strong),
+.workspace.workspace :global(.mp-detail-title strong) { color:#e8c378; }
+.workspace.workspace :global(.mp-story-card.selected) { outline:2px solid #d4a24c; outline-offset:-2px; }
+.workspace.workspace :global(.mp-timeline-playhead),
+.workspace.workspace :global(.mp-trim-handle) { background:#d4a24c; border-color:#d4a24c; }
+.workspace.workspace :global(.mp-shared-cut) {
+  position:absolute; top:24px; transform:translateX(-50%); z-index:4;
+  border:0; background:#d4a24c; color:#211726; border-radius:5px; padding:2px 6px;
+  touch-action:none; cursor:ew-resize;
+}
+.workspace.workspace :global(.mp-tactical-actions) { display:grid; gap:7px; margin-bottom:12px; }
+.workspace.workspace :global(.mp-tactical-actions button) { padding:7px; text-align:left; }
+.workspace.workspace :global(.mp-tactical-actions details div) { display:flex; gap:4px; padding-top:5px; }
+.workspace.workspace :global(.mp-drawing-lane) {
+  position:relative; min-height:34px; background:#24202b; border-block:1px solid #4f4456;
+}
+.workspace.workspace :global(.mp-drawing-lane strong) { display:block; padding:6px; width:78px; font-size:11px; }
+.workspace.workspace :global(.mp-drawing-lane button) {
+  position:absolute; top:4px; min-height:24px; overflow:hidden; white-space:nowrap; text-align:left;
+  background:#6b1a2c; border:1px solid #a95066; border-radius:5px; font-size:11px;
+}
+.workspace.workspace :global(.mp-compare) { display:grid; gap:10px; padding:12px; background:#282730; border-radius:8px; }
+.workspace.workspace :global(.mp-compare header) { display:flex; justify-content:space-between; align-items:center; }
+.workspace.workspace :global(.mp-compare h2) { font-size:1.05rem; margin:0; }
+.workspace.workspace :global(.mp-compare-videos) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.workspace.workspace :global(.mp-compare-videos section) { display:grid; align-content:start; gap:5px; min-width:0; }
+.workspace.workspace :global(.mp-compare-videos video) { width:100%; aspect-ratio:16/9; background:#000; }
+.workspace.workspace :global(.mp-compare-videos select) { max-width:100%; }
+.workspace.workspace :global(.mp-compare-videos input) { width:72px; }
+@media (min-width:1050px) {
+  .workspace.workspace :global(.mp-grid) {
+    grid-template-columns:minmax(290px, .86fr) minmax(350px, 1.8fr) minmax(240px, .8fr);
+  }
+  .workspace.workspace :global(.mp-inspector) { grid-column:3; grid-row:2; height:clamp(360px, 54vh, 590px); }
+  .workspace.workspace :global(.mp-center),
+  .workspace.workspace :global(.mp-match-clips),
+  .workspace.workspace :global(.mp-library) { height:clamp(360px, 54vh, 590px); }
+  .workspace.workspace :global(.mp-stage) { width:min(100%, calc((clamp(360px,54vh,590px) - 125px) * 1.7778)); }
+}
+@media (max-width:1049px) {
+  .workspace.workspace :global(.mp-inspector:not([data-inspector-open=true])) { display:none; }
+  .workspace.workspace :global(.mp-match-clips:has(~ .mp-inspector[data-inspector-open=true])) { display:none; }
+}
+.workspace.workspace :global(.mp-stage video) { position:relative; }
+.workspace.workspace :global(.mp-transition-frame) { pointer-events:none; }
+.workspace.workspace :global(.mp-transition-gallery) { display:flex; flex-wrap:wrap; gap:7px; align-items:end; }
+.workspace.workspace :global(.mp-transition-gallery button) { display:grid; gap:3px; }
+.workspace.workspace :global(.mp-transition-gallery button[aria-pressed=true]) { outline:2px solid #d4a24c; }
+.workspace.workspace :global(.mp-transition-gallery button span) { height:20px; border-radius:3px; background:linear-gradient(90deg,#6b1a2c 46%,#d4a24c 54%); }
+.workspace.workspace :global([data-transition=fade]) { background:linear-gradient(90deg,#6b1a2c,#000,#d4a24c); }
+.workspace.workspace :global([data-transition=white]) { background:linear-gradient(90deg,#6b1a2c,#fff,#d4a24c); }
+.workspace.workspace :global([data-transition=dissolve]) { background:linear-gradient(90deg,#6b1a2c,#d4a24c); }
+.workspace.workspace :global([data-transition=wipe]) { background:linear-gradient(120deg,#6b1a2c 50%,#d4a24c 50%); }
+.workspace.workspace :global([data-transition=slide]) { background:linear-gradient(30deg,#6b1a2c 38%,#d4a24c 38%,#d4a24c 63%,#6b1a2c 63%); }

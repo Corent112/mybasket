@@ -1,3 +1,5 @@
+import { transitionProgress, type MontageTransition } from "./montage/transition";
+
 export type ExportAnnotation = {
   id?: string;
   kind: "arrow" | "line" | "circle" | "zone" | "freehand" | "text" | "tracker" | "player" | "defender" | "ball" | "cone" | "screen";
@@ -27,7 +29,9 @@ export type LocalExportSource = {
   repeatCount?: number;
   freezeTime?: number | null;
   annotations?: ExportAnnotation[];
-  transition?: "none" | "fade";
+  transition?: MontageTransition;
+  transitionDuration?: number;
+  volume?: number;
 };
 
 export type LocalExportOverlay = {
@@ -49,6 +53,12 @@ export type LocalExportOverlay = {
   textAlign?: "left" | "center" | "right";
   background?: string;
   hidden?: boolean;
+  color?: string;
+};
+
+export type LocalExportAudio = {
+  url: string; start: number; duration: number; volume: number;
+  fadeIn?: number; fadeOut?: number; voice?: boolean;
 };
 
 export type LocalExportResult = {
@@ -221,7 +231,7 @@ const drawOverlay = async (
       ctx.fillStyle = overlay.background;
       ctx.fillRect(-w / 2, -h / 2, w, h);
     }
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = overlay.color || "#ffffff";
     let size=fontSize;
     const text=overlay.text || '';
     const wrap=() => text.split('\n').flatMap(paragraph=>{
@@ -249,6 +259,7 @@ export const exportTimelineLocally = async (
   overlays: LocalExportOverlay[],
   fileName = "montage-mybasket",
   onProgress?: (value: number) => void,
+  audioTracks: LocalExportAudio[] = [],
 ): Promise<LocalExportResult> => {
   if (!sources.length) throw new Error("Aucun clip à exporter.");
 
@@ -264,11 +275,42 @@ export const exportTimelineLocally = async (
   video.crossOrigin = "anonymous";
 
   const stream = canvas.captureStream(30);
+  const audioContext = new AudioContext();
+  const destination = audioContext.createMediaStreamDestination();
+  const matchGain = audioContext.createGain();
+  audioContext.createMediaElementSource(video).connect(matchGain).connect(destination);
+  const soundTracks = audioTracks.map(track => {
+    const element = document.createElement("audio");
+    element.crossOrigin = "anonymous";
+    element.preload = "auto";
+    element.src = track.url;
+    const gain = audioContext.createGain();
+    audioContext.createMediaElementSource(element).connect(gain).connect(destination);
+    return { ...track, element, gain };
+  });
+  for (const track of destination.stream.getAudioTracks()) stream.addTrack(track);
+  const syncAudio = (time: number, matchVolume: number) => {
+    let duck = false;
+    for (const sound of soundTracks) {
+      const elapsed = time - sound.start;
+      if (elapsed < 0 || elapsed >= sound.duration) { sound.element.pause(); continue; }
+      duck ||= Boolean(sound.voice);
+      sound.gain.gain.value = sound.volume * clamp(Math.min(
+        sound.fadeIn ? elapsed/sound.fadeIn : 1,
+        sound.fadeOut ? (sound.duration-elapsed)/sound.fadeOut : 1,
+      ),0,1);
+      if (sound.element.readyState >= 1 && !sound.element.seeking && Math.abs(sound.element.currentTime-elapsed) > .25) sound.element.currentTime = elapsed;
+      if (sound.element.paused && !sound.element.ended) void sound.element.play().catch(() => {});
+    }
+    matchGain.gain.value = matchVolume * (duck ? .25 : 1);
+  };
+
   const mimeType = bestMimeType();
   const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 });
   const chunks: BlobPart[] = [];
   recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
   const stopped = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
+  await audioContext.resume();
   recorder.start(500);
 
   const imageCache = new Map<string, HTMLImageElement>();
@@ -280,16 +322,32 @@ export const exportTimelineLocally = async (
   }, 0);
   let renderedTimeline = 0;
 
-  const drawVideoFrame = () => {
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const previous = document.createElement("canvas");
+  previous.width = canvas.width;
+  previous.height = canvas.height;
+  const previousContext = previous.getContext("2d");
+  let hasPrevious = false;
+  const drawVideoFrame = (source: LocalExportSource, elapsed: number, duration: number) => {
+    const progress = transitionProgress(elapsed,duration,source.transitionDuration);
+    ctx.fillStyle = source.transition === "white" ? "#fff" : "#000";
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    if (hasPrevious && ["dissolve","wipe","slide"].includes(source.transition ?? "")) ctx.drawImage(previous,0,0);
     const vw = video.videoWidth || 1920;
     const vh = video.videoHeight || 1080;
-    const scale = Math.min(canvas.width / vw, canvas.height / vh);
-    const width = vw * scale;
-    const height = vh * scale;
-    ctx.drawImage(video, (canvas.width - width) / 2, (canvas.height - height) / 2, width, height);
+    const scale = Math.min(canvas.width/vw,canvas.height/vh);
+    const width = vw*scale, height = vh*scale;
+    ctx.save();
+    if (source.transition === "fade" || source.transition === "white") {
+      ctx.globalAlpha = Math.min(progress,transitionProgress(duration-elapsed,duration,source.transitionDuration));
+    } else if (source.transition === "dissolve" && hasPrevious) ctx.globalAlpha = progress;
+    if (source.transition === "wipe") {
+      ctx.beginPath();ctx.rect(0,0,canvas.width*progress,canvas.height);ctx.clip();
+    }
+    const slide = source.transition === "slide" ? canvas.width*(1-progress) : 0;
+    ctx.drawImage(video,(canvas.width-width)/2+slide,(canvas.height-height)/2,width,height);
+    ctx.restore();
   };
+  const capturePrevious = () => { previousContext?.drawImage(canvas,0,0); hasPrevious = true; };
 
   try {
     for (const source of sources) {
@@ -302,15 +360,20 @@ export const exportTimelineLocally = async (
           ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
           if(source.card) await drawOverlay(ctx,{...source.card,timelineStart:renderedTimeline,duration},renderedTimeline+elapsed,imageCache);
           for(const overlay of overlays) await drawOverlay(ctx,overlay,renderedTimeline+elapsed,imageCache);
+          syncAudio(renderedTimeline + elapsed, 0);
           onProgress?.(clamp((renderedTimeline+elapsed)/total*100,0,100));
           await sleep(1000/30);
         }
+        capturePrevious();
         renderedTimeline+=duration;
         continue;
       }
-      video.src = source.url;
-      video.load();
-      await waitFor(video, "loadedmetadata");
+      if (video.getAttribute("src") !== source.url) {
+        const ready = waitFor(video, "loadedmetadata");
+        video.src = source.url;
+        video.load();
+        await ready;
+      }
 
       const sourceStart = Number(source.type === "freeze" ? source.freezeTime ?? source.start : source.start);
       const sourceEnd = Math.max(sourceStart, Number(source.end));
@@ -321,8 +384,11 @@ export const exportTimelineLocally = async (
         : Math.max(0.1, sourceEnd - sourceStart) / rate;
 
       for (let repeat = 0; repeat < repeats; repeat += 1) {
-        video.currentTime = sourceStart;
-        await waitFor(video, "seeked");
+        if (Math.abs(video.currentTime-sourceStart) > .001 || video.seeking || video.readyState < 2) {
+          const seeked = waitFor(video, "seeked");
+          video.currentTime = sourceStart;
+          await seeked;
+        }
         video.playbackRate = rate;
 
         if (source.type === "freeze") {
@@ -330,15 +396,9 @@ export const exportTimelineLocally = async (
           const started = performance.now();
           while ((performance.now() - started) / 1000 < segmentDuration) {
             const elapsed = (performance.now() - started) / 1000;
-            drawVideoFrame();
-            const alpha = source.transition === "fade"
-              ? Math.min(1, elapsed / 0.25, Math.max(0, segmentDuration - elapsed) / 0.25)
-              : 1;
-            if (alpha < 1) {
-              ctx.fillStyle = `rgba(0,0,0,${1 - alpha})`;
-              ctx.fillRect(0, 0, canvas.width, canvas.height);
-            }
-            for (const annotation of source.annotations || []) drawAnnotation(ctx, annotation, elapsed);
+            drawVideoFrame(source,elapsed,segmentDuration);
+            for (const annotation of source.annotations || []) drawAnnotation(ctx, annotation, sourceStart);
+            syncAudio(renderedTimeline + elapsed, 0);
             for (const overlay of overlays) await drawOverlay(ctx, overlay, renderedTimeline + elapsed, imageCache);
             onProgress?.(clamp(((renderedTimeline + elapsed) / total) * 100, 0, 100));
             await sleep(1000 / 30);
@@ -349,15 +409,9 @@ export const exportTimelineLocally = async (
             const tick = async () => {
               const localSource = Math.max(0, video.currentTime - sourceStart);
               const elapsed = localSource / rate;
-              drawVideoFrame();
-              const alpha = source.transition === "fade"
-                ? Math.min(1, elapsed / 0.25, Math.max(0, segmentDuration - elapsed) / 0.25)
-                : 1;
-              if (alpha < 1) {
-                ctx.fillStyle = `rgba(0,0,0,${1 - alpha})`;
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
-              }
-              for (const annotation of source.annotations || []) drawAnnotation(ctx, annotation, elapsed);
+              drawVideoFrame(source,elapsed,segmentDuration);
+              for (const annotation of source.annotations || []) drawAnnotation(ctx, annotation, video.currentTime);
+              syncAudio(renderedTimeline + elapsed, source.volume ?? 1);
               for (const overlay of overlays) await drawOverlay(ctx, overlay, renderedTimeline + elapsed, imageCache);
               onProgress?.(clamp(((renderedTimeline + elapsed) / total) * 100, 0, 100));
 
@@ -371,6 +425,7 @@ export const exportTimelineLocally = async (
             void tick();
           });
         }
+        capturePrevious();
         renderedTimeline += segmentDuration;
       }
     }
@@ -378,6 +433,8 @@ export const exportTimelineLocally = async (
     recorder.stop();
     await stopped;
     stream.getTracks().forEach((track) => track.stop());
+    soundTracks.forEach(({ element }) => { element.pause(); element.removeAttribute("src"); element.load(); });
+    await audioContext.close();
     video.pause();
     video.removeAttribute("src");
     video.load();

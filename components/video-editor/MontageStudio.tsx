@@ -5,12 +5,16 @@ import { loadMontageLibrary, hasMontageBounds, synchronizeMontageAction, type Mo
 import { fingerprintVideo } from "@/lib/local-match-project";
 import { MONTAGE_INCOMING_EVENT, incomingMontageKey, readIncomingClips, markIncomingReceived, type IncomingMontageClip } from "@/lib/montage/incoming-clips";
 import { enforceTimelineSequence, montageItemDuration, montageTrack } from "@/lib/montage/timeline-sequence";
+import tacticalStyles from "./TacticalMontage.module.css";
+import { montageTransitions, transitionProgress, type MontageTransition } from "@/lib/montage/transition";
+import MontageComparison from "./MontageComparison";
+import { rollMontageCut, slipMontageClip } from "@/lib/montage/tactical-edit";
 import ClipThumbnail from "@/components/video-editor/ClipThumbnail";
 import { saveReceivedClipReference, RECEIVED_PLAYLIST_NAME } from "@/lib/montage/received-playlist";
 import { montageDraftKey, readMontageDraft, writeMontageDraft, discardMontageDraft, type MontageDraft } from "@/lib/montage/draft-store";
 import { saveMontageAtomically } from "@/lib/montage/save-timeline";
 import { useLivestatTags } from "@/lib/livestat-tags";
-import { getLocalMatchVideoUrl, setLocalMatchVideo } from "@/lib/local-video-registry";
+import { getLocalMatchVideo, getLocalMatchVideoUrl, setLocalMatchVideo } from "@/lib/local-video-registry";
 import useLocalMatchVideoVersion from "@/hooks/useLocalMatchVideoVersion";
 import { exportTimelineLocally, downloadLocalExport, shareLocalExport, type LocalExportResult, type LocalExportOverlay, type LocalExportSource } from "@/lib/local-montage-export";
 import LocalMatchVideoButton from "@/components/video/LocalMatchVideoButton";
@@ -38,6 +42,8 @@ type MontageRow = {
   title: string | null;
   type: string | null;
   coach_note?: string | null;
+  description?: string | null;
+  project_clips?: ProjectClip[] | null;
   status?: string | null;
   export_url?: string | null;
   created_at?: string | null;
@@ -98,10 +104,19 @@ type MontageItem = {
   hidden?: boolean;
   playbackRate?: number;
   repeatCount?: number;
-  transition?: "none" | "fade";
+  transition?: MontageTransition;
+  transitionDuration?: number;
+  instanceId?: string;
+  linkedClipId?: string;
+  linkedOffset?: number;
+  color?: string;
+  fadeIn?: number;
+  fadeOut?: number;
+  voice?: boolean;
 };
 
-type DraftSnapshot = { items: Omit<MontageItem, 'action'>[]; title: string; note: string; playerId: string };
+type ProjectClip = { actionId: string; title: string; start: number; end: number };
+type DraftSnapshot = { projectClips?: ProjectClip[]; items: Omit<MontageItem, 'action'>[]; title: string; note: string; playerId: string };
 
 type Props = {
   initialTeamId?: string;
@@ -111,7 +126,7 @@ type Props = {
   embedded?: boolean;
 };
 
-type LibraryView = "received" | "all" | "favorites" | "playlists" | "players" | "systems";
+type LibraryView = "project" | "received" | "all" | "favorites" | "playlists" | "players" | "systems";
 type ClipTheme = { id: string; name: string; actionIds: string[] };
 type PlayerRow = { id: string; name: string | null; first_name?: string | null; last_name?: string | null; jersey_number?: number | null };
 
@@ -210,8 +225,8 @@ function clipEnd(action: ActionRow) {
   return raw > start ? raw : start;
 }
 
-function draftFingerprint(items: MontageItem[], title: string, note: string, playerId: string) {
-  return JSON.stringify({ items: items.map(({ action, ...item }) => item), title, note, playerId });
+function draftFingerprint(items: MontageItem[], title: string, note: string, playerId: string, projectClips: ProjectClip[] = []) {
+  return JSON.stringify({ items: items.map(({ action, ...item }) => item), title, note, playerId, ...(projectClips.length ? { projectClips } : {}) });
 }
 
 export default function MontageStudio({
@@ -239,6 +254,12 @@ export default function MontageStudio({
   const [montageId, setMontageId] = useState(initialMontageId);
   const [title, setTitle] = useState("Nouveau montage");
   const [coachNote, setCoachNote] = useState("");
+  const [projectClips, setProjectClips] = useState<ProjectClip[]>([]);
+  const [previewMode, setPreviewMode] = useState<"single" | "loop" | "continuous">("single");
+  const [clipQuarter, setClipQuarter] = useState("");
+  const matchFilters = useRef(new Map<string, { search: string; filter: typeof filter; quarter: string; action: string; player: string; system: string; context: string; position: number; limit: number }>());
+  const restoredMatchView = useRef<{ position: number; limit: number } | null>(null);
+  const clipList = useRef<HTMLDivElement>(null);
   const [items, setItemsState] = useState<MontageItem[]>([]);
   const setItems = useCallback((update: SetStateAction<MontageItem[]>) => {
     setItemsState(current => enforceTimelineSequence(typeof update === "function" ? update(current) : update));
@@ -264,7 +285,12 @@ export default function MontageStudio({
   const [failedVideos, setFailedVideos] = useState<string[]>([]);
   const [historyAvailability, setHistoryAvailability] = useState({ undo: false, redo: false });
   const [panelTab, setPanelTab] = useState<"clips" | "playlists" | "settings">("clips");
-  const [advancedView, setAdvancedView] = useState(false);
+  const [advancedView, setAdvancedView] = useState(true);
+  const [comparisonIndex, setComparisonIndex] = useState<number | null>(null);
+  const [replaceIndex, setReplaceIndex] = useState<number | null>(null);
+  const [freezeReplay, setFreezeReplay] = useState(false);
+  const transitionFrame = useRef<HTMLCanvasElement>(null);
+  const sourceDurations = useRef(new Map<string, number>());
   const filmRef = useRef<HTMLDivElement>(null);
   const exportRef = useRef<HTMLButtonElement>(null);
   const [toolTab, setToolTab] = useState<"edit" | "draw" | "titles" | "transitions">("edit");
@@ -497,6 +523,9 @@ export default function MontageStudio({
     const key = `${teamId}:${montageId}`;
     if (loadedKeyRef.current === key) { setEditorReady(true); return; }
     setMontagePlaying(false);
+    setClipPreviewIndex(null);
+    setComparisonIndex(null);
+    setReplaceIndex(null);
     setPlayhead(0);
     hydratedRef.current = false;
     setEditorReady(false);
@@ -513,6 +542,7 @@ export default function MontageStudio({
       setTitle(playerId ? "Montage joueur" : "Nouveau montage");
       setCoachNote("");
       setItems([]);
+      setProjectClips([]);
       setSelectedIndex(0);
       setExportUrl("");
       setAssignedPlayerId(initialPlayerId || "");
@@ -546,7 +576,7 @@ export default function MontageStudio({
       montageVersionRef.current = montage?.updated_at || null;
       if (montage) {
         setTitle(montage.title || "Montage");
-        setCoachNote(montage.coach_note || "");
+        setCoachNote(montage.coach_note ?? montage.description ?? "");
         setExportUrl(montage.export_url || "");
         setAssignedPlayerId(String(montage.player_id || ""));
       }
@@ -608,9 +638,11 @@ export default function MontageStudio({
         });
       const sequenced = enforceTimelineSequence(restoredItems);
       setItems(sequenced);
+      const restoredClips = Array.isArray(montage?.project_clips) ? montage.project_clips : [];
+      setProjectClips(restoredClips);
       historyRef.current = [];
       historyIndexRef.current = -1;
-      savedFingerprintRef.current = draftFingerprint(sequenced, montage?.title || "Montage", montage?.coach_note || "", String(montage?.player_id || ""));
+      savedFingerprintRef.current = draftFingerprint(sequenced, montage?.title || "Montage", montage?.coach_note ?? montage?.description ?? "", String(montage?.player_id || ""), restoredClips);
       loadedKeyRef.current = key;
       setSelectedIndex(0);
       hydratedRef.current = true;
@@ -643,16 +675,16 @@ export default function MontageStudio({
 
   useEffect(() => {
     if (!editorReady || !draftIsReady || !draftScope?.key || recoveryDraft) return;
-    const fingerprint = draftFingerprint(items, title, coachNote, assignedPlayerId);
+    const fingerprint = draftFingerprint(items, title, coachNote, assignedPlayerId, projectClips);
     if (fingerprint === savedFingerprintRef.current) return;
     const timer = window.setTimeout(() => {
-      const snapshot: DraftSnapshot = { items:items.map(({ action: _action, ...item }) => item), title, note:coachNote, playerId:assignedPlayerId };
+      const snapshot: DraftSnapshot = { items:items.map(({ action: _action, ...item }) => item), title, note:coachNote, playerId:assignedPlayerId, projectClips };
       void writeMontageDraft(draftScope.key, { version:1, fingerprint, savedAt:Date.now(), snapshot }).then(() => setLocalSavedFingerprint(fingerprint)).catch(() => flash('Copie locale impossible : garde cet onglet ouvert et réessaie l’enregistrement.'));
     }, 450);
     return () => window.clearTimeout(timer);
-  }, [items, title, coachNote, assignedPlayerId, editorReady, draftIsReady, draftScope, recoveryDraft, flash]);
+  }, [items, projectClips, title, coachNote, assignedPlayerId, editorReady, draftIsReady, draftScope, recoveryDraft, flash]);
 
-  const currentFingerprint = draftFingerprint(items, title, coachNote, assignedPlayerId);
+  const currentFingerprint = draftFingerprint(items, title, coachNote, assignedPlayerId, projectClips);
   useEffect(() => {
     const protect = (event:BeforeUnloadEvent) => {
       if (editorReady && currentFingerprint !== savedFingerprintRef.current && currentFingerprint !== localSavedFingerprint) { event.preventDefault(); event.returnValue=''; }
@@ -665,9 +697,12 @@ export default function MontageStudio({
     if (!recoveryDraft) return;
     const snapshot = recoveryDraft.snapshot;
     if (!Array.isArray(snapshot.items)) { flash('Cette copie locale est illisible.'); return; }
-    setTitle(snapshot.title || 'Montage'); setCoachNote(snapshot.note || ''); setAssignedPlayerId(snapshot.playerId || '');
-    if (draftFingerprint(items, title, coachNote, assignedPlayerId) !== savedFingerprintRef.current &&
+    if (draftFingerprint(items, title, coachNote, assignedPlayerId, projectClips) !== savedFingerprintRef.current &&
       !window.confirm("Remplacer le montage affiché par la copie locale ?")) return;
+    setTitle(snapshot.title || "Montage");
+    setCoachNote(snapshot.note || "");
+    setAssignedPlayerId(snapshot.playerId || "");
+    setProjectClips(snapshot.projectClips ?? []);
     setMontagePlaying(false);
     setClipPreviewIndex(null);
     setSelectedIndex(0);
@@ -761,14 +796,42 @@ export default function MontageStudio({
   const libraryMatch = matchMap.get(selectedMatchFilter);
 
   const showMatchClips = (matchId: string) => {
+    if (libraryView === "all") {
+      matchFilters.current.set(`${teamId}:${selectedMatchFilter}`, {
+        search, filter, quarter: clipQuarter, action: selectedActionFilter, player: selectedPlayerFilter,
+        system: selectedSystemFilter, context: selectedContextFilter, position: clipList.current?.scrollTop ?? 0, limit: clipLimit,
+      });
+    }
+    const previous = matchFilters.current.get(`${teamId}:${matchId}`);
+    restoredMatchView.current = previous ?? null;
     openClipCollection("all");
     setSelectedMatchFilter(matchId);
-    setSearch("");
-    setFilter("all");
-    setSelectedActionFilter("");
-    setSelectedPlayerFilter("");
-    setSelectedSystemFilter("");
-    setSelectedContextFilter("");
+    setSearch(previous?.search ?? "");
+    setFilter(previous?.filter ?? "all");
+    setClipQuarter(previous?.quarter ?? "");
+    setSelectedActionFilter(previous?.action ?? "");
+    setSelectedPlayerFilter(previous?.player ?? "");
+    setSelectedSystemFilter(previous?.system ?? "");
+    setSelectedContextFilter(previous?.context ?? "");
+  };
+
+  const projectClipById = useMemo(() => new Map(projectClips.map(clip => [clip.actionId, clip])), [projectClips]);
+
+  const keepProjectClips = (sources: ActionRow[]) => {
+    const valid = sources.filter(hasMontageBounds);
+    if (!valid.length) return;
+    setProjectClips(current => {
+      const known = new Set(current.map(clip => clip.actionId));
+      const additions = valid.filter(action => {
+        if (known.has(action.id)) return false;
+        known.add(action.id);
+        return true;
+      }).map(action => ({
+        actionId: action.id, title: action.clip_title || clipLabel(action),
+        start: clipStart(action), end: clipEnd(action),
+      }));
+      return additions.length ? [...current, ...additions] : current;
+    });
   };
 
   const withReceivedDetails = (action: ActionRow): ActionRow => {
@@ -795,7 +858,8 @@ export default function MontageStudio({
         return false;
       }
 
-      if (selectedMatchFilter && action.match_id !== selectedMatchFilter) return false;
+      if (libraryView !== "project" && selectedMatchFilter && action.match_id !== selectedMatchFilter) return false;
+      if (clipQuarter && String(action.quarter ?? "") !== clipQuarter) return false;
       if (selectedActionFilter && action.action_type !== selectedActionFilter) return false;
       if (selectedPlayerFilter && String(action.player_id || "") !== selectedPlayerFilter) return false;
       if (selectedContextFilter && action.context !== selectedContextFilter) return false;
@@ -805,10 +869,10 @@ export default function MontageStudio({
 
       const playerName = playerNames.get(String(action.player_id || ""));
       const match = matchMap.get(String(action.match_id));
-      const haystack = normalize(`${clipLabel(action)} ${actionSub(action, matchMap)} ${playerName || ""} ${action.shot_type || ""} ${action.action_type || ""} ${action.temps_fort ? tags.label(action.temps_fort) : ""} ${match?.match_date || ""}`);
+      const haystack = normalize(`${libraryView === "project" ? projectClipById.get(action.id)?.title ?? clipLabel(action) : clipLabel(action)} ${actionSub(action, matchMap)} ${playerName || ""} ${action.shot_type || ""} ${action.action_type || ""} ${action.temps_fort ? tags.label(action.temps_fort) : ""} ${match?.match_date || ""}`);
       return tokens.every(token=>haystack.includes(token));
     });
-  }, [actions, receivedById, playerNames, filter, matchMap, search, selectedMatchFilter, selectedActionFilter, selectedPlayerFilter, selectedSystemFilter, selectedContextFilter, selectedThemeId, themes, players, tags]);
+  }, [actions, receivedById, playerNames, filter, libraryView, projectClipById, clipQuarter, matchMap, search, selectedMatchFilter, selectedActionFilter, selectedPlayerFilter, selectedSystemFilter, selectedContextFilter, selectedThemeId, themes, players, tags]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -930,7 +994,7 @@ export default function MontageStudio({
 
   const duplicateSelected = () => {
     if (!selected) return;
-    const copy: MontageItem = { ...selected, id: undefined, action_id: selected.item_type === "clip" ? selected.action_id : `${selected.item_type}:${uid()}`, timeline_start: timelineStartOf(selected, selectedIndex) + 0.35, annotations: selected.annotations.map((a) => ({ ...a, id: uid() })) };
+    const copy: MontageItem = { ...selected, id: undefined, instanceId: undefined, action_id: selected.item_type === "clip" ? selected.action_id : `${selected.item_type}:${uid()}`, timeline_start: timelineStartOf(selected, selectedIndex) + 0.35, annotations: selected.annotations.map((a) => ({ ...a, id: uid() })) };
     setItems((current) => { const next=[...current]; next.splice(selectedIndex+1,0,copy); return next.map((row,index)=>({...row,sort_order:index})); });
     setSelectedIndex(selectedIndex+1);
   };
@@ -955,7 +1019,7 @@ export default function MontageStudio({
     }
     const first = { ...selected, clip_end: current };
     const second: MontageItem = {
-      ...selected, id: undefined, clip_start: current, timeline_start: playhead,
+      ...selected, id: undefined, instanceId: undefined, clip_start: current, timeline_start: playhead,
       annotations: selected.annotations.map(annotation => ({ ...annotation, id: uid() })),
     };
     setItems(rows => {
@@ -969,6 +1033,94 @@ export default function MontageStudio({
     flash("Clip scindé ✓");
   };
 
+
+  const sourceDurationOf = (item: MontageItem) => {
+    const source = actionVideoUrl(item.action, matchMap);
+    return sourceDurations.current.get(source) ?? getLocalMatchVideo(item.action?.match_id)?.fingerprint.duration ?? item.clip_end;
+  };
+
+  const rollCut = (leftIndex: number, rightIndex: number, delta: number) => {
+    const left = items[leftIndex];
+    const right = items[rightIndex];
+    if (left?.item_type !== "clip" || right?.item_type !== "clip") return;
+    const cut = rollMontageCut(left, right, delta, sourceDurationOf(left));
+    setItems(rows => rows.map((row, i) => i === leftIndex ? { ...row, clip_end:cut.leftEnd }
+      : i === rightIndex ? { ...row, clip_start:cut.rightStart } : row));
+    setPlayhead(timelineStartOf(left, leftIndex) + itemDuration({ ...left, clip_end:cut.leftEnd }));
+  };
+
+  const beginSharedCut = (event: React.PointerEvent<HTMLButtonElement>, leftIndex: number, rightIndex: number) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    selectTimelineItem(leftIndex);
+    const handle = event.currentTarget;
+    const origin = event.clientX;
+    handle.setPointerCapture(event.pointerId);
+    const move = (drag: PointerEvent) => {
+      const left = items[leftIndex], right = items[rightIndex];
+      const cut = rollMontageCut(left, right, (drag.clientX - origin) / timelineScale, sourceDurationOf(left));
+      const video = videoRef.current;
+      if (video?.readyState && video.getAttribute("src") === actionVideoUrl(left.action, matchMap)) video.currentTime = cut.leftEnd;
+    };
+    const cleanup = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", commit);
+      handle.removeEventListener("pointercancel", cleanup);
+    };
+    const commit = (drag: PointerEvent) => {
+      cleanup();
+      rollCut(leftIndex, rightIndex, (drag.clientX - origin) / timelineScale);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", commit, { once:true });
+    handle.addEventListener("pointercancel", cleanup, { once:true });
+  };
+
+  const addReplay = () => {
+    if (selected?.item_type !== "clip") return;
+    const replay: MontageItem = {
+      ...selected, id:undefined, instanceId:undefined, playbackRate:.5, repeatCount:1,
+      title:`Replay · ${selected.title}`, annotations:selected.annotations.map(drawing => ({ ...drawing, id:uid() })),
+    };
+    const time = clamp(videoRef.current?.currentTime ?? selected.clip_start, selected.clip_start, selected.clip_end);
+    const inserts: MontageItem[] = freezeReplay ? [{
+      ...replay, item_type:"freeze", title:"Arrêt sur image", clip_start:time, clip_end:time,
+      freeze_time:time, freeze_duration:2, duration:2,
+    }, replay] : [replay];
+    setItems(rows => [...rows.slice(0,selectedIndex+1), ...inserts, ...rows.slice(selectedIndex+1)]);
+    setMontagePlaying(false);
+    setClipPreviewIndex(null);
+    setSelectedIndex(selectedIndex+1);
+    setPlayhead(timelineStartOf(selected,selectedIndex)+itemDuration(selected));
+  };
+
+  const replaceWithAction = (action: ActionRow) => {
+    if (replaceIndex === null || !hasMontageBounds(action)) return;
+    const original = items[replaceIndex];
+    if (original?.item_type !== "clip") return;
+    const start = clipStart(action), end = clipEnd(action), offset = start-original.clip_start;
+    keepProjectClips([action]);
+    setItems(rows => rows.map((row,index) => index !== replaceIndex ? row : {
+      ...row, action, action_id:action.id, title:clipLabel(action), clip_start:start, clip_end:end,
+      annotations:row.annotations.map(drawing => ({ ...drawing,
+        start:clamp(drawing.start+offset,start,end), end:clamp(drawing.end+offset,start,end),
+      })),
+    }));
+    setReplaceIndex(null);
+    selectTimelineItem(replaceIndex);
+  };
+
+  const linkSelectedTo = (target: string) => {
+    if (!selected || montageTrack(selected) === "video") return;
+    if (!target) { updateSelected({ linkedClipId:undefined, linkedOffset:undefined }); return; }
+    const parentIndex = Number(target), parent = items[parentIndex];
+    if (parent?.item_type !== "clip") return;
+    const instanceId = parent.instanceId || uid();
+    const offset = (selected.timeline_start ?? 0)-(parent.timeline_start ?? 0);
+    setItems(rows => rows.map((row,index) => index === parentIndex ? { ...row,instanceId }
+      : index === selectedIndex ? { ...row,linkedClipId:instanceId,linkedOffset:offset } : row));
+  };
 
   const beginTimelineTrim = (event: React.PointerEvent<HTMLSpanElement>, index: number, edge: "start" | "end") => {
     const item = items[index];
@@ -990,7 +1142,7 @@ export default function MontageStudio({
       if (drag.pointerId !== pointer) return;
       const video = videoRef.current;
       const mediaReady = video && video.getAttribute("src") === source && Number.isFinite(video.duration);
-      const maximum = mediaReady ? video.duration : item.clip_end;
+      const maximum = mediaReady ? video.duration : sourceDurationOf(item);
       const delta = (drag.clientX - origin) / timelineScale * rate / repetitions;
       value = edge === "start"
         ? clamp(item.clip_start + delta, 0, Math.max(0, item.clip_end - .1))
@@ -1038,6 +1190,7 @@ export default function MontageStudio({
     setClipPreviewIndex(null);
     setMontagePlaying(false);
     setPlayhead(items.slice(0, insertAt).reduce((time, item) => time + (montageTrack(item) === "video" ? montageItemDuration(item) : 0), 0));
+    keepProjectClips(incoming);
     if (registerReferences) for (const action of incoming) registerAddedClip(action);
     return true;
   };
@@ -1246,12 +1399,12 @@ export default function MontageStudio({
       const designOverlay = (item: MontageItem): LocalExportOverlay => ({
         id:item.id || item.action_id,type:item.item_type as 'title'|'text'|'image',timelineStart:item.timeline_start ?? 0,duration:itemDuration(item),
         text:item.item_type==='title'?item.title:item.note,imageUrl:item.image_url || item.asset_url,
-        x:item.x,y:item.y,width:item.width,height:item.height,rotation:item.rotation,opacity:item.opacity,fontSize:item.fontSize,fontFamily:item.fontFamily,fontWeight:item.fontWeight,textAlign:item.textAlign,background:item.background,hidden:item.hidden,
+        x:item.x,y:item.y,width:item.width,height:item.height,rotation:item.rotation,opacity:item.opacity,fontSize:item.fontSize,fontFamily:item.fontFamily,fontWeight:item.fontWeight,textAlign:item.textAlign,background:item.background,hidden:item.hidden,color:item.color,
       });
       const sources: LocalExportSource[] = orderedVideoItems.map((item) => {
         if(['title','text','image'].includes(item.item_type)) return {type:'card',url:'',start:0,end:0,duration:itemDuration(item),card:designOverlay(item)};
         const matchId = String(item.action?.match_id || "");
-        const url = getLocalMatchVideoUrl(matchId);
+        const url = actionVideoUrl(item.action, matchMap);
         if (!url) {
           const index = items.indexOf(item);
           if (index >= 0) selectTimelineItem(index);
@@ -1272,7 +1425,7 @@ export default function MontageStudio({
           playbackRate: item.playbackRate ?? 1,
           repeatCount: item.repeatCount ?? 1,
           annotations: item.annotations,
-          transition: item.transition ?? "none",
+          transition: item.transition ?? "none", transitionDuration:item.transitionDuration, volume:item.volume,
         };
       });
 
@@ -1286,16 +1439,21 @@ export default function MontageStudio({
           text: item.item_type === "title" ? item.title : item.note,
           imageUrl: item.image_url || item.asset_url || undefined,
           x: item.x, y: item.y, width: item.width, height: item.height, rotation: item.rotation, opacity: item.opacity,
-          fontSize: item.fontSize, fontFamily: item.fontFamily, fontWeight: item.fontWeight, textAlign: item.textAlign, background: item.background, hidden: item.hidden,
+          fontSize: item.fontSize, fontFamily: item.fontFamily, fontWeight: item.fontWeight, textAlign: item.textAlign, background: item.background, hidden: item.hidden, color: item.color,
         }));
 
       const videoEnd = orderedVideoItems.reduce((sum,item)=>sum+itemDuration(item),0);
-      const overlayEnd = Math.max(0,...overlays.map(item=>item.timelineStart+item.duration));
+      const sounds = items.filter(item => montageTrack(item) === "audio" && (item.asset_url || item.image_url)).map(item => ({
+        url:item.asset_url || item.image_url || "", start:item.timeline_start ?? 0, duration:itemDuration(item), volume:item.volume ?? 1,
+        fadeIn:item.fadeIn, fadeOut:item.fadeOut, voice:item.voice,
+      }));
+      const overlayEnd = Math.max(0,...overlays.map(item=>item.timelineStart+item.duration), ...sounds.map(item => item.start + item.duration));
       if(overlayEnd>videoEnd) sources.push({type:'card',url:'',start:0,end:0,duration:overlayEnd-videoEnd});
       const result = await exportTimelineLocally(
         sources, overlays,
         (title || "montage-mybasket").replace(/[^a-zA-Z0-9_-]+/g, "-"),
         setLocalExportProgress,
+        sounds,
       );
       setLocalExport(result);
       downloadLocalExport(result);
@@ -1313,7 +1471,7 @@ export default function MontageStudio({
     if (!editorReady || loading || !draftIsReady) { flash("Le montage n’est pas encore chargé. Réessaie dans un instant."); return; }
     if (recoveryDraft && (!keepRecovery || montageId)) { flash("Choisis d’abord la version du montage à conserver."); return; }
     const snapshot = enforceTimelineSequence(items);
-    const fingerprint = draftFingerprint(snapshot, title, coachNote, assignedPlayerId);
+    const fingerprint = draftFingerprint(snapshot, title, coachNote, assignedPlayerId, projectClips);
     if (montageId && fingerprint === savedFingerprintRef.current) { flash("Toutes les modifications sont déjà enregistrées."); return; }
     saveBusyRef.current = true;
     setSaving(true);
@@ -1325,7 +1483,7 @@ export default function MontageStudio({
       const id = montageId || newMontageIdRef.current;
       const montagePayload = {
         team_id: teamId, player_id: assignedPlayerId || null,
-        title: title.trim() || "Nouveau montage", coach_note: coachNote,
+        title: title.trim() || "Nouveau montage", coach_note: coachNote, project_clips: projectClips,
       };
       const payload = snapshot.map((item, index) => {
         const sourceActionId = item.action?.id || item.action_id || null;
@@ -1340,7 +1498,7 @@ export default function MontageStudio({
           duration: montageItemDuration(item), track: montageTrack(item),
           timeline_start: item.timeline_start ?? 0, volume: item.volume ?? 1,
           freeze_time: item.freeze_time, freeze_duration: item.freeze_duration, annotations: item.annotations,
-          editor_state: { ...item.saved_editor_state, x:item.x ?? 50, y:item.y ?? 50, width:item.width ?? (item.item_type === "image" ? 30 : 70), height:item.height ?? 20, rotation:item.rotation ?? 0, opacity:item.opacity ?? 1, fontSize:item.fontSize ?? (item.item_type === "title" ? 48 : 30), fontFamily:item.fontFamily ?? "Arial", fontWeight:item.fontWeight ?? 800, textAlign:item.textAlign ?? "center", background:item.background ?? "transparent", locked:item.locked ?? false, hidden:item.hidden ?? false, playbackRate:item.playbackRate ?? 1, repeatCount:item.repeatCount ?? 1, transition:item.transition ?? "none" },
+          editor_state: { ...item.saved_editor_state, x:item.x ?? 50, y:item.y ?? 50, width:item.width ?? (item.item_type === "image" ? 30 : 70), height:item.height ?? 20, rotation:item.rotation ?? 0, opacity:item.opacity ?? 1, fontSize:item.fontSize ?? (item.item_type === "title" ? 48 : 30), fontFamily:item.fontFamily ?? "Arial", fontWeight:item.fontWeight ?? 800, textAlign:item.textAlign ?? "center", background:item.background ?? "transparent", locked:item.locked ?? false, hidden:item.hidden ?? false, playbackRate:item.playbackRate ?? 1, repeatCount:item.repeatCount ?? 1, transition:item.transition ?? "none", instanceId:item.instanceId ?? null, linkedClipId:item.linkedClipId ?? null, linkedOffset:item.linkedOffset ?? null, color:item.color ?? "#ffffff", fadeIn:item.fadeIn ?? 0, fadeOut:item.fadeOut ?? 0, voice:item.voice ?? false, transitionDuration:item.transitionDuration ?? .25 },
         };
       });
       const result = await saveMontageAtomically(supabase, id, montagePayload, payload, montageVersionRef.current);
@@ -1398,13 +1556,13 @@ export default function MontageStudio({
 
   useEffect(() => {
     if (!hydratedRef.current || !teamId || !editorReady || !draftIsReady || recoveryDraft || saving) return;
-    const fingerprint = draftFingerprint(items, title, coachNote, assignedPlayerId);
+    const fingerprint = draftFingerprint(items, title, coachNote, assignedPlayerId, projectClips);
     if (fingerprint === savedFingerprintRef.current || fingerprint === failedFingerprintRef.current) return;
     const timer=window.setTimeout(()=>{ void saveLatestRef.current(); }, 900);
     return()=>window.clearTimeout(timer);
     // autosave volontairement déclenché par l'état éditable du projet
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, title, coachNote, assignedPlayerId, teamId, editorReady, draftIsReady, recoveryDraft, saving]);
+  }, [items, projectClips, title, coachNote, assignedPlayerId, teamId, editorReady, draftIsReady, recoveryDraft, saving]);
 
   const renderMontage = async () => {
     if (!montageId) {
@@ -1602,6 +1760,17 @@ export default function MontageStudio({
           position += Math.min(elapsed, .1) * playbackRate;
         }
         if (position >= segmentEnd) {
+          const canvas = transitionFrame.current;
+          if (canvas && video?.videoWidth && video.readyState >= 2) {
+            const context = canvas.getContext("2d");
+            const width = Math.min(canvas.width,canvas.height*video.videoWidth/video.videoHeight);
+            const height = width*video.videoHeight/video.videoWidth;
+            if (context) {
+              context.fillStyle = "#000";
+              context.fillRect(0,0,canvas.width,canvas.height);
+              context.drawImage(video,(canvas.width-width)/2,(canvas.height-height)/2,width,height);
+            }
+          }
           setPlayhead(segmentEnd);
           if (segmentEnd >= totalDuration) {
             if (entry) setSelectedIndex(entry.index);
@@ -1636,15 +1805,30 @@ export default function MontageStudio({
     const src = item.asset_url || item.image_url || "";
     if (!src) return;
     if (audio.src !== src) audio.src = src;
-    audio.volume = clamp(item.volume ?? 1, 0, 1);
+    const elapsed = playhead-start;
+    audio.volume = clamp(item.volume ?? 1,0,1) * clamp(Math.min(
+      item.fadeIn ? elapsed/item.fadeIn : 1,
+      item.fadeOut ? (itemDuration(item)-elapsed)/item.fadeOut : 1,
+    ),0,1);
     audio.playbackRate = playbackRate;
     const target = Math.max(0, playhead - start);
     if (!audio.seeking && Math.abs(audio.currentTime - target) > 0.7) audio.currentTime = target;
     if (audio.paused) void audio.play().catch(() => {});
   }, [montagePlaying, playhead, activeAudioEntry?.index, playbackRate]);
 
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.volume = clamp(playingItem?.volume ?? 1,0,1) * (activeAudioEntry?.item.voice ? .25 : 1);
+  }, [playingItem?.volume, activeAudioEntry?.item.voice, playingSource]);
+
   const previewActions = useMemo(() => {
     let source = filteredActions;
+    if (libraryView === "project") {
+      const byId = new Map(source.map(action => [action.id, action]));
+      return projectClips.flatMap(clip => {
+        const action = byId.get(clip.actionId);
+        return action ? [{ ...action, clip_title: clip.title, resolved_clip_start: clip.start, resolved_clip_end: clip.end }] : [];
+      });
+    }
     if (libraryView === "favorites") {
       source = source.filter((action) => favoriteActionIds.includes(String(action.id)));
     }
@@ -1659,9 +1843,18 @@ export default function MontageStudio({
       const date = (row: ActionRow) => String(matchMap.get(String(row.match_id))?.match_date || "");
       return clipSort === "oldest" ? date(a).localeCompare(date(b)) : date(b).localeCompare(date(a));
     });
-  }, [filteredActions, favoriteActionIds, libraryView, receivedClips, themes, items, clipSort, matchMap, receivedById, players, tags]);
+  }, [filteredActions, projectClips, favoriteActionIds, libraryView, receivedClips, themes, items, clipSort, matchMap, receivedById, players, tags]);
 
-  useEffect(() => { setClipLimit(48); setClipPreviewIndex(null); }, [search, filter, selectedMatchFilter, selectedActionFilter, selectedPlayerFilter, selectedSystemFilter, selectedContextFilter, selectedThemeId, libraryView, clipSort]);
+  useEffect(() => {
+    const restored = restoredMatchView.current;
+    restoredMatchView.current = null;
+    setClipLimit(restored?.limit ?? 48);
+    setClipPreviewIndex(null);
+    const frame = window.requestAnimationFrame(() => {
+      if (clipList.current) clipList.current.scrollTop = restored?.position ?? 0;
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [search, filter, clipQuarter, selectedMatchFilter, selectedActionFilter, selectedPlayerFilter, selectedSystemFilter, selectedContextFilter, selectedThemeId, libraryView, clipSort]);
 
   const previewAction =
     clipPreviewIndex == null ? null : previewActions[clipPreviewIndex] || null;
@@ -2019,6 +2212,10 @@ export default function MontageStudio({
         toggleFavorite(String(previewAction.id));
         return;
       }
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        setClipPreviewIndex(index => clamp((index ?? 0) + (event.key === "ArrowRight" ? 1 : -1), 0, previewActions.length - 1));
+      }
       if (event.code === "Space") {
         event.preventDefault();
         const video = clipPreviewVideoRef.current;
@@ -2033,44 +2230,43 @@ export default function MontageStudio({
 
   const previewSourceUrl = actionVideoUrl(previewAction ?? undefined, matchMap);
   const previewVideo = failedVideos.includes(previewSourceUrl) ? "" : previewSourceUrl;
-  const previewStart = previewAction && hasMontageBounds(previewAction) ? clipStart(previewAction) : null;
-  const previewEnd = previewAction && hasMontageBounds(previewAction) ? clipEnd(previewAction) : null;
 
   useEffect(() => {
     const video = clipPreviewVideoRef.current;
-    setClipPreviewPlaying(false);
-    if (!video || !previewVideo || previewStart == null || previewEnd == null) return;
-
-    const playClip = () => {
-      if (previewStart >= video.duration) return;
-      video.currentTime = previewStart;
-      void video.play().catch(() => {
-        // Native controls remain available if the browser blocks autoplay.
-      });
+    if (!video || !previewAction || !hasMontageBounds(previewAction)) return;
+    const start = clipStart(previewAction);
+    const end = clipEnd(previewAction);
+    const seek = () => {
+      video.currentTime = start;
+      if (video.paused) void video.play().catch(() => {});
     };
-    const stopAtClipEnd = () => {
-      if (video.currentTime >= previewEnd) {
-        video.pause();
-        if (video.currentTime > previewEnd) video.currentTime = previewEnd;
+    if (video.readyState >= 1 && video.currentSrc === video.src) seek();
+    else video.addEventListener("loadedmetadata", seek, { once: true });
+    let completed = false;
+    const tick = () => {
+      if (video.currentTime < end && !video.ended) { completed = false; return; }
+      if (completed) return;
+      completed = true;
+      if (previewMode === "loop") {
+        video.currentTime = start;
+        if (video.paused) void video.play().catch(() => {});
+        return;
       }
-    };
-    const restartAtClipStart = () => {
-      if (video.currentTime < previewStart || video.currentTime >= previewEnd) {
-        video.currentTime = previewStart;
-      }
-    };
-
-    video.addEventListener("timeupdate", stopAtClipEnd);
-    video.addEventListener("play", restartAtClipStart);
-    if (video.readyState >= 1 && video.currentSrc === video.src) playClip();
-    else video.addEventListener("loadedmetadata", playClip, { once: true });
-    return () => {
-      video.removeEventListener("loadedmetadata", playClip);
-      video.removeEventListener("timeupdate", stopAtClipEnd);
-      video.removeEventListener("play", restartAtClipStart);
       video.pause();
+      if (previewMode === "continuous" && clipPreviewIndex != null && clipPreviewIndex + 1 < previewActions.length) {
+        setClipPreviewIndex(clipPreviewIndex + 1);
+      } else {
+        video.currentTime = Math.min(end, video.duration || end);
+      }
     };
-  }, [previewVideo, previewAction?.id, previewStart, previewEnd]);
+    video.addEventListener("timeupdate", tick);
+    video.addEventListener("ended", tick);
+    return () => {
+      video.removeEventListener("loadedmetadata", seek);
+      video.removeEventListener("timeupdate", tick);
+      video.removeEventListener("ended", tick);
+    };
+  }, [previewAction, previewMode, clipPreviewIndex, previewActions.length, actionVideoUrl(previewAction || undefined, matchMap)]);
 
   const toggleLibrarySelection = (actionId: string) => {
     setLibrarySelection((current) =>
@@ -2080,7 +2276,7 @@ export default function MontageStudio({
 
   const addSelectedLibraryClips = () => {
     const selectedActions = librarySelection.flatMap(id => {
-      const action = actionsById.get(id);
+      const action = libraryView === "project" ? previewActions.find(row => row.id === id) : actionsById.get(id);
       return action ? [withReceivedDetails(action)] : [];
     });
     const playable = selectedActions.filter(hasMontageBounds);
@@ -2161,7 +2357,8 @@ export default function MontageStudio({
     const time=timelineTimeAt(event);
     if(raw==='') {
       if(track!=='video') {flash('Dépose les clips sur la piste Clips.');return;}
-      const action=actions.find(row=>row.id===event.dataTransfer.getData('text/mybasket-action'));
+      const sourceId = event.dataTransfer.getData('text/mybasket-action');
+      const action = previewActions.find(row => row.id === sourceId) ?? actionsById.get(sourceId);
       if(action) {
         const target=beforeIndex ?? items.findIndex((item,index)=>montageTrack(item)==='video' && timelineStartOf(item,index)+itemDuration(item)/2>time);
         addAction(action,target<0 ? items.length : target);
@@ -2179,7 +2376,7 @@ export default function MontageStudio({
       const destination=Math.max(0,at-(from<at?1:0));
       next.splice(destination,0,{...item,track:'video'});const sequenced=enforceTimelineSequence(next);setItems(sequenced);setSelectedIndex(destination);setPlayhead(sequenced[destination]?.timeline_start ?? 0);
     } else {
-      setItems(current=>current.map((row,index)=>index===from?{...row,track,timeline_start:time}:row));setSelectedIndex(from);setPlayhead(time);
+      setItems(current=>current.map((row,index)=>index===from?{...row,track,timeline_start:time,linkedClipId:undefined,linkedOffset:undefined}:row));setSelectedIndex(from);setPlayhead(time);
     }
     setClipPreviewIndex(null);setToolTab('edit');
   };
@@ -2187,7 +2384,7 @@ export default function MontageStudio({
     left:`${item.x ?? 50}%`,top:`${item.y ?? 50}%`,width:`${item.width ?? (item.item_type==='image'?30:70)}%`,
     transform:`translate(-50%,-50%) rotate(${item.rotation ?? 0}deg)`,opacity:item.hidden?0:item.opacity ?? 1,
     fontSize:`${(item.fontSize ?? (item.item_type==='title'?48:30))/9.6}cqw`,fontFamily:item.fontFamily ?? 'Arial',fontWeight:item.fontWeight ?? 800,
-    textAlign:item.textAlign ?? 'center',background:item.background ?? 'transparent',padding:0,
+    textAlign:item.textAlign ?? 'center',color:item.color ?? "#fff",background:item.background ?? 'transparent',padding:0,
   });
   const dragOverlay = (event: React.PointerEvent<HTMLElement>, item: MontageItem, index: number) => {
     if(item.locked || montagePlaying) return;
@@ -2198,7 +2395,7 @@ export default function MontageStudio({
     const up=()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);};
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',up,{once:true});
   };
-  const confirmDraftExit = () => !editorReady || draftFingerprint(items, title, coachNote, assignedPlayerId || "") === savedFingerprintRef.current || window.confirm("Ce montage contient des modifications non enregistrées. Quitter ce montage ?");
+  const confirmDraftExit = () => !editorReady || draftFingerprint(items, title, coachNote, assignedPlayerId || "", projectClips) === savedFingerprintRef.current || window.confirm("Ce montage contient des modifications non enregistrées. Quitter ce montage ?");
 
   const stageSourceTime = stageItem
     ? stageItem.item_type === "freeze"
@@ -2304,7 +2501,7 @@ export default function MontageStudio({
   });
 
   return (
-    <div className={`montage-pro ${embedded ? "embedded" : ""}`} data-advanced={advancedView}>
+    <div className={`montage-pro ${embedded ? "embedded" : ""} ${tacticalStyles.workspace}`} data-advanced={advancedView}>
       <header className="mp-header">
         <div className="mp-brand">
           <span className="mp-logo">🏀</span>
@@ -2417,14 +2614,23 @@ export default function MontageStudio({
           </div>
         </aside>
 
-        <aside className="mp-match-clips" id="mp-panel-clips" role="tabpanel" aria-labelledby="mp-tab-clips" hidden={panelTab!=="clips"}>
+        <aside ref={clipList} className="mp-match-clips" id="mp-panel-clips" role="tabpanel" aria-labelledby="mp-tab-clips" hidden={panelTab!=="clips"}>
           <div className="mp-clip-collections" role="tablist" aria-label="Bibliothèque de clips">
-            <button role="tab" aria-selected={libraryView!=='received'} onClick={()=>{openClipCollection('all');setSearch('');setFilter('all');setSelectedMatchFilter('');setSelectedActionFilter('');setSelectedPlayerFilter('');setSelectedSystemFilter('');setSelectedContextFilter('');}}>Tous les clips</button>
-            <button role="tab" aria-selected={libraryView==='received'} onClick={()=>{openClipCollection('received');setSearch('');setFilter('all');setSelectedMatchFilter('');setSelectedActionFilter('');setSelectedPlayerFilter('');setSelectedSystemFilter('');setSelectedContextFilter('');}}>Mes clips ajoutés</button>
+            {([["all", "Matchs"], ["project", "Clips du projet"], ["received", "Clips envoyés"]] as const).map(([view, label]) =>
+              <button key={view} type="button" role="tab" aria-selected={libraryView === view} onClick={() => {
+                if (view === "all") { showMatchClips(selectedMatchFilter); setLibrarySelection([]); return; }
+                openClipCollection(view);
+                setSearch(""); setFilter("all"); setClipQuarter(""); setSelectedActionFilter("");
+                setSelectedPlayerFilter(""); setSelectedSystemFilter(""); setSelectedContextFilter("");
+                setLibrarySelection([]);
+                if (view === "received") setSelectedMatchFilter("");
+              }}>{label}</button>)}
+
           </div>
+          {replaceIndex !== null && <div className="mp-replace-banner">Choisis le clip de remplacement. <button onClick={() => setReplaceIndex(null)}>Annuler</button></div>}
           <div className="mp-match-clips-head">
             <div>
-              <strong>{libraryView === "received" ? "Mes clips ajoutés" : selectedThemeId ? themes.find(theme => theme.id === selectedThemeId)?.name : "Clips disponibles"}</strong>
+              <strong>{libraryView === "project" ? "Clips du projet" : libraryView === "received" ? "Clips envoyés" : selectedThemeId ? themes.find(theme => theme.id === selectedThemeId)?.name : "Clips disponibles"}</strong>
               <span>{previewActions.length}</span>
             </div>
             <select value={filter} onChange={(e) => setFilter(e.target.value as "all" | "made" | "missed" | "video")}>
@@ -2435,7 +2641,7 @@ export default function MontageStudio({
             </select>
           </div>
 
-          <label className="mp-match-source">
+          {libraryView !== "project" && <><label className="mp-match-source">
             <strong>Match source</strong>
             <select className="mp-library-select" value={selectedMatchFilter} onChange={event => showMatchClips(event.target.value)}>
               <option value="">Tous les matchs</option>
@@ -2457,6 +2663,12 @@ export default function MontageStudio({
             />
             {getLocalMatchVideoUrl(libraryMatch.id) && <small>Disponible pour tous les clips de ce match tant que la page reste ouverte.</small>}
           </div>}
+          </>}
+          <select className="mp-library-select" aria-label="Filtrer par quart-temps" value={clipQuarter} onChange={event => setClipQuarter(event.target.value)}>
+            <option value="">Tous les quarts-temps</option>
+            {[...new Set(actions.map(action => action.quarter).filter(value => value != null))].sort((a,b) => a - b).map(quarter =>
+              <option key={quarter} value={quarter}>{quarter <= 4 ? `Q${quarter}` : `Prolongation ${quarter - 4}`}</option>)}
+          </select>
           <select className="mp-library-select" aria-label="Filtrer par action" value={selectedActionFilter} onChange={e => setSelectedActionFilter(e.target.value)}>
             <option value="">Toutes les actions</option>
             {Array.from(new Set(actions.map(action => action.action_type).filter(Boolean))).map(type => <option key={type!} value={type!}>{tags.label(type!)}</option>)}
@@ -2499,9 +2711,12 @@ export default function MontageStudio({
           <button onClick={() => { setSearch(""); setFilter("all"); setSelectedMatchFilter(""); setSelectedActionFilter(""); setSelectedPlayerFilter(""); setSelectedSystemFilter(""); setSelectedContextFilter(""); }}>Réinitialiser les filtres</button>
           </details>
           <div style={{ padding: "8px 0", display: "grid", gap: 6 }}>
+            <button type="button" disabled={!previewActions.some(hasMontageBounds)} onClick={() =>
+              setLibrarySelection(previewActions.filter(hasMontageBounds).map(action => action.id))}>Sélectionner les clips filtrés</button>
             {librarySelection.length > 0 ? <>
             <strong>{librarySelection.length} actions sélectionnées · {new Set(actions.filter(action => selectedLibraryIds.has(String(action.id))).map(action => action.match_id)).size} matchs</strong>
-            <button disabled={!librarySelection.length} onClick={addSelectedLibraryClips}>＋ Ajouter la sélection au montage</button>
+            <button disabled={!librarySelection.length} onClick={addSelectedLibraryClips}>＋ Ajouter la sélection à la timeline</button>
+            {libraryView !== "project" && <button type="button" onClick={() => { keepProjectClips(previewActions.filter(action => selectedLibraryIds.has(action.id))); setLibrarySelection([]); }}>Garder la sélection dans le projet</button>}
             {themes.length > 0 && <select className="mp-library-select" aria-label="Ajouter la sélection à une playlist" value="" onChange={event=>{const playlistId=event.target.value;if(playlistId) void (async()=>{for(const actionId of librarySelection) await addActionToTheme(playlistId,actionId);})();}}>
               <option value="">Ajouter à une playlist…</option>{themes.map(theme=><option key={theme.id} value={theme.id}>{theme.name}</option>)}
             </select>}
@@ -2510,7 +2725,7 @@ export default function MontageStudio({
           </div>
           <div className="mp-match-clip-list">
             {libraryError ? <div className="mp-empty">Bibliothèque indisponible : {libraryError}</div> : loading ? <div className="mp-empty">Chargement…</div> :
-            previewActions.length === 0 ? <div className="mp-empty">Aucun clip ne correspond à cette vue. Choisis « Tous les clips » ou ajuste les filtres.</div> :
+            previewActions.length === 0 ? <div className="mp-empty">Aucun clip ne correspond à cette vue. Ajuste les filtres ou ouvre un autre match.</div> :
             previewActions.slice(0, clipLimit).map((action, index) => {
               const id = String(action.id);
               const favorite = favoriteActionIds.includes(id);
@@ -2535,7 +2750,14 @@ export default function MontageStudio({
                     </span>
                   </button>
                   <button className={`mp-mini-star ${favorite ? "on" : ""}`} onClick={() => toggleFavorite(id)}>{favorite ? "★" : "☆"}</button>
-                  <button className="mp-mini-add" disabled={!hasBounds} title={hasBounds ? "Ajouter au film" : "Timecode vidéo manquant"} aria-label={`Ajouter ${clipLabel(action)} au film`} onClick={() => addAction(action)}>＋ Ajouter</button>
+                  {libraryView === "project"
+                    ? <button className="mp-mini-project" type="button" aria-label={`Retirer ${clipLabel(action)} du projet`} onClick={() => {
+                      setClipPreviewIndex(null);
+                      setLibrarySelection(current => current.filter(value => value !== id));
+                      setProjectClips(current => current.filter(clip => clip.actionId !== id));
+                    }}>×</button>
+                    : <button className="mp-mini-project" type="button" title="Garder dans le projet" disabled={!hasBounds || projectClipById.has(id)} aria-label={`Garder ${clipLabel(action)} dans le projet`} onClick={() => keepProjectClips([action])}>{projectClipById.has(id) ? "✓" : "＋"}</button>}
+                  <button className="mp-mini-add" disabled={!hasBounds} title={hasBounds ? "Ajouter au film" : "Timecode vidéo manquant"} aria-label={`Ajouter ${clipLabel(action)} au film`} onClick={() => replaceIndex !== null ? replaceWithAction(action) : addAction(action)}>{replaceIndex !== null ? "Remplacer" : "Timeline"}</button>
                 </div>
               );
             })}
@@ -2544,6 +2766,14 @@ export default function MontageStudio({
         </aside>
 
         <section className="mp-center">
+      {comparisonIndex !== null && items[comparisonIndex]?.action && (() => {
+        const first = items[comparisonIndex];
+        return <MontageComparison onClose={() => setComparisonIndex(null)}
+          first={{id:first.action_id,label:first.title,url:actionVideoUrl(first.action,matchMap),start:first.clip_start,end:first.clip_end}}
+          choices={actions.filter(action => action.id !== first.action_id && hasMontageBounds(action) && actionVideoUrl(action,matchMap)).map(action => ({
+            id:action.id,label:`${clipLabel(action)} · ${actionSub(action,matchMap)}`,url:actionVideoUrl(action,matchMap),start:clipStart(action),end:clipEnd(action),
+          }))} />;
+      })()}
       {clipPreviewIndex!=null && previewAction && (
         <div className="mp-source-preview">
           <div className="mp-source-card" onClick={(e)=>e.stopPropagation()}>
@@ -2560,6 +2790,8 @@ export default function MontageStudio({
                 <video
                   ref={clipPreviewVideoRef}
                   src={previewVideo}
+                  onLoadedMetadata={event => sourceDurations.current.set(previewVideo,event.currentTarget.duration)}
+                  autoPlay={previewMode === "continuous"}
                   onError={() => failVideo(previewSourceUrl)}
                   controls
                   playsInline
@@ -2585,6 +2817,29 @@ export default function MontageStudio({
               )}
             </div>
 
+            {libraryView === "project" && <details className="mp-preview-details">
+              <summary>Modifier la copie du projet</summary>
+              <form key={previewAction.id} className="mp-copy-edit" onSubmit={event => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                const nextTitle = String(data.get("clipTitle") || "").trim();
+                const start = Number(data.get("clipStart"));
+                const end = Number(data.get("clipEnd"));
+                const sourceDuration = clipPreviewVideoRef.current?.duration;
+                if (!nextTitle || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start ||
+                    (sourceDuration != null && Number.isFinite(sourceDuration) && end > sourceDuration)) {
+                  flash("Vérifie le titre et les bornes du clip.");
+                  return;
+                }
+                setProjectClips(current => current.map(clip => clip.actionId === previewAction.id ? { ...clip, title: nextTitle, start, end } : clip));
+                flash("Copie du projet modifiée.");
+              }}>
+                <label>Nom<input name="clipTitle" required defaultValue={clipLabel(previewAction)} maxLength={160} /></label>
+                <label>Début (s)<input name="clipStart" required type="number" min="0" step="any" defaultValue={clipStart(previewAction)} /></label>
+                <label>Fin (s)<input name="clipEnd" required type="number" min="0" step="any" defaultValue={clipEnd(previewAction)} /></label>
+                <button type="submit">Enregistrer la copie</button>
+              </form>
+            </details>}
             {!hasMontageBounds(previewAction) && <p role="status">Cette action n’a pas de timecode vidéo exploitable. Le match doit être synchronisé avec sa vidéo dans LiveStats avant de pouvoir l’insérer.</p>}
             <details className="mp-preview-details"><summary>Détails du clip</summary><div className="mp-modal-tags">
               {previewAction.context && <i>{previewAction.context}</i>}
@@ -2601,8 +2856,12 @@ export default function MontageStudio({
 
             </details>
             <footer>
+              <select aria-label="Mode de lecture des clips" value={previewMode} onChange={event => setPreviewMode(event.target.value as typeof previewMode)}>
+                <option value="single">Clip seul</option><option value="loop">En boucle</option><option value="continuous">Lecture à la chaîne</option>
+              </select>
+              {libraryView !== "project" && <button type="button" disabled={!hasMontageBounds(previewAction) || projectClipById.has(previewAction.id)} onClick={() => keepProjectClips([previewAction])}>Ajouter au projet</button>}
               <button onClick={()=>setClipPreviewIndex(i=>Math.max(0,(i??0)-1))}>← Précédent <span aria-hidden="true">←</span></button>
-              <button className="gold" disabled={!hasMontageBounds(previewAction)} onClick={()=>addAction(previewAction)}>＋ Ajouter au montage <kbd>Entrée</kbd></button>
+              <button className="gold" disabled={!hasMontageBounds(previewAction)} onClick={()=>addAction(previewAction)}>＋ Ajouter à la timeline <kbd>Entrée</kbd></button>
               <button onClick={()=>setClipPreviewIndex(i=>Math.min(previewActions.length-1,(i??0)+1))}>Suivant <span aria-hidden="true">→</span> →</button>
             </footer>
           </div>
@@ -2611,7 +2870,9 @@ export default function MontageStudio({
 
           <div hidden={clipPreviewIndex != null}>
 
-          <div className="mp-stage">
+          <div className="mp-stage" style={{backgroundColor:stageItem?.transition === "white" && montagePlaying ? "#fff" : "#090909"}}>
+            <canvas ref={transitionFrame} className="mp-transition-frame" width={960} height={540}
+              hidden={!montagePlaying || !stageEntry || stageEntry.start === 0 || !["dissolve","wipe","slide"].includes(stageItem?.transition ?? "")} />
             {stageItem?.item_type === "image" && stageItem.image_url ? (
               <div className="mp-editable-overlay" style={overlayStyle(stageItem)} onPointerDown={(event)=>dragOverlay(event,stageItem,stageEntry?.index ?? selectedIndex)}><img src={stageItem.image_url} alt={stageItem.title} /></div>
             ) : stageItem?.item_type === "title" || stageItem?.item_type === "text" ? (
@@ -2620,7 +2881,19 @@ export default function MontageStudio({
               <video
                 ref={videoRef}
                 src={stageVideo}
-                style={{opacity: montagePlaying && stageItem?.transition === 'fade' ? Math.max(0,Math.min(1,(playhead-(stageEntry?.start ?? 0))/.25,((stageEntry?.start ?? 0)+itemDuration(stageItem)-playhead)/.25)) : 1}}
+                onLoadedMetadata={event => sourceDurations.current.set(stageVideo,event.currentTarget.duration)}
+                style={(() => {
+                  if (!montagePlaying || !stageItem || !stageEntry) return undefined;
+                  const elapsed = playhead-stageEntry.start, duration = itemDuration(stageItem);
+                  const progress = transitionProgress(elapsed,duration,stageItem.transitionDuration);
+                  if (stageItem.transition === "fade" || stageItem.transition === "white") return {
+                    opacity:Math.min(progress,transitionProgress(duration-elapsed,duration,stageItem.transitionDuration)),
+                  };
+                  if (stageItem.transition === "dissolve" && stageEntry.start > 0) return {opacity:progress};
+                  if (stageItem.transition === "wipe") return {clipPath:`inset(0 ${100-progress*100}% 0 0)`};
+                  if (stageItem.transition === "slide") return {transform:`translateX(${100-progress*100}%)`};
+                  return undefined;
+                })()}
                 onError={() => failVideo(stageSourceUrl)}
                 playsInline
                 onTimeUpdate={(event) => {
@@ -2817,6 +3090,11 @@ export default function MontageStudio({
               <small>{!stageVideo || !selected || !['clip','freeze'].includes(selected.item_type) ? 'Sélectionne un clip et reconnecte sa vidéo pour dessiner.' : 'Vidéo en pause : clique et glisse sur l’image. Tes dessins sont enregistrés dans ce montage.'}</small>
             </>}
             {toolTab==='titles' && <form className="mp-title-composer" onSubmit={event=>{event.preventDefault();addDesignItem('title',titleDraft.trim() || 'Nouveau titre');setTitleDraft('');}}>
+              <select aria-label="Modèle de titre" value="" onChange={event => {
+                if (!event.target.value) return;
+                setTitlePlacement(event.target.value === "Bandeau" ? "overlay" : "video");
+                setTitleDraft(event.target.value === "Carton de match" ? libraryMatch?.opponent ? `Match contre ${libraryMatch.opponent}` : "Match" : event.target.value === "Bandeau" ? "Nom du joueur" : "Défense du pick-and-roll");
+              }}><option value="">Modèle de titre…</option><option>Carton de match</option><option>Bandeau</option><option>Chapitre</option></select>
               <input aria-label="Texte du nouveau titre" placeholder="Écris ton titre…" value={titleDraft} onChange={event=>setTitleDraft(event.target.value)} />
               <select aria-label="Style du nouveau titre" value={titleStyle} onChange={event => setTitleStyle(event.target.value as typeof titleStyle)}>
                 <option value="center">Centré</option>
@@ -2829,10 +3107,18 @@ export default function MontageStudio({
               <button type="button" onClick={()=>addDesignItem('text')}>＋ Texte</button>
               <small>Sur la vidéo : piste Titres. Carton seul : piste Clips, avant le clip choisi. Glisse ensuite le titre où tu veux.</small>
             </form>}
-            {toolTab==='transitions' && <>
-              <label>Transition du clip <select aria-label="Transition du clip" disabled={!selected || !['clip','freeze'].includes(selected.item_type)} value={selected?.transition || 'none'} onChange={event=>updateSelected({transition:event.target.value as 'none'|'fade'})}><option value="none">Coupe directe</option><option value="fade">Fondu au noir</option></select></label>
-              <small>Choisis un clip dans la timeline. Le fondu de 0,25 s se voit à la lecture et à l’export.</small>
-            </>}
+            {toolTab === "transitions" && <div className="mp-transition-gallery">
+              {montageTransitions.map(([transition,label]) => <button key={transition} type="button"
+                disabled={!selected || !["clip","freeze"].includes(selected.item_type)} aria-pressed={(selected?.transition ?? "none") === transition}
+                onClick={() => updateSelected({transition})}><span data-transition={transition} aria-hidden="true"/>{label}</button>)}
+              <label>Durée (s)<input type="number" min=".05" max="4" step=".05" value={selected?.transitionDuration ?? .25}
+                onChange={event => updateSelected({transitionDuration:clamp(Number(event.target.value),.05,4)})}/></label>
+              <button disabled={!selected} type="button" onClick={() => {
+                if (!selected) return;
+                setPlayhead(Math.max(0,timelineStartOf(selected,selectedIndex)-.5));
+                setMontagePlaying(true);
+              }}>Prévisualiser la transition</button>
+            </div>}
             <input ref={imageInputRef} type="file" accept="image/*" hidden onChange={(e)=>{const file=e.target.files?.[0]; if(file) void uploadImageItem(file)}} />
             <input ref={audioInputRef} type="file" accept="audio/*" hidden onChange={(e)=>{const file=e.target.files?.[0]; if(file) void uploadAudioItem(file)}} />
           </div>
@@ -2853,8 +3139,23 @@ export default function MontageStudio({
         </section>
 
 
-        <aside className="mp-inspector" id="mp-panel-settings" role="tabpanel" aria-labelledby="mp-tab-settings" hidden={panelTab!=="settings"}>
+        <aside className="mp-inspector" id="mp-panel-settings" role="tabpanel" aria-labelledby="mp-tab-settings" data-inspector-open={panelTab === "settings"}>
           <div className="mp-detail-title"><strong>Détails du clip</strong><small>Agis sur le clip sélectionné</small></div>
+          {selected?.item_type === "clip" && <div className="mp-tactical-actions">
+            <button type="button" onClick={() => document.getElementById("mp-trim-start")?.focus()}>Ajuster la coupe</button>
+            <details><summary>Décaler le passage</summary><div>
+              {[-1,1].map(delta => <button key={delta} type="button" onClick={() => {
+                const bounds = slipMontageClip(selected,delta,sourceDurationOf(selected));
+                setItems(rows => rows.map((row,index) => index === selectedIndex ? { ...row, ...bounds } : row));
+              }}>{delta > 0 ? "+1 s" : "−1 s"}</button>)}
+            </div></details>
+            <button type="button" onClick={() => {setReplaceIndex(selectedIndex);setClipPreviewIndex(null);openClipCollection("all");}}>Remplacer le clip</button>
+            <button type="button" className="mp-accent" onClick={addReplay}>Ajouter un replay · 0,5×</button>
+            <label><input type="checkbox" checked={freezeReplay} onChange={event => setFreezeReplay(event.target.checked)} /> Arrêt sur image avant le replay</label>
+            <button type="button" disabled={!actionVideoUrl(selected.action,matchMap)} onClick={() => {
+              setMontagePlaying(false);setClipPreviewIndex(null);setComparisonIndex(selectedIndex);
+            }}>Comparer deux actions</button>
+          </div>}
           {!selected ? <div className="mp-empty">Sélectionne un élément.</div> : (
             <div className="mp-inspector-form">
               <label>Titre<input value={selected.title} onChange={(e)=>updateSelected({title:e.target.value})}/></label>
@@ -2872,7 +3173,7 @@ export default function MontageStudio({
                   <strong>ROGNER LE CLIP</strong>
                   <div className="mp-trim-labels"><span>Début<br/><b>00:00.0</b></span><span>Fin<br/><b>{formatClipTime(selected.clip_end - selected.clip_start)}</b></span></div>
                   <div className="mp-trim-range">
-                    <input type="range" min={selected.action ? clipStart(selected.action) : selected.clip_start} max={Math.max(selected.clip_start, selected.clip_end - 0.1)} step="0.1" value={selected.clip_start} onChange={(e)=>updateSelected({clip_start:Math.min(numberValue(e.target.value), selected.clip_end - 0.1)})}/>
+                    <input type="range" min={selected.action ? clipStart(selected.action) : selected.clip_start} max={Math.max(selected.clip_start, selected.clip_end - 0.1)} step="0.1" id="mp-trim-start" value={selected.clip_start} onChange={(e)=>updateSelected({clip_start:Math.min(numberValue(e.target.value), selected.clip_end - 0.1)})}/>
                     <input type="range" min={Math.min(selected.clip_end, selected.clip_start + 0.1)} max={selected.action ? clipEnd(selected.action) : selected.clip_end} step="0.1" value={selected.clip_end} onChange={(e)=>updateSelected({clip_end:Math.max(numberValue(e.target.value), selected.clip_start + 0.1)})}/>
                   </div>
                 </div>
@@ -2884,12 +3185,18 @@ export default function MontageStudio({
                 </div>
                 <div className="mp-two">
                   <label>Vitesse<select value={selected.playbackRate ?? 1} onChange={(e)=>updateSelected({playbackRate:numberValue(e.target.value)})}><option value={0.25}>0.25x</option><option value={0.5}>0.5x</option><option value={0.75}>0.75x</option><option value={1}>1x</option><option value={1.25}>1.25x</option><option value={1.5}>1.5x</option><option value={2}>2x</option></select></label>
-                  <label>Répéter<select value={selected.repeatCount ?? 1} onChange={(e)=>updateSelected({repeatCount:Math.max(1,Math.round(numberValue(e.target.value)))})}><option value={1}>1 fois</option><option value={2}>2 fois</option><option value={3}>3 fois</option><option value={4}>4 fois</option></select></label><label>Transition<select value={selected.transition ?? "none"} onChange={(e)=>updateSelected({transition:e.target.value as "none" | "fade"})}><option value="none">Aucune</option><option value="fade">Fondu</option></select></label>
+                  <label>Répéter<select value={selected.repeatCount ?? 1} onChange={(e)=>updateSelected({repeatCount:Math.max(1,Math.round(numberValue(e.target.value)))})}><option value={1}>1 fois</option><option value={2}>2 fois</option><option value={3}>3 fois</option><option value={4}>4 fois</option></select></label><label>Transition<select value={selected.transition ?? "none"} onChange={event => updateSelected({transition:event.target.value as MontageTransition})}>
+                    {montageTransitions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+                  </select></label>
                 </div>
               </> : (
                 <label>Durée<input type="number" min=".5" step=".5" value={selected.duration||4} onChange={(e)=>updateSelected({duration:numberValue(e.target.value)})}/></label>
               )}
 
+              {montageTrack(selected) !== "video" && <label>Lier au clip<select value={items.findIndex(item => item.instanceId && item.instanceId === selected.linkedClipId) < 0 ? "" : items.findIndex(item => item.instanceId && item.instanceId === selected.linkedClipId)}
+                onChange={event => linkSelectedTo(event.target.value)}><option value="">Aucun lien</option>
+                {items.map((item,index) => item.item_type === "clip" ? <option key={index} value={index}>{item.title}</option> : null)}
+              </select></label>}
               <label>Note / texte<textarea value={selected.note} onChange={(e)=>updateSelected({note:e.target.value})}/></label>
 
               {(selected.item_type==="clip" || selected.item_type==="freeze") && <>
@@ -2925,7 +3232,7 @@ export default function MontageStudio({
               {["title","text","image"].includes(selected.item_type) && <>
                 <div className="mp-two"><label>X %<input type="number" value={selected.x ?? 50} onChange={e=>updateSelected({x:numberValue(e.target.value)})}/></label><label>Y %<input type="number" value={selected.y ?? 50} onChange={e=>updateSelected({y:numberValue(e.target.value)})}/></label></div>
                 <div className="mp-two"><label>Largeur %<input type="number" min="5" max="100" value={selected.width ?? (selected.item_type === "image" ? 30 : 70)} onChange={e=>updateSelected({width:numberValue(e.target.value)})}/></label><label>Rotation°<input type="number" value={selected.rotation ?? 0} onChange={e=>updateSelected({rotation:numberValue(e.target.value)})}/></label></div>
-                <label>Opacité<input type="range" min="0" max="1" step=".05" value={selected.opacity ?? 1} onChange={e=>updateSelected({opacity:numberValue(e.target.value)})}/></label>
+                <label>Couleur du texte<input type="color" value={selected.color ?? "#ffffff"} onChange={event => updateSelected({color:event.target.value})}/></label><label>Opacité<input type="range" min="0" max="1" step=".05" value={selected.opacity ?? 1} onChange={e=>updateSelected({opacity:numberValue(e.target.value)})}/></label>
                 {selected.item_type !== "image" && <><div className="mp-two"><label>Taille texte<input type="number" min="10" max="140" value={selected.fontSize ?? (selected.item_type === "title" ? 48 : 30)} onChange={e=>updateSelected({fontSize:numberValue(e.target.value)})}/></label><label>Police<select value={selected.fontFamily ?? "Arial"} onChange={e=>updateSelected({fontFamily:e.target.value})}><option>Arial</option><option>Roboto</option><option>Georgia</option><option>Impact</option></select></label></div><label>Alignement<select value={selected.textAlign ?? "center"} onChange={e=>updateSelected({textAlign:e.target.value as "left"|"center"|"right"})}><option value="left">Gauche</option><option value="center">Centre</option><option value="right">Droite</option></select></label></>}
                 <label><input type="checkbox" checked={selected.locked ?? false} onChange={e=>updateSelected({locked:e.target.checked})}/> Verrouiller le calque</label>
               </>}
@@ -2958,6 +3265,9 @@ export default function MontageStudio({
           {selected?.item_type === "audio" && (
             <div className="mp-audio-inspector">
               <strong>Audio</strong>
+              <label>Fondu d’entrée (s)<input type="number" min="0" step=".1" value={selected.fadeIn ?? 0} onChange={event => updateSelected({fadeIn:Math.max(0,Number(event.target.value))})}/></label>
+              <label>Fondu de sortie (s)<input type="number" min="0" step=".1" value={selected.fadeOut ?? 0} onChange={event => updateSelected({fadeOut:Math.max(0,Number(event.target.value))})}/></label>
+              <label><input type="checkbox" checked={selected.voice ?? false} onChange={event => updateSelected({voice:event.target.checked})}/> Atténuer le son du match</label>
               <label>
                 Volume
                 <input
@@ -2982,6 +3292,8 @@ export default function MontageStudio({
                 <button type="button" disabled={!historyAvailability.undo} onClick={undoEdit}>Annuler</button>
                 <button type="button" disabled={!historyAvailability.redo} onClick={redoEdit}>Rétablir</button>
                 <button type="button" onClick={chooseClips}>＋ Ajouter des clips</button>
+                <button type="button" onClick={() => {setAdvancedView(true);setToolTab("titles");}}>Titres</button>
+                <button type="button" disabled={!selected} onClick={() => {setAdvancedView(true);setToolTab("transitions");}}>Transitions</button>
               </div>
             </header>
             {otherItemCount > 0 && <button type="button" onClick={() => setAdvancedView(true)}>
@@ -3008,7 +3320,7 @@ export default function MontageStudio({
             <div>
               <button onClick={()=>setTimelineZoom(z=>Math.max(.5,z-.25))}>−</button>
               <span>{timelineZoom.toFixed(2)}×</span>
-              <button onClick={()=>setTimelineZoom(z=>Math.min(3,z+.25))}>＋</button>
+              <button onClick={()=>setTimelineZoom(z=>Math.min(8,z+.25))}>＋</button>
             </div>
           </div>
 
@@ -3023,7 +3335,7 @@ export default function MontageStudio({
                     <div className="mp-lane-body" data-track={track} onDragOver={event=>event.preventDefault()} onDrop={event=>dropOnTrack(event,track)}>
                       {items.map((item,index)=>montageTrack(item)===track && <button key={`${item.action_id}:${index}`} data-item-index={index} title={`${item.title} · ${formatClipTime(itemDuration(item))}${item.action?' · '+actionSub(item.action,matchMap):''}`} className={`mp-story-card type-${item.item_type} ${selectedIndex===index?'selected':''}`} style={{left:timelineStartOf(item,index)*timelineScale,width:Math.max(2,itemDuration(item)*timelineScale),top:track==='overlay'?(overlaySlots.get(index) || 0)*34+3:3}} onClick={()=>selectTimelineItem(index)} draggable onDragStart={event=>event.dataTransfer.setData('text/mybasket-story-index',String(index))} onDragOver={event=>event.preventDefault()} onDrop={event=>dropOnTrack(event,track,track==='video'?index:undefined)}>
                         {track==='video' && <div className="mp-story-visual">{item.item_type==='clip'?<ClipThumbnail paused={montagePlaying || clipPreviewPlaying} src={actionVideoUrl(item.action,matchMap)} time={item.clip_start}/>:<span>{item.title}</span>}</div>}
-                        <strong className="mp-story-title">{item.title || item.item_type}</strong>
+                        <strong className="mp-story-title">{item.linkedClipId ? "↳ " : ""}{item.title || item.item_type}</strong>
                         <small>{formatClipTime(itemDuration(item))}</small>
                         {item.item_type === "clip" && selectedIndex === index && (["start", "end"] as const).map(edge => (
                           <span key={edge} className={`mp-trim-handle edge-${edge}`} title={edge === "start" ? "Ajuster le début" : "Ajuster la fin"}
@@ -3032,10 +3344,38 @@ export default function MontageStudio({
                         ))}
                         <b onClick={event=>{event.stopPropagation();removeItem(index);}}>×</b>
                       </button>)}
+                      {track === "video" && timelineEntries.filter(({ item }) => montageTrack(item) === "video").slice(1).map(({ item, index, start }) =>
+                        (item.item_type === "clip" || item.item_type === "freeze") && <button key={`cut-${index}`} type="button" className="mp-cut-transition"
+                          style={{ left: start * timelineScale }} aria-label={`Transition avant ${item.title}`}
+                          onClick={() => { selectTimelineItem(index); setToolTab("transitions"); }}>◇</button>)}
+                      {track === "video" && filmItems.slice(1).map(({ item,index },rank) => {
+                        const previous = filmItems[rank];
+                        return previous.item.item_type === "clip" && item.item_type === "clip" && <button type="button"
+                          key={`roll-${index}`} className="mp-shared-cut" style={{left:timelineStartOf(item,index)*timelineScale}}
+                          aria-label={`Ajuster la coupe entre ${previous.item.title} et ${item.title}`}
+                          onPointerDown={event => beginSharedCut(event,previous.index,index)}
+                          onKeyDown={event => {
+                            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                            event.preventDefault();event.stopPropagation();
+                            rollCut(previous.index,index,event.key === "ArrowRight" ? .1 : -.1);
+                          }}>↔</button>;
+                      })}
                       {!items.some(item=>montageTrack(item)===track) && <span className="mp-lane-hint">{track==='overlay'?'Glisse un titre ici pour le superposer à la vidéo':track==='video'?'Glisse tes clips ici · un carton placé ici apparaît seul':'Piste audio'}</span>}
                     </div>
                   </div>
                 ))}
+                <div className="mp-drawing-lane">
+                  <strong>Dessins</strong>
+                  {filmItems.flatMap(({item,index}) => item.annotations.map(drawing => {
+                    const rate = item.playbackRate ?? 1;
+                    const start = item.item_type === "freeze" ? 0 : Math.max(0,(drawing.start-item.clip_start)/rate);
+                    const end = item.item_type === "freeze" ? itemDuration(item) : Math.min(itemDuration(item),(drawing.end-item.clip_start)/rate);
+                    return end > start ? <button type="button" key={`${index}:${drawing.id}`}
+                      style={{left:78+(timelineStartOf(item,index)+start)*timelineScale,width:Math.max(16,(end-start)*timelineScale)}}
+                      onClick={() => {selectTimelineItem(index);setPlayhead(timelineStartOf(item,index)+start);setSelectedDrawingId(drawing.id);setPanelTab("settings");}}
+                      title={`Dessin lié à ${item.title}`}>↳ {drawing.text || "Dessin"}</button> : null;
+                  }))}
+                </div>
                 <i className="mp-timeline-playhead" style={{left:78+playhead*timelineScale}} />
               </div>
             </div>
@@ -3127,7 +3467,7 @@ export default function MontageStudio({
 
         .montage-pro [hidden]{display:none!important}
         .mp-header{min-height:60px;height:auto;padding:8px 14px;gap:12px}.mp-brand strong{font-size:17px}.mp-brand em{display:none}.mp-logo{width:32px;height:32px}.mp-header-actions button{padding:7px 10px;font-size:12px}
-        .mp-grid{grid-template-columns:300px minmax(0,1fr);gap:8px;padding:8px}
+        .mp-grid{grid-template-columns:minmax(320px, .7fr) minmax(0,1.3fr);gap:8px;padding:8px}
         .mp-workspace-nav{grid-column:1/-1;grid-row:1;display:flex;align-items:center;gap:12px;min-width:0}.mp-workspace-nav>.mp-library-select{width:160px;margin:0;padding:7px;font-size:12px}.mp-workspace-nav small{margin-left:auto;font-size:11px;color:#777}
         .mp-workspace-nav [role=tablist],.mp-tool-tabs{display:flex;gap:3px;background:#eeeef1;border-radius:9px;padding:3px}
         .mp-workspace-nav [role=tab],.mp-tool-tabs button{border:0;background:transparent;border-radius:7px;padding:7px 12px;font-size:12px;font-weight:700;min-height:30px;cursor:pointer}.mp-workspace-nav [aria-selected=true],.mp-tool-tabs [aria-selected=true]{background:var(--wine);color:#fff}
@@ -3143,10 +3483,12 @@ export default function MontageStudio({
         .mp-stage{container-type:inline-size}.mp-stage .mp-editable-overlay,.mp-stage .mp-live-overlay{line-height:1.15;white-space:pre-wrap;overflow-wrap:anywhere;max-height:100%;overflow:hidden;border-radius:0}.mp-stage .mp-live-overlay{cursor:move}.mp-stage .mp-live-overlay img{max-width:none;width:100%;display:block}
         .mp-clip-collections{display:flex;gap:3px;padding:3px;background:#f0f0f3;border-radius:8px;margin-bottom:8px}.mp-clip-collections button{flex:1;font-size:11px;padding:6px;border:0;border-radius:6px;background:transparent}.mp-clip-collections [aria-selected=true]{background:var(--wine);color:#fff}
         .mp-match-clip-list{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}.mp-match-clip{display:grid;grid-template-columns:18px minmax(0,1fr) 28px 28px;padding:5px;gap:5px}.mp-match-clip-open{grid-column:2;grid-row:1;display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:7px}.mp-match-clip input{grid-row:1;grid-column:1}.mp-mini-star{grid-row:1;grid-column:3}.mp-mini-add{grid-row:1;grid-column:4}.mp-match-thumb{height:38px;aspect-ratio:auto}.mp-match-copy strong{font-size:10px}.mp-match-copy small{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}.mp-preview-details{font-size:11px;margin-top:6px}.mp-preview-details summary{cursor:pointer}.mp-source-card footer button{font-size:11px}.mp-source-card h2{font-size:14px}
-        .mp-match-clip{grid-template-columns:18px minmax(0,1fr) 28px auto}
+        .mp-match-clip{grid-template-columns:18px minmax(0,1fr) 28px 28px auto}.mp-mini-project{grid-row:1;grid-column:4;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--wine);min-height:26px}.mp-match-clip .mp-mini-add{grid-column:5}
         .mp-match-clip .mp-mini-add{width:auto;padding-inline:5px;white-space:nowrap;font-size:11px}
         .montage-pro[data-advanced=false] .mp-stage{width:min(100%,calc((clamp(300px,43vh,440px) - 100px) * 1.77778))}
         @media(max-width:600px){.montage-pro[data-advanced=false] .mp-stage{width:min(100%,420px)}}
+        .mp-cut-transition{position:absolute;top:3px;transform:translateX(-50%);z-index:2;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--wine);font-size:10px;padding:1px 3px;cursor:pointer}
+        .mp-copy-edit{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:8px}.mp-copy-edit label{display:grid;gap:3px}.mp-copy-edit input[type=number]{width:88px}.mp-copy-edit input,.mp-copy-edit button{min-height:32px}
         .mp-title-composer select{max-width:240px;font-size:11px;min-width:0}
         .mp-timeline-scroll{overflow:auto;max-height:240px;border-top:1px solid var(--line)}.mp-timeline-content{position:relative;min-width:100%}.mp-time-ruler{height:24px;position:relative;margin-left:78px;font-size:9px;color:#777;cursor:crosshair}.mp-time-ruler span{position:absolute;top:5px;border-left:1px solid #ddd;padding-left:3px;height:19px}
         .mp-timeline-lane{position:relative;border-top:1px solid #ececf0;background:#fafafa;min-width:100%}.mp-lane-label{position:sticky;left:0;width:78px;height:100%;display:flex;align-items:center;padding:6px;background:#f4f4f6;border-right:1px solid #ddd;z-index:4;font-size:10px;line-height:1.3}.mp-lane-body{position:absolute;left:78px;right:0;top:0;bottom:0}.mp-lane-hint{position:absolute;top:8px;left:10px;font-size:10px;color:#999;pointer-events:none;white-space:nowrap}.mp-timeline-playhead{position:absolute;top:0;bottom:0;border-left:2px solid var(--wine);pointer-events:none;z-index:3}
