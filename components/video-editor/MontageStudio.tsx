@@ -271,6 +271,7 @@ export default function MontageStudio({
   const [titleDraft, setTitleDraft] = useState("");
   const [titlePlacement, setTitlePlacement] = useState<"overlay" | "video">("overlay");
   const [titleTarget, setTitleTarget] = useState("");
+  const [titleStyle, setTitleStyle] = useState<"center" | "lower-third" | "chapter">("center");
   const [drawMode, setDrawMode] = useState<Drawing["kind"]>("arrow");
   const [drawColor, setDrawColor] = useState("#ffd34d");
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
@@ -1808,6 +1809,11 @@ export default function MontageStudio({
     setPanelTab("settings");
     setToolTab("titles");
     const placement = type === "title" ? titlePlacement : "overlay";
+    const titleFormatting: Partial<MontageItem> = type !== "title" ? {} : {
+      center: {},
+      "lower-third": { x: 27, y: 82, width: 46, height: 15, fontSize: 32, background: "#301822" },
+      chapter: { x: 50, y: 23, width: 76, height: 18, fontSize: 42, background: "#6B1A2C" },
+    }[titleStyle];
     const requested = titleTarget === "" ? (selected?.item_type === "clip" ? selectedIndex : items.findIndex(item=>item.item_type==='clip')) : Number(titleTarget);
     const targetIndex = requested >= 0 && items[requested]?.item_type === 'clip' ? requested : -1;
     const insertAt = placement === 'video' ? (targetIndex >= 0 ? targetIndex : items.length) : insertionIndex();
@@ -1821,13 +1827,14 @@ export default function MontageStudio({
         note: type === "text" ? value.trim() : "",
         clip_start: 0,
         clip_end: 0,
-        duration: type === "title" ? 4 : 4,
+        duration: 4,
         image_url: "",
         freeze_time: null,
         freeze_duration: null,
         annotations: [],
         track: placement,
         timeline_start: titleStart,
+        ...titleFormatting,
       };
       const rows = [...current];
       rows.splice(insertAt, 0, next);
@@ -2021,29 +2028,46 @@ export default function MontageStudio({
     return () => window.removeEventListener("keydown", onKey);
   }, [clipPreviewIndex, previewAction, previewActions.length, flash]);
 
+  const previewSourceUrl = actionVideoUrl(previewAction ?? undefined, matchMap);
+  const previewVideo = failedVideos.includes(previewSourceUrl) ? "" : previewSourceUrl;
+  const previewStart = previewAction && hasMontageBounds(previewAction) ? clipStart(previewAction) : null;
+  const previewEnd = previewAction && hasMontageBounds(previewAction) ? clipEnd(previewAction) : null;
+
   useEffect(() => {
     const video = clipPreviewVideoRef.current;
-    if (!video || !previewAction) return;
-    const start = clipStart(previewAction);
-    const end = clipEnd(previewAction);
-    const seek = () => {
-      video.currentTime = start;
-      setClipPreviewPlaying(false);
+    setClipPreviewPlaying(false);
+    if (!video || !previewVideo || previewStart == null || previewEnd == null) return;
+
+    const playClip = () => {
+      if (previewStart >= video.duration) return;
+      video.currentTime = previewStart;
+      void video.play().catch(() => {
+        // Native controls remain available if the browser blocks autoplay.
+      });
     };
-    if (video.readyState >= 1 && video.currentSrc === video.src) seek();
-    else video.addEventListener("loadedmetadata", seek, { once: true });
-    const tick = () => {
-      if (video.currentTime >= end) {
+    const stopAtClipEnd = () => {
+      if (video.currentTime >= previewEnd) {
         video.pause();
-        video.currentTime = end;
+        if (video.currentTime > previewEnd) video.currentTime = previewEnd;
       }
     };
-    video.addEventListener("timeupdate", tick);
-    return () => {
-      video.removeEventListener("loadedmetadata", seek);
-      video.removeEventListener("timeupdate", tick);
+    const restartAtClipStart = () => {
+      if (video.currentTime < previewStart || video.currentTime >= previewEnd) {
+        video.currentTime = previewStart;
+      }
     };
-  }, [previewAction, actionVideoUrl(previewAction || undefined, matchMap)]);
+
+    video.addEventListener("timeupdate", stopAtClipEnd);
+    video.addEventListener("play", restartAtClipStart);
+    if (video.readyState >= 1 && video.currentSrc === video.src) playClip();
+    else video.addEventListener("loadedmetadata", playClip, { once: true });
+    return () => {
+      video.removeEventListener("loadedmetadata", playClip);
+      video.removeEventListener("timeupdate", stopAtClipEnd);
+      video.removeEventListener("play", restartAtClipStart);
+      video.pause();
+    };
+  }, [previewVideo, previewAction?.id, previewStart, previewEnd]);
 
   const toggleLibrarySelection = (actionId: string) => {
     setLibrarySelection((current) =>
@@ -2087,8 +2111,6 @@ export default function MontageStudio({
   const stageItem = stageEntry?.item;
   const stageSourceUrl = actionVideoUrl(stageItem?.action, matchMap);
   const stageVideo = failedVideos.includes(stageSourceUrl) ? "" : stageSourceUrl;
-  const previewSourceUrl = actionVideoUrl(previewAction ?? undefined, matchMap);
-  const previewVideo = failedVideos.includes(previewSourceUrl) ? "" : previewSourceUrl;
   const failVideo = (url: string) => {
     setFailedVideos(current => current.includes(url) ? current : [...current, url]);
     setMontagePlaying(false);
@@ -2723,6 +2745,11 @@ export default function MontageStudio({
             </>}
             {toolTab==='titles' && <form className="mp-title-composer" onSubmit={event=>{event.preventDefault();addDesignItem('title',titleDraft.trim() || 'Nouveau titre');setTitleDraft('');}}>
               <input aria-label="Texte du nouveau titre" placeholder="Écris ton titre…" value={titleDraft} onChange={event=>setTitleDraft(event.target.value)} />
+              <select aria-label="Style du nouveau titre" value={titleStyle} onChange={event => setTitleStyle(event.target.value as typeof titleStyle)}>
+                <option value="center">Centré</option>
+                <option value="lower-third">Bandeau en bas</option>
+                <option value="chapter">Titre de chapitre</option>
+              </select>
               <select aria-label="Placement du nouveau titre" value={titlePlacement} onChange={event=>setTitlePlacement(event.target.value as 'overlay'|'video')}><option value="overlay">Sur la vidéo</option><option value="video">Carton seul avant un clip</option></select>
               <select aria-label="Clip cible du titre" value={titleTarget} onChange={event=>setTitleTarget(event.target.value)}><option value="">{titlePlacement==='video'?'Avant le clip sélectionné / premier clip':'Au clip sélectionné / curseur'}</option>{items.map((item,index)=>item.item_type==='clip'?<option key={index} value={index}>{index+1} · {item.title}</option>:null)}</select>
               <button type="submit">＋ Ajouter le titre</button>
