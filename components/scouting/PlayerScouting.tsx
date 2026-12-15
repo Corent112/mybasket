@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from "react";
 import { ChevronDown, Images, Layers3, NotebookPen, Pencil, Plus, SlidersHorizontal, Trash2, Upload } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import ScoutingRosterImport, { type ScoutingImportCandidate } from "./ScoutingRosterImport";
@@ -603,7 +603,9 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
   const draggedPlayerIndex = rankingRows.findIndex(row => row.id === draggedPlayerId);
   const positionColumns = positions.map(post => visible.filter(player => player.positions.includes(post)));
   const tableRows = Math.max(10, ...positionColumns.map(column => column.length));
-  const month = Number(draft.fields.naissance?.slice(5, 7));
+  const birth = draft.fields.naissance || "";
+  const birthDate = /^\d{4}-\d{2}-\d{2}$/.test(birth) ? birth : "";
+  const month = Number(birthDate.slice(5, 7));
   const quarter = month ? `T${Math.ceil(month / 3)}` : "";
 
   async function move(from: string, to: string) {
@@ -746,10 +748,19 @@ export default function PlayerScouting({ ownerId }: { ownerId: string }) {
         {draft.photo && <button type="button" disabled={busy || photoBusy} onClick={() => setDraft(current => ({ ...current, photo: undefined }))}>Retirer la photo</button>}</>}
       </div>
       <div className={styles.grid}>
-        {identity.slice(0, 5).map(([key, label]) => <label key={key}>{label}<input required={key === "nom" || key === "prenom"} maxLength={key === "nom" || key === "prenom" || key === "club" ? 150 : undefined}
-          type={key === "naissance" ? "date" : key === "maillot" ? "number" : "text"} min={key === "maillot" ? 0 : undefined}
-          max={key === "maillot" ? 99 : undefined} value={draft.fields[key] || ""} onChange={e => change(key, e.target.value)}/>
-          {key === "naissance" && quarter && <output>Trimestre {quarter}</output>}</label>)}
+        {identity.slice(0, 5).map(([key, label]) => key === "naissance" ? <Fragment key={key}>
+          <label>Année de naissance<input type="text" inputMode="numeric" pattern="[0-9]{4}" maxLength={4}
+            placeholder="AAAA" value={birth.slice(0, 4)} onChange={event => {
+              const year = event.target.value.replace(/[^0-9]/g, "");
+              if (year !== birth.slice(0, 4)) change(key, year);
+            }}/></label>
+          <label>Date complète (facultative)<input type="date" value={birthDate}
+            onChange={event => change(key, event.target.value || birth.slice(0, 4))}/>
+            {quarter && <output>Trimestre {quarter}</output>}</label>
+        </Fragment> : <label key={key}>{label}<input required={key === "nom" || key === "prenom"}
+          maxLength={key === "maillot" ? undefined : 150} type={key === "maillot" ? "number" : "text"}
+          min={key === "maillot" ? 0 : undefined} max={key === "maillot" ? 99 : undefined}
+          value={draft.fields[key] || ""} onChange={event => change(key, event.target.value)}/></label>)}
       </div>
       {!editingShare && <label>Groupe<select value={draft.fields.scoutingGroup || ""} onChange={event => change("scoutingGroup", event.target.value)}>
         <option value="">Aucun groupe</option>
