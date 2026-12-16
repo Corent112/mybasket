@@ -1209,7 +1209,11 @@ export default function MontageStudio({
   const insertionIndex = () =>
     items.length === 0 ? 0 : clamp(selectedIndex + 1, 0, items.length);
 
-  const addActions = (incoming: ActionRow[], position?: number, registerReferences = true) => {
+  const addActions = (sources: ActionRow[], position?: number, registerReferences = true) => {
+    const incoming = sources.map(action => {
+      const trim = sourceTrims[action.id];
+      return trim ? { ...action, ...trim } : action;
+    });
     if (!incoming.length || incoming.some(action => !hasMontageBounds(action))) return false;
     const insertAt = position == null ? items.length : clamp(position, 0, items.length);
     const additions = incoming.map((action): MontageItem => ({
@@ -2376,7 +2380,7 @@ export default function MontageStudio({
   const addSelectedLibraryClips = () => {
     const selectedActions = librarySelection.flatMap(id => {
       const action = libraryView === "project" ? previewActions.find(row => row.id === id) : actionsById.get(id);
-      return action ? [withReceivedDetails(action)] : [];
+      return action ? [libraryView === "project" ? action : withReceivedDetails(action)] : [];
     });
     const playable = selectedActions.filter(hasMontageBounds);
     if (!addActions(playable)) {
