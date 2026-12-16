@@ -311,7 +311,7 @@ export default function Header() {
             aria-label="Favoris"
           >
             <svg className="favorites-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path d="m12 1.5 3.2 6.7 7.3 1-5.3 5.2 1.3 7.3-6.5-3.5-6.5 3.5 1.3-7.3-5.3-5.2 7.3-1z" fill="currentColor" />
+              <path d="m12 1.5 3.2 6.7 7.3 1-5.3 5.2 1.3 7.3-6.5-3.5-6.5 3.5 1.3-7.3-5.3-5.2 7.3-1z" style={{ fill: "#ffd166" }} />
             </svg>
           </Link>
 
