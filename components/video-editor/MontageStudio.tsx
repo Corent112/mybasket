@@ -265,6 +265,7 @@ export default function MontageStudio({
   const [montageId, setMontageId] = useState(initialMontageId);
   const [title, setTitle] = useState("Nouveau montage");
   const [coachNote, setCoachNote] = useState("");
+  const [trimDraft, setTrimDraft] = useState<{ id: string; start: number; end: number } | null>(null);
   const [chosenClips, setChosenClips] = useState<ActionRow[]>([]);
   const [sourceTrims, setSourceTrims] = useState<Record<string, { resolved_clip_start: number; resolved_clip_end: number }>>({});
   const [projectClips, setProjectClips] = useState<ProjectClip[]>([]);
@@ -1902,6 +1903,8 @@ export default function MontageStudio({
   }, [search, filter, clipQuarter, selectedMatchFilter, selectedActionFilter, selectedPlayerFilter, selectedSystemFilter, selectedContextFilter, selectedThemeId, libraryView, clipSort]);
 
   const previewSource = clipPreviewIndex == null ? null : previewActions[clipPreviewIndex] || null;
+  const activeTrim = trimDraft && trimDraft.id === previewSource?.id ? trimDraft : null;
+  useEffect(() => { setTrimDraft(null); }, [previewSource?.id]);
   const previewTrim = previewSource ? sourceTrims[previewSource.id] : undefined;
   const previewAction = useMemo(() => previewSource && previewTrim
     ? { ...previewSource, ...previewTrim }
@@ -2329,7 +2332,7 @@ export default function MontageStudio({
 
   useEffect(() => {
     const video = clipPreviewVideoRef.current;
-    if (!video || !previewAction || !hasMontageBounds(previewAction)) return;
+    if (!video || !previewAction || !hasMontageBounds(previewAction) || activeTrim) return;
     const start = clipStart(previewAction);
     const end = clipEnd(previewAction);
     const seek = () => {
@@ -2362,7 +2365,7 @@ export default function MontageStudio({
       video.removeEventListener("timeupdate", tick);
       video.removeEventListener("ended", tick);
     };
-  }, [previewAction, previewMode, clipPreviewIndex, previewActions.length, actionVideoUrl(previewAction || undefined, matchMap)]);
+  }, [previewAction, previewMode, clipPreviewIndex, previewActions.length, previewVideo, Boolean(activeTrim)]);
 
   const toggleLibrarySelection = (actionId: string) => {
     setLibrarySelection((current) =>
@@ -2935,6 +2938,35 @@ export default function MontageStudio({
               )}
             </div>
 
+            {activeTrim && <div className="mp-trim-markers" aria-label="Rognage du clip">
+              <small>Déplace le curseur du lecteur sur l’image voulue, puis marque le début et la fin.</small>
+              {(["start", "end"] as const).map(edge => <button key={edge} type="button" onClick={() => {
+                const video = clipPreviewVideoRef.current;
+                if (!video || video.readyState < 1 || !Number.isFinite(video.currentTime)) {
+                  flash("Attends que la vidéo soit chargée.");
+                  return;
+                }
+                video.pause();
+                const time = video.currentTime;
+                setTrimDraft(current => current ? { ...current, [edge]: time } : current);
+              }}>{edge === "start" ? "Début ici" : "Fin ici"} · {formatClipTime(activeTrim[edge])}</button>)}
+              <button type="button" className="gold" disabled={activeTrim.end <= activeTrim.start} onClick={() => {
+                const duration = clipPreviewVideoRef.current?.duration;
+                if (!duration || activeTrim.start < 0 || activeTrim.end <= activeTrim.start || activeTrim.end > duration) {
+                  flash("Place le début avant la fin, dans la durée du fichier vidéo.");
+                  return;
+                }
+                const bounds = { resolved_clip_start: activeTrim.start, resolved_clip_end: activeTrim.end };
+                setSourceTrims(current => ({ ...current, [previewAction.id]: bounds }));
+                keepProjectClips([{ ...previewAction, ...bounds }]);
+                setProjectClips(current => current.map(clip => clip.actionId === previewAction.id
+                  ? { ...clip, start: activeTrim.start, end: activeTrim.end } : clip));
+                setTrimDraft(null);
+                flash("Coupe enregistrée dans les clips du projet.");
+              }}>Sauvegarder la coupe</button>
+              <button type="button" onClick={() => setTrimDraft(null)}>Annuler</button>
+              {activeTrim.end <= activeTrim.start && <small>La fin doit être après le début.</small>}
+            </div>}
             {libraryView === "project" && <details className="mp-preview-details">
               <summary>Modifier la copie du projet</summary>
               <form key={previewAction.id} className="mp-copy-edit" onSubmit={event => {
@@ -3322,35 +3354,12 @@ export default function MontageStudio({
               <LocalMatchVideoButton key={String(previewAction.match_id)} matchId={String(previewAction.match_id)}
                 teamId={teamId} directSelection sessionOnly emptyLabel="Lier la vidéo du match" />
             </div>}
-            {previewSource && hasMontageBounds(previewSource) && <details className="mp-inspector-options" key={previewSource.id}>
-              <summary>Rogner le clip</summary>
-              <form className="mp-source-trim" key={`${clipStart(previewAction)}:${clipEnd(previewAction)}`}
-                onSubmit={event => {
-                  event.preventDefault();
-                  const fields = new FormData(event.currentTarget);
-                  const start = Number(fields.get("start"));
-                  const end = Number(fields.get("end"));
-                  if (!Number.isFinite(start) || !Number.isFinite(end) ||
-                    start < clipStart(previewSource) || end > clipEnd(previewSource) || end <= start) {
-                    flash("Choisis un début et une fin dans les bornes du clip, avec une fin après le début.");
-                    return;
-                  }
-                  setSourceTrims(current => ({ ...current, [previewSource.id]: { resolved_clip_start: start, resolved_clip_end: end } }));
-                  flash(`Rognage appliqué · ${formatClipTime(end - start)}`);
-                }}>
-                <small>Timecodes dans la vidéo source, en secondes. Le lecteur prévisualise la coupe après application.</small>
-                <label>Début <input name="start" type="number" step="any" required
-                  min={clipStart(previewSource)} max={clipEnd(previewSource)} defaultValue={clipStart(previewAction)} /></label>
-                <label>Fin <input name="end" type="number" step="any" required
-                  min={clipStart(previewSource)} max={clipEnd(previewSource)} defaultValue={clipEnd(previewAction)} /></label>
-                <button type="submit">Appliquer le rognage</button>
-                <button type="button" disabled={!previewTrim} onClick={() => setSourceTrims(current => {
-                  const next = { ...current };
-                  delete next[previewSource.id];
-                  return next;
-                })}>Rétablir la coupe d’origine</button>
-              </form>
-            </details>}
+            {hasMontageBounds(previewAction) && <button type="button" disabled={!previewVideo} onClick={() => {
+              clipPreviewVideoRef.current?.pause();
+              setTrimDraft({ id: previewAction.id, start: clipStart(previewAction), end: clipEnd(previewAction) });
+              setCompactPanel("player");
+            }}>Rogner dans le lecteur</button>}
+            {!previewVideo && <small>Lie la vidéo pour choisir les points de coupe.</small>}
             <div className="mp-tactical-actions">
               {!chosenClips.some(clip => clip.id === previewAction.id) && <button type="button" className="mp-accent" disabled={!hasMontageBounds(previewAction)}
                 onClick={() => replaceIndex !== null ? replaceWithAction(previewAction) : addAction(previewAction)}>
@@ -3788,10 +3797,8 @@ export default function MontageStudio({
         }
         .mp-inspector-block { padding:9px; margin-bottom:8px; border:1px solid var(--line); border-radius:7px }
         .mp-inspector-hint { color:var(--muted); font-size:11px; margin:4px 0 }
-        .mp-source-trim { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-block:6px }
-        .mp-source-trim small { grid-column:1/-1 }
-        .mp-source-trim label { display:grid; gap:4px; min-width:0 }
-        .mp-source-trim input { width:100%; min-width:0 }
+        .mp-trim-markers { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-block:6px }
+        .mp-trim-markers small { flex-basis:100% }
         .mp-chosen-list { display:grid; gap:6px; padding:0; margin:0 0 12px; list-style:none }
         .mp-chosen-list li { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:6px }
         .mp-chosen-list li div { display:flex; flex-wrap:wrap; gap:4px }
