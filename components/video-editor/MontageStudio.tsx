@@ -266,8 +266,9 @@ export default function MontageStudio({
   const [title, setTitle] = useState("Nouveau montage");
   const [coachNote, setCoachNote] = useState("");
   const [chosenClips, setChosenClips] = useState<ActionRow[]>([]);
+  const [sourceTrims, setSourceTrims] = useState<Record<string, { resolved_clip_start: number; resolved_clip_end: number }>>({});
   const [projectClips, setProjectClips] = useState<ProjectClip[]>([]);
-  useEffect(() => { setChosenClips([]); }, [teamId, montageId]);
+  useEffect(() => { setChosenClips([]); setSourceTrims({}); }, [teamId, montageId]);
   const [previewMode, setPreviewMode] = useState<"single" | "loop" | "continuous">("single");
   const [clipQuarter, setClipQuarter] = useState("");
   const matchFilters = useRef(new Map<string, { search: string; filter: typeof filter; quarter: string; action: string; player: string; system: string; context: string; position: number; limit: number }>());
@@ -1900,8 +1901,11 @@ export default function MontageStudio({
     return () => window.cancelAnimationFrame(frame);
   }, [search, filter, clipQuarter, selectedMatchFilter, selectedActionFilter, selectedPlayerFilter, selectedSystemFilter, selectedContextFilter, selectedThemeId, libraryView, clipSort]);
 
-  const previewAction =
-    clipPreviewIndex == null ? null : previewActions[clipPreviewIndex] || null;
+  const previewSource = clipPreviewIndex == null ? null : previewActions[clipPreviewIndex] || null;
+  const previewTrim = previewSource ? sourceTrims[previewSource.id] : undefined;
+  const previewAction = useMemo(() => previewSource && previewTrim
+    ? { ...previewSource, ...previewTrim }
+    : previewSource, [previewSource, previewTrim]);
 
   useEffect(() => {
     setClipPreviewPlaying(false);
@@ -3282,9 +3286,12 @@ export default function MontageStudio({
 
 
         <aside className="mp-inspector" id="mp-panel-settings" role="tabpanel" aria-labelledby="mp-tab-settings" data-inspector-open={panelTab === "settings" || Boolean(previewAction)}>
-          <h2 className="mp-block-title">Clips choisis {chosenClips.length > 0 && <small>({chosenClips.length})</small>}</h2>
+          <section className="mp-inspector-block" aria-labelledby="mp-chosen-title">
+          <h2 id="mp-chosen-title" className="mp-block-title">Clips choisis {chosenClips.length > 0 && <small>({chosenClips.length})</small>}</h2>
           {chosenClips.length > 0 && <ul className="mp-chosen-list">
-            {chosenClips.map(clip => <li key={clip.id}>
+            {chosenClips.map(source => {
+              const clip = { ...source, ...sourceTrims[source.id] };
+              return <li key={clip.id}>
               <strong>{clipLabel(clip)}</strong>
               <small>{actionSub(clip, matchMap)}</small>
               <div>
@@ -3296,8 +3303,13 @@ export default function MontageStudio({
                   if (previewAction?.id === clip.id) setClipPreviewIndex(null);
                 }}>×</button>
               </div>
-            </li>)}
+            </li>;
+            })}
           </ul>}
+          {chosenClips.length === 0 && <p className="mp-inspector-hint">Utilise « + » pour garder un clip ici.</p>}
+          </section>
+          <section className="mp-inspector-block" aria-labelledby="mp-selected-title">
+          <h2 id="mp-selected-title" className="mp-block-title">Clip sélectionné</h2>
           {previewAction ? <>
             <div className="mp-inspector-card">
               <span className="mp-inspector-thumb"><ClipThumbnail src={actionVideoUrl(previewAction, matchMap)}
@@ -3310,6 +3322,35 @@ export default function MontageStudio({
               <LocalMatchVideoButton key={String(previewAction.match_id)} matchId={String(previewAction.match_id)}
                 teamId={teamId} directSelection sessionOnly emptyLabel="Lier la vidéo du match" />
             </div>}
+            {previewSource && hasMontageBounds(previewSource) && <details className="mp-inspector-options" key={previewSource.id}>
+              <summary>Rogner le clip</summary>
+              <form className="mp-source-trim" key={`${clipStart(previewAction)}:${clipEnd(previewAction)}`}
+                onSubmit={event => {
+                  event.preventDefault();
+                  const fields = new FormData(event.currentTarget);
+                  const start = Number(fields.get("start"));
+                  const end = Number(fields.get("end"));
+                  if (!Number.isFinite(start) || !Number.isFinite(end) ||
+                    start < clipStart(previewSource) || end > clipEnd(previewSource) || end <= start) {
+                    flash("Choisis un début et une fin dans les bornes du clip, avec une fin après le début.");
+                    return;
+                  }
+                  setSourceTrims(current => ({ ...current, [previewSource.id]: { resolved_clip_start: start, resolved_clip_end: end } }));
+                  flash(`Rognage appliqué · ${formatClipTime(end - start)}`);
+                }}>
+                <small>Timecodes dans la vidéo source, en secondes. Le lecteur prévisualise la coupe après application.</small>
+                <label>Début <input name="start" type="number" step="any" required
+                  min={clipStart(previewSource)} max={clipEnd(previewSource)} defaultValue={clipStart(previewAction)} /></label>
+                <label>Fin <input name="end" type="number" step="any" required
+                  min={clipStart(previewSource)} max={clipEnd(previewSource)} defaultValue={clipEnd(previewAction)} /></label>
+                <button type="submit">Appliquer le rognage</button>
+                <button type="button" disabled={!previewTrim} onClick={() => setSourceTrims(current => {
+                  const next = { ...current };
+                  delete next[previewSource.id];
+                  return next;
+                })}>Rétablir la coupe d’origine</button>
+              </form>
+            </details>}
             <div className="mp-tactical-actions">
               {!chosenClips.some(clip => clip.id === previewAction.id) && <button type="button" className="mp-accent" disabled={!hasMontageBounds(previewAction)}
                 onClick={() => replaceIndex !== null ? replaceWithAction(previewAction) : addAction(previewAction)}>
@@ -3342,7 +3383,7 @@ export default function MontageStudio({
               setMontagePlaying(false);setClipPreviewIndex(null);setComparisonIndex(selectedIndex);
             }}>Comparer deux actions</button>
           </div>}
-          {!selected ? <div className="mp-empty">Clique sur « + » à côté d’un clip pour le retrouver ici.</div> : (
+          {!selected ? <div className="mp-empty">Ouvre un clip dans la liste ou clique sur un élément de la timeline.</div> : (
             <details id="mp-inspector-options" className="mp-inspector-options" key={selectedIndex} open={selected.item_type !== "clip"}>
               <summary>Réglages détaillés</summary>
             <div className="mp-inspector-form">
@@ -3480,6 +3521,7 @@ export default function MontageStudio({
           )}
 
           </>}
+          </section>
           <details className="mp-inspector-options"><summary>Notes du projet</summary><textarea aria-label="Notes du projet" value={coachNote} onChange={(e)=>setCoachNote(e.target.value)}/></details>
         </aside>
           <div className="mp-storyboard" ref={filmRef} tabIndex={-1}>
@@ -3744,6 +3786,12 @@ export default function MontageStudio({
           .montage-pro.montage-pro .mp-story-toolbar { flex-wrap:nowrap; overflow-x:auto }
           .montage-pro.montage-pro .mp-story-toolbar button { flex:none }
         }
+        .mp-inspector-block { padding:9px; margin-bottom:8px; border:1px solid var(--line); border-radius:7px }
+        .mp-inspector-hint { color:var(--muted); font-size:11px; margin:4px 0 }
+        .mp-source-trim { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; margin-block:6px }
+        .mp-source-trim small { grid-column:1/-1 }
+        .mp-source-trim label { display:grid; gap:4px; min-width:0 }
+        .mp-source-trim input { width:100%; min-width:0 }
         .mp-chosen-list { display:grid; gap:6px; padding:0; margin:0 0 12px; list-style:none }
         .mp-chosen-list li { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:6px }
         .mp-chosen-list li div { display:flex; flex-wrap:wrap; gap:4px }
