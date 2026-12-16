@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import { loadMontageLibrary, hasMontageBounds, synchronizeMontageAction, type MontageAction, type MontageMatch } from "@/lib/montage/multi-match-data";
+import { loadMontageLibrary, matchMontageSync, hasMontageBounds, synchronizeMontageAction, type MontageAction, type MontageMatch } from "@/lib/montage/multi-match-data";
 import { fingerprintVideo } from "@/lib/local-match-project";
 import { MONTAGE_INCOMING_EVENT, incomingMontageKey, readIncomingClips, markIncomingReceived, type IncomingMontageClip } from "@/lib/montage/incoming-clips";
 import { enforceTimelineSequence, montageItemDuration, montageTrack } from "@/lib/montage/timeline-sequence";
@@ -25,13 +25,7 @@ import { createClient } from "@/lib/supabase/client";
 
 type TeamRow = { id: string; name: string };
 
-type MatchRow = {
-  id: string;
-  opponent: string | null;
-  match_date: string | null;
-  video_url: string | null;
-  youtube_url: string | null;
-};
+type MatchRow = MontageMatch;
 
 type ActionRow = MontageAction;
 
@@ -271,7 +265,9 @@ export default function MontageStudio({
   const [montageId, setMontageId] = useState(initialMontageId);
   const [title, setTitle] = useState("Nouveau montage");
   const [coachNote, setCoachNote] = useState("");
+  const [chosenClips, setChosenClips] = useState<ActionRow[]>([]);
   const [projectClips, setProjectClips] = useState<ProjectClip[]>([]);
+  useEffect(() => { setChosenClips([]); }, [teamId, montageId]);
   const [previewMode, setPreviewMode] = useState<"single" | "loop" | "continuous">("single");
   const [clipQuarter, setClipQuarter] = useState("");
   const matchFilters = useRef(new Map<string, { search: string; filter: typeof filter; quarter: string; action: string; player: string; system: string; context: string; position: number; limit: number }>());
@@ -315,7 +311,7 @@ export default function MontageStudio({
   const sourceDurations = useRef(new Map<string, number>());
   const filmRef = useRef<HTMLDivElement>(null);
   const exportRef = useRef<HTMLButtonElement>(null);
-  const [toolTab, setToolTab] = useState<"edit" | "draw" | "titles" | "transitions">("edit");
+  const [toolTab, setToolTab] = useState<"edit" | "draw" | "titles" | "transitions" | "audio">("edit");
   const [titleDraft, setTitleDraft] = useState("");
   const [titlePlacement, setTitlePlacement] = useState<"overlay" | "video">("overlay");
   const [titleTarget, setTitleTarget] = useState("");
@@ -823,6 +819,18 @@ export default function MontageStudio({
   }, [actions]);
   const libraryMatch = matchMap.get(selectedMatchFilter);
 
+  const matchShortcuts = useMemo(() => {
+    const byFixture = new Map<string, MatchRow>();
+    for (const match of matches) {
+      const fixture = `${match.opponent ?? match.id}:${match.match_date ?? match.id}`;
+      const previous = byFixture.get(fixture);
+      if (!previous || (!previous.project_state?.videoFilename && match.project_state?.videoFilename)) {
+        byFixture.set(fixture, match);
+      }
+    }
+    return [...byFixture.values()].slice(0, 3);
+  }, [matches]);
+
   const showMatchClips = (matchId: string) => {
     if (libraryView === "all") {
       matchFilters.current.set(`${teamId}:${selectedMatchFilter}`, {
@@ -1136,6 +1144,7 @@ export default function MontageStudio({
       })),
     }));
     setReplaceIndex(null);
+    setChosenClips(current => current.filter(clip => clip.id !== action.id));
     selectTimelineItem(replaceIndex);
   };
 
@@ -1215,6 +1224,7 @@ export default function MontageStudio({
       return enforceTimelineSequence(rows);
     });
     setSelectedIndex(insertAt);
+    setChosenClips(current => current.filter(clip => !incoming.some(action => action.id === clip.id)));
     setClipPreviewIndex(null);
     setMontagePlaying(false);
     setPlayhead(items.slice(0, insertAt).reduce((time, item) => time + (montageTrack(item) === "video" ? montageItemDuration(item) : 0), 0));
@@ -2627,7 +2637,7 @@ export default function MontageStudio({
             {teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
           </select>
           <div role="tablist" aria-label="Panneau de travail">
-            {([['clips','Clips'],['playlists','Playlists'],['settings','Réglages']] as const).map(([id,label]) => <button key={id} id={`mp-tab-${id}`} role="tab" aria-selected={panelTab===id} aria-controls={`mp-panel-${id}`} onClick={()=>{setPanelTab(id);setCompactPanel("library");}}>{label}</button>)}
+            {([['clips','Clips'],['playlists','Playlists'],['settings','Réglages']] as const).map(([id,label]) => <button key={id} id={`mp-tab-${id}`} role="tab" aria-selected={panelTab===id} aria-controls={`mp-panel-${id}`} onClick={()=>{setPanelTab(id);setCompactPanel("library");if(id==="clips")setClipPreviewIndex(null);}}>{label}</button>)}
           </div>
           <button type="button" className="mp-compact-player" aria-pressed={compactPanel === "player"} onClick={() => setCompactPanel("player")}>Lecteur</button>
           <button type="button" className="mp-view-toggle" aria-pressed={advancedView} onClick={() => {
@@ -2725,7 +2735,7 @@ export default function MontageStudio({
           </div>
 
           {libraryView === "all" && matches.length > 0 && <div className="mp-match-shortcuts" aria-label="Choisir rapidement un match">
-            {matches.slice(0, 3).map(match => <button key={match.id} type="button" aria-pressed={selectedMatchFilter === match.id}
+            {matchShortcuts.map(match => <button key={match.id} type="button" aria-pressed={selectedMatchFilter === match.id}
               onClick={() => showMatchClips(match.id)}>{match.opponent || match.match_date || "Match"}</button>)}
           </div>}
           {libraryView !== "project" && <><label className="mp-match-source">
@@ -2734,8 +2744,11 @@ export default function MontageStudio({
               <option value="">Tous les matchs</option>
               {matches.map(match => {
                 const count = clipsPerMatch.get(match.id) ?? 0;
+                const sync = matchMontageSync(match);
+                const start = sync.periodMarkers?.["1"]?.start ?? sync.offset;
+                const sourceLabel = start > 0 ? ` · Début vidéo ${formatClipTime(start)}` : match.project_state?.videoFilename ? " · Vidéo de codage" : " · Sans vidéo de codage";
                 return <option key={match.id} value={match.id}>
-                  {match.opponent || "Adversaire"} · {match.match_date || "Date inconnue"} · {count} clip{count !== 1 ? "s" : ""}{getLocalMatchVideoUrl(match.id) ? " · Vidéo reliée" : ""}
+                  {match.opponent || "Adversaire"} · {match.match_date || "Date inconnue"} · {count} clip{count !== 1 ? "s" : ""}{sourceLabel}{getLocalMatchVideoUrl(match.id) ? " · Vidéo reliée" : ""}
                 </option>;
               })}
             </select>
@@ -2848,9 +2861,16 @@ export default function MontageStudio({
                       setProjectClips(current => current.filter(clip => clip.actionId !== id));
                     }}>×</button>
                     : null}
-                  <button className="mp-mini-add" type="button" title="Ouvrir dans Clip sélectionné"
-                    aria-label={`Ouvrir ${clipLabel(action)} dans Clip sélectionné`}
-                    onClick={() => {setMontagePlaying(false);setClipPreviewIndex(index);setCompactPanel("library");}}>＋</button>
+                  <button className="mp-mini-add" type="button" title="Ajouter aux clips choisis"
+                    aria-label={`Ajouter ${clipLabel(action)} aux clips choisis`}
+                    aria-pressed={chosenClips.some(clip => clip.id === id)}
+                    onClick={() => {
+                      setChosenClips(current => current.some(clip => clip.id === id) ? current : [...current, action]);
+                      setMontagePlaying(false);
+                      setClipPreviewIndex(index);
+                      setCompactPanel("library");
+                      flash("Clip disponible à droite dans « Clips choisis ».");
+                    }}>{chosenClips.some(clip => clip.id === id) ? "✓" : "＋"}</button>
                 </div>
               );
             })}
@@ -3175,7 +3195,7 @@ export default function MontageStudio({
 
           <div hidden={!advancedView}>
           <div className="mp-tool-tabs" role="tablist" aria-label="Outils de montage">
-            {([['edit','Montage'],['draw','Dessiner'],['titles','Titres'],['transitions','Transitions']] as const).map(([id,label]) => <button key={id} id={`mp-tool-${id}`} role="tab" aria-selected={toolTab===id} aria-controls={`mp-tools-${id}`} onClick={()=>{setToolTab(id); if(id==='draw'){setMontagePlaying(false);setClipPreviewIndex(null);}}}>{label}</button>)}
+            {([['edit','Montage'],['draw','Dessiner'],['titles','Titres'],['transitions','Transitions'],['audio','Audio']] as const).map(([id,label]) => <button key={id} id={`mp-tool-${id}`} role="tab" aria-selected={toolTab===id} aria-controls={`mp-tools-${id}`} onClick={()=>{setToolTab(id); if(id==='draw'){setMontagePlaying(false);setClipPreviewIndex(null);}}}>{label}</button>)}
           </div>
           <div className="mp-tools" id={`mp-tools-${toolTab}`} role="tabpanel" aria-labelledby={`mp-tool-${toolTab}`}>
             {toolTab==='edit' && <>
@@ -3184,8 +3204,7 @@ export default function MontageStudio({
               <button disabled={!selected} onClick={()=>setPanelTab('settings')}>Réglages du clip</button>
               <button onClick={()=>imageInputRef.current?.click()} disabled={designUploading}>Image</button>
               <button onClick={addFreezeItem}>Arrêt sur image</button>
-              <button onClick={()=>audioInputRef.current?.click()} disabled={audioUploading}>Audio</button>
-              <button onClick={() => void toggleVoiceRecording()} disabled={audioUploading}>{recordingVoice ? "Arrêter la voix off" : "Enregistrer une voix off"}</button>
+              <button onClick={()=>setToolTab("audio")}>Audio</button>
             </>}
             {toolTab==='draw' && <>
               {([['arrow','Flèche'],['curve','Courbe'],['pass','Passe'],['dribble','Dribble'],['circle','Cercle'],['halo','Halo'],['zone','Zone'],['text','Texte'],['freehand','Libre']] as const).map(([mode,label]) => <button key={mode} aria-label={label} aria-pressed={drawMode===mode} disabled={!stageVideo || !selected || !['clip','freeze'].includes(selected.item_type)} className={drawMode===mode?'on':''} onClick={()=>activateDrawing(mode)}>{label}</button>)}
@@ -3194,19 +3213,22 @@ export default function MontageStudio({
               <small>{!stageVideo || !selected || !['clip','freeze'].includes(selected.item_type) ? 'Sélectionne un clip et reconnecte sa vidéo pour dessiner.' : 'Vidéo en pause : clique et glisse sur l’image. Tes dessins sont enregistrés dans ce montage.'}</small>
             </>}
             {toolTab==='titles' && <form className="mp-title-composer" onSubmit={event=>{event.preventDefault();addDesignItem('title',titleDraft.trim() || 'Nouveau titre');setTitleDraft('');}}>
-              <select aria-label="Modèle de titre" value="" onChange={event => {
-                if (!event.target.value) return;
-                setTitlePlacement(event.target.value === "Bandeau" ? "overlay" : "video");
-                setTitleDraft(event.target.value === "Carton de match" ? libraryMatch?.opponent ? `Match contre ${libraryMatch.opponent}` : "Match" : event.target.value === "Bandeau" ? "Nom du joueur" : "Défense du pick-and-roll");
-              }}><option value="">Modèle de titre…</option><option>Carton de match</option><option>Bandeau</option><option>Chapitre</option></select>
+              <div className="mp-title-gallery" role="group" aria-label="Modèles de titre">
+                {([
+                  ["center", "Ouverture", "Titre du montage", "video"],
+                  ["lower-third", "Bandeau joueur", "Nom du joueur", "overlay"],
+                  ["chapter", "Chapitre", "Défense du pick-and-roll", "video"],
+                  ["score", "Score", libraryMatch?.opponent ? `Match contre ${libraryMatch.opponent}` : "Score du match", "video"],
+                  ["credits", "Générique", "Crédits", "video"],
+                ] as const).map(([style, label, sample, placement]) => <button key={style} type="button"
+                  aria-pressed={titleStyle === style} onClick={() => {
+                    setTitleStyle(style); setTitlePlacement(placement);
+                    if (!titleDraft.trim()) setTitleDraft(sample);
+                  }}>
+                  <span data-title-style={style}>{titleDraft.trim() || sample}</span>{label}
+                </button>)}
+              </div>
               <input aria-label="Texte du nouveau titre" placeholder="Écris ton titre…" value={titleDraft} onChange={event=>setTitleDraft(event.target.value)} />
-              <select aria-label="Style du nouveau titre" value={titleStyle} onChange={event => setTitleStyle(event.target.value as typeof titleStyle)}>
-                <option value="center">Titre d’ouverture</option>
-                <option value="lower-third">Bandeau joueur</option>
-                <option value="chapter">Titre de chapitre</option>
-                <option value="score">Carton de score</option>
-                <option value="credits">Générique</option>
-              </select>
               <select aria-label="Placement du nouveau titre" value={titlePlacement} onChange={event=>setTitlePlacement(event.target.value as 'overlay'|'video')}><option value="overlay">Sur la vidéo</option><option value="video">Carton seul avant un clip</option></select>
               <select aria-label="Clip cible du titre" value={titleTarget} onChange={event=>setTitleTarget(event.target.value)}><option value="">{titlePlacement==='video'?'Avant le clip sélectionné / premier clip':'Au clip sélectionné / curseur'}</option>{items.map((item,index)=>item.item_type==='clip'?<option key={index} value={index}>{index+1} · {item.title}</option>:null)}</select>
               <button type="submit">＋ Ajouter le titre</button>
@@ -3214,6 +3236,7 @@ export default function MontageStudio({
               <small>Sur la vidéo : piste Titres. Carton seul : piste Clips, avant le clip choisi. Glisse ensuite le titre où tu veux.</small>
             </form>}
             {toolTab === "transitions" && <div className="mp-transition-gallery">
+              <small>{selected && ["clip","freeze"].includes(selected.item_type) ? `Transition avant ${selected.title}` : "Sélectionne un clip dans la timeline pour choisir sa transition."}</small>
               {montageTransitions.map(([transition,label]) => <button key={transition} type="button"
                 disabled={!selected || !["clip","freeze"].includes(selected.item_type)} aria-pressed={(selected?.transition ?? "none") === transition}
                 onClick={() => updateSelected({transition})}><span data-transition={transition} aria-hidden="true"/>{label}</button>)}
@@ -3224,6 +3247,19 @@ export default function MontageStudio({
                 setPlayhead(Math.max(0,timelineStartOf(selected,selectedIndex)-.5));
                 setMontagePlaying(true);
               }}>Prévisualiser la transition</button>
+            </div>}
+            {toolTab === "audio" && <div className="mp-audio-library">
+              <button type="button" disabled={audioUploading || !teamId} onClick={() => audioInputRef.current?.click()}>
+                {audioUploading ? "Import de la piste…" : "Choisir un fichier musique"}
+              </button>
+              <button type="button" disabled={audioUploading} onClick={() => void toggleVoiceRecording()}>
+                {recordingVoice ? "Arrêter la voix off" : "Enregistrer une voix off"}
+              </button>
+              <small>La piste est ajoutée au curseur sur la ligne Audio.</small>
+              {items.map((item, index) => item.item_type === "audio" ? <button type="button" key={index}
+                aria-pressed={selectedIndex === index} onClick={() => {
+                  selectTimelineItem(index); setPanelTab("settings"); setCompactPanel("library");
+                }}>{item.title}</button> : null)}
             </div>}
             <input ref={imageInputRef} type="file" accept="image/*" hidden onChange={(e)=>{const file=e.target.files?.[0]; if(file) void uploadImageItem(file)}} />
             <input ref={audioInputRef} type="file" accept="audio/*" hidden onChange={(e)=>{const file=e.target.files?.[0]; if(file) void uploadAudioItem(file)}} />
@@ -3246,7 +3282,22 @@ export default function MontageStudio({
 
 
         <aside className="mp-inspector" id="mp-panel-settings" role="tabpanel" aria-labelledby="mp-tab-settings" data-inspector-open={panelTab === "settings" || Boolean(previewAction)}>
-          <h2 className="mp-block-title">Clip sélectionné</h2>
+          <h2 className="mp-block-title">Clips choisis {chosenClips.length > 0 && <small>({chosenClips.length})</small>}</h2>
+          {chosenClips.length > 0 && <ul className="mp-chosen-list">
+            {chosenClips.map(clip => <li key={clip.id}>
+              <strong>{clipLabel(clip)}</strong>
+              <small>{actionSub(clip, matchMap)}</small>
+              <div>
+                <button type="button" disabled={!hasMontageBounds(clip)} onClick={() => replaceIndex !== null ? replaceWithAction(clip) : addAction(clip)}>
+                  {replaceIndex !== null ? "Remplacer le clip" : "Ajouter à la timeline"}
+                </button>
+                <button type="button" aria-label={`Retirer ${clipLabel(clip)} des clips choisis`} onClick={() => {
+                  setChosenClips(current => current.filter(item => item.id !== clip.id));
+                  if (previewAction?.id === clip.id) setClipPreviewIndex(null);
+                }}>×</button>
+              </div>
+            </li>)}
+          </ul>}
           {previewAction ? <>
             <div className="mp-inspector-card">
               <span className="mp-inspector-thumb"><ClipThumbnail src={actionVideoUrl(previewAction, matchMap)}
@@ -3260,10 +3311,10 @@ export default function MontageStudio({
                 teamId={teamId} directSelection sessionOnly emptyLabel="Lier la vidéo du match" />
             </div>}
             <div className="mp-tactical-actions">
-              <button type="button" className="mp-accent" disabled={!hasMontageBounds(previewAction)}
+              {!chosenClips.some(clip => clip.id === previewAction.id) && <button type="button" className="mp-accent" disabled={!hasMontageBounds(previewAction)}
                 onClick={() => replaceIndex !== null ? replaceWithAction(previewAction) : addAction(previewAction)}>
                 {replaceIndex !== null ? "Remplacer le clip" : "Ajouter à la timeline"}
-              </button>
+              </button>}
               <button type="button" disabled={!hasMontageBounds(previewAction) || projectClipById.has(String(previewAction.id))}
                 onClick={() => keepProjectClips([previewAction])}>
                 {projectClipById.has(String(previewAction.id)) ? "Dans les clips du projet" : "Garder dans les clips du projet"}
@@ -3291,7 +3342,7 @@ export default function MontageStudio({
               setMontagePlaying(false);setClipPreviewIndex(null);setComparisonIndex(selectedIndex);
             }}>Comparer deux actions</button>
           </div>}
-          {!selected ? <div className="mp-empty">Sélectionne un élément.</div> : (
+          {!selected ? <div className="mp-empty">Clique sur « + » à côté d’un clip pour le retrouver ici.</div> : (
             <details id="mp-inspector-options" className="mp-inspector-options" key={selectedIndex} open={selected.item_type !== "clip"}>
               <summary>Réglages détaillés</summary>
             <div className="mp-inspector-form">
@@ -3472,12 +3523,12 @@ export default function MontageStudio({
 
             <div className="mp-story-toolbar">
               <button type="button" disabled={selected?.item_type !== "clip"} onClick={splitSelectedClip}>✂ Scinder</button>
-              <button onClick={chooseClips}>▣ Ajouter des clips</button>
+              <button onClick={() => {setClipPreviewIndex(null);chooseClips();}}>▣ Ajouter des clips</button>
               <button onClick={() => addDesignItem("title")}>T Titre</button>
               <button onClick={() => imageInputRef.current?.click()}>▧ Image</button>
               <button onClick={addFreezeItem}>❄ Arrêt sur image</button>
               <button onClick={() => addDesignItem("text")}>Ⅱ Pause / texte</button>
-              <button onClick={() => audioInputRef.current?.click()}>♫ Audio</button>
+              <button onClick={() => {setToolTab("audio");setClipPreviewIndex(null);setCompactPanel("player");}}>♫ Audio</button>
               <button disabled={!selected} onClick={() => setToolTab('transitions')}>⌁ Transition</button>
               <div className="mp-zoom"><span>Zoom</span><input aria-label="Zoom de la timeline" type="range" min="0.5" max="8" step="0.25" value={timelineZoom} onChange={(e)=>setTimelineZoom(numberValue(e.target.value))}/></div>
             </div>
@@ -3693,6 +3744,22 @@ export default function MontageStudio({
           .montage-pro.montage-pro .mp-story-toolbar { flex-wrap:nowrap; overflow-x:auto }
           .montage-pro.montage-pro .mp-story-toolbar button { flex:none }
         }
+        .mp-chosen-list { display:grid; gap:6px; padding:0; margin:0 0 12px; list-style:none }
+        .mp-chosen-list li { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:6px }
+        .mp-chosen-list li div { display:flex; flex-wrap:wrap; gap:4px }
+        .mp-chosen-list button { padding:5px 8px; border:1px solid var(--line); border-radius:5px }
+        .mp-title-gallery { flex-basis:100%; display:grid; grid-template-columns:repeat(auto-fit,minmax(90px,1fr)); gap:6px }
+        .mp-title-gallery button { display:grid; gap:5px; align-content:start; text-align:center }
+        .mp-title-gallery span {
+          display:grid; place-items:center; min-height:42px; padding:5px; border-radius:4px;
+          color:white; background:#282226; overflow-wrap:anywhere; line-height:1.15;
+        }
+        .mp-title-gallery span[data-title-style=lower-third] { place-items:end start; border-bottom:4px solid #d4a24c }
+        .mp-title-gallery span[data-title-style=chapter] { border-left:4px solid #d4a24c }
+        .mp-title-gallery span[data-title-style=score] { background:#6b1a2c; font-weight:800 }
+        .mp-title-gallery span[data-title-style=credits] { place-items:end center; font-weight:400 }
+        .mp-audio-library { display:flex; flex-wrap:wrap; gap:6px; align-items:center }
+
 
 
       `}</style>
