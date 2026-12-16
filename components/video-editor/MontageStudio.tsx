@@ -2813,7 +2813,7 @@ export default function MontageStudio({
                   }}
                 >
                   <input type="checkbox" aria-label={`Sélectionner ${clipLabel(action)}`} disabled={!hasBounds} title={!hasBounds ? "Cette action ne possède pas de timecode vidéo." : "Sélectionner ce clip"} checked={selectedLibraryIds.has(id)} onChange={() => toggleLibrarySelection(id)} />
-                  <button className="mp-match-clip-open" onClick={() => setClipPreviewIndex(index)}>
+                  <button className="mp-match-clip-open" onClick={() => {setClipPreviewIndex(index);setCompactPanel("player");}}>
                     <span className="mp-match-thumb"><ClipThumbnail paused={montagePlaying || clipPreviewPlaying} src={actionVideoUrl(action, matchMap)} time={clipStart(action)} /><small>{hasBounds ? `${duration.toFixed(1)} s` : "Sans timecode"}</small></span>
                     <span className="mp-match-copy">
                       <strong>{clipLabel(action)}</strong>
@@ -3449,7 +3449,7 @@ export default function MontageStudio({
                     const end = item.item_type === "freeze" ? itemDuration(item) : Math.min(itemDuration(item),(drawing.end-item.clip_start)/rate);
                     return end > start ? <button type="button" key={`${index}:${drawing.id}`}
                       style={{left:78+(timelineStartOf(item,index)+start)*timelineScale,width:Math.max(16,(end-start)*timelineScale)}}
-                      onClick={() => {selectTimelineItem(index);setPlayhead(timelineStartOf(item,index)+start);setSelectedDrawingId(drawing.id);setPanelTab("settings");}}
+                      onClick={() => {selectTimelineItem(index);setPlayhead(timelineStartOf(item,index)+start);setSelectedDrawingId(drawing.id);setPanelTab("settings");setCompactPanel("library");}}
                       title={`Dessin lié à ${item.title}`}>↳ {drawing.text || "Dessin"}</button> : null;
                   }))}
                 </div>
