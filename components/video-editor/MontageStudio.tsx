@@ -288,6 +288,7 @@ export default function MontageStudio({
   const [historyAvailability, setHistoryAvailability] = useState({ undo: false, redo: false });
   const [panelTab, setPanelTab] = useState<"clips" | "playlists" | "settings">("clips");
   const [advancedView, setAdvancedView] = useState(true);
+  const [compactPanel, setCompactPanel] = useState<'player' | 'library'>('player');
   const [comparisonIndex, setComparisonIndex] = useState<number | null>(null);
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null);
   const [freezeReplay, setFreezeReplay] = useState(false);
@@ -2391,6 +2392,7 @@ export default function MontageStudio({
     setPlayhead(timelineStartOf(items[index], index));
   };
   const chooseClips = () => {
+    setCompactPanel("library");
     setPanelTab("clips");
     if (!previewActions.length) openClipCollection("all");
     window.requestAnimationFrame(() => {
@@ -2572,10 +2574,10 @@ export default function MontageStudio({
   });
 
   return (
-    <div className={`montage-pro ${embedded ? "embedded" : ""} ${tacticalStyles.workspace}`} data-advanced={advancedView}>
+    <div className={`montage-pro ${embedded ? "embedded" : ""} ${tacticalStyles.workspace}`} data-advanced={advancedView} data-compact-panel={compactPanel}>
       <header className="mp-header">
         <div className="mp-brand">
-          <span className="mp-logo">🏀</span>
+          <a className="mp-logo" href="/mon-compte" aria-label="Retour à Mon compte" title="Retour à Mon compte" onClick={event => { if (!confirmDraftExit()) event.preventDefault(); }}>←</a>
           <div>
             <strong>Montage vidéo</strong>
 
@@ -2605,8 +2607,9 @@ export default function MontageStudio({
             {teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
           </select>
           <div role="tablist" aria-label="Panneau de travail">
-            {([['clips','Clips'],['playlists','Playlists'],['settings','Réglages']] as const).map(([id,label]) => <button key={id} id={`mp-tab-${id}`} role="tab" aria-selected={panelTab===id} aria-controls={`mp-panel-${id}`} onClick={()=>setPanelTab(id)}>{label}</button>)}
+            {([['clips','Clips'],['playlists','Playlists'],['settings','Réglages']] as const).map(([id,label]) => <button key={id} id={`mp-tab-${id}`} role="tab" aria-selected={panelTab===id} aria-controls={`mp-panel-${id}`} onClick={()=>{setPanelTab(id);setCompactPanel("library");}}>{label}</button>)}
           </div>
+          <button type="button" className="mp-compact-player" aria-pressed={compactPanel === "player"} onClick={() => setCompactPanel("player")}>Lecteur</button>
           <button type="button" className="mp-view-toggle" aria-pressed={advancedView} onClick={() => {
             setAdvancedView(current => !current);
             setToolTab("edit");
@@ -3598,6 +3601,53 @@ export default function MontageStudio({
         .mp-trim-handle.edge-start{left:0}.mp-trim-handle.edge-end{right:0}
         .mp-timeline-lane .mp-story-card.selected.type-clip>b{right:10px}
         .mp-timeline-lane .mp-story-card{position:absolute;min-width:0!important;max-width:none!important;margin:0;padding:2px;border-radius:4px;height:28px;overflow:hidden;display:block}.mp-timeline-lane.track-video .mp-story-card{height:58px;background:#e5edf3}.mp-timeline-lane.track-overlay .mp-story-card{background:#eee2f5;border-color:#d4b8e3}.mp-timeline-lane.track-audio .mp-story-card{height:24px;background:#deefe5;border-color:#a4ceb8}.mp-timeline-lane .mp-story-visual{height:25px;border-radius:2px}.mp-timeline-lane .mp-story-title{font-size:9px;margin:1px 0 0;line-height:11px}.mp-timeline-lane small{font-size:8px;line-height:9px;display:block}.mp-timeline-lane .mp-story-card>b{display:none;width:14px;height:14px;right:1px;top:1px;font-size:11px}.mp-timeline-lane .mp-story-card:is(:hover,.selected)>b{display:grid}
+        .mp-compact-player { display:none }
+        .montage-pro.montage-pro {
+          position:fixed; inset:0; z-index:60;
+          height:100dvh; min-height:0;
+          display:flex; flex-direction:column; overflow:hidden;
+        }
+        .montage-pro.montage-pro > .mp-header { flex:none }
+        .montage-pro.montage-pro > .mp-grid {
+          flex:1; min-height:0; overflow:hidden;
+          grid-template-rows:auto minmax(0,1fr) clamp(205px, 30dvh, 300px);
+          align-items:stretch;
+        }
+        .montage-pro.montage-pro .mp-grid > :is(.mp-library,.mp-match-clips,.mp-inspector,.mp-center) {
+          height:auto; min-height:0; max-height:none; overflow:auto;
+          overscroll-behavior:contain;
+        }
+        .montage-pro.montage-pro .mp-center { container-type:size }
+        .montage-pro.montage-pro .mp-center .mp-stage {
+          width:min(100%, max(170px, calc((100cqh - 118px) * 1.7778)));
+        }
+        .montage-pro.montage-pro .mp-source-card video { max-height:max(110px, calc(100cqh - 100px)) }
+        .montage-pro.montage-pro .mp-storyboard {
+          grid-row:3; min-height:0;
+          display:flex; flex-direction:column;
+        }
+        .montage-pro.montage-pro .mp-timeline-scroll,
+        .montage-pro.montage-pro .mp-film {
+          min-height:0; max-height:none; overflow:auto; overscroll-behavior:contain;
+        }
+        .montage-pro.montage-pro .mp-timeline-scroll { flex:1 }
+        .montage-pro.montage-pro :is(.mp-timeline-head,.mp-story-toolbar) { flex:none }
+        .mp-brand a { text-decoration:none }
+        @media(max-width:1050px) {
+          .montage-pro.montage-pro .mp-grid > :is(.mp-library,.mp-match-clips,.mp-inspector) { grid-row:2; grid-column:1 }
+          .montage-pro.montage-pro .mp-center { grid-row:2; grid-column:2 }
+        }
+        @media(max-width:650px) {
+          .montage-pro.montage-pro > .mp-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) min(39dvh, 240px) }
+          .montage-pro.montage-pro .mp-center { grid-column:1 }
+          .montage-pro[data-compact-panel=player] .mp-grid > :is(.mp-library,.mp-match-clips,.mp-inspector),
+          .montage-pro[data-compact-panel=library] .mp-center { display:none !important }
+          .mp-compact-player { display:inline-block; padding:5px 8px; border:1px solid var(--line); border-radius:6px }
+          .montage-pro.montage-pro .mp-header { padding:6px 8px; gap:5px; min-height:0 }
+          .montage-pro.montage-pro .mp-story-toolbar { flex-wrap:nowrap; overflow-x:auto }
+          .montage-pro.montage-pro .mp-story-toolbar button { flex:none }
+        }
+
 
       `}</style>
     </div>
