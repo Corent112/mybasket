@@ -310,7 +310,9 @@ export default function Header() {
             className="icon-link"
             aria-label="Favoris"
           >
-            ♥
+            <svg className="favorites-star" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="m12 1.5 3.2 6.7 7.3 1-5.3 5.2 1.3 7.3-6.5-3.5-6.5 3.5 1.3-7.3-5.3-5.2 7.3-1z" fill="currentColor" />
+            </svg>
           </Link>
 
           <Link
@@ -515,6 +517,8 @@ export default function Header() {
         }
 
         .icons {
+          --cart-width: 64px;
+          --cart-height: 54px;
           display: flex;
           align-items: center;
           gap: 22px;
@@ -529,8 +533,7 @@ export default function Header() {
           justify-content: center;
           background: transparent;
           border: none;
-          color: #c9a227;
-          font-size: 23px;
+          color: #efbd5a;
           cursor: pointer;
           text-decoration: none;
           line-height: 1;
@@ -539,9 +542,23 @@ export default function Header() {
             color 0.2s ease;
         }
 
+        .favorites-star {
+          display: block;
+          width: calc(var(--cart-height) * .6);
+          height: calc(var(--cart-height) * .6);
+          flex: none;
+          filter: drop-shadow(0 0 4px #efbd5a44);
+        }
+
+        .icon-link:focus-visible {
+          outline: 2px solid #efbd5a;
+          outline-offset: 4px;
+          border-radius: 4px;
+        }
+
         .cart-link {
-          width: 64px;
-          height: 54px;
+          width: var(--cart-width);
+          height: var(--cart-height);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -553,8 +570,8 @@ export default function Header() {
         }
 
         .cart-svg {
-          width: 64px;
-          height: 54px;
+          width: var(--cart-width);
+          height: var(--cart-height);
           display: block;
           overflow: visible;
           filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.18));
@@ -868,9 +885,8 @@ export default function Header() {
             padding: 0 14px;
           }
 
-          .icons { gap: 12px; }
+          .icons { gap: 12px; --cart-width: 52px; --cart-height: 44px; }
           .icon-link { width: 32px; height: 32px; }
-          .cart-link, .cart-svg { width: 52px; height: 44px; }
           .mini-cart { display: none; }
         }
 
