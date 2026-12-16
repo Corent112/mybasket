@@ -215,6 +215,21 @@ function formatClipTime(value: number) {
   return `${String(minutes).padStart(2, "0")}:${seconds.toFixed(1).padStart(4, "0")}`;
 }
 
+// Older clip references could store coding-clock bounds instead of media positions.
+function resolveStoredClipBounds(action: ActionRow, start?: number | null, end?: number | null) {
+  const rawStart = action.clip_start ?? action.video_time;
+  const rawEnd = action.clip_end;
+  const matchesRawBounds = start != null && end != null && rawStart != null && rawEnd != null
+    && Math.abs(start - rawStart) < 0.001 && Math.abs(end - rawEnd) < 0.001;
+  if (matchesRawBounds && hasMontageBounds(action)) {
+    return { resolved_clip_start: action.resolved_clip_start, resolved_clip_end: action.resolved_clip_end };
+  }
+  return {
+    resolved_clip_start: start ?? action.resolved_clip_start,
+    resolved_clip_end: end ?? action.resolved_clip_end,
+  };
+}
+
 function clipStart(action: ActionRow) {
   return numberValue(
     action.resolved_clip_start ?? action.edited_clip_start ?? action.clip_start ?? action.video_time ?? 0,
@@ -608,8 +623,12 @@ export default function MontageStudio({
             );
 
           const itemType = String(item.item_type || "clip") as MontageItemType;
-          const startValue = numberValue(item.clip_start ?? (action ? clipStart(action) : 0));
-          const endValue = numberValue(item.clip_end ?? (action ? clipEnd(action) : 0));
+          const bounds = itemType === "clip" && action
+            ? resolveStoredClipBounds(action, item.clip_start, item.clip_end)
+            : null;
+          const startValue = numberValue(bounds?.resolved_clip_start ?? item.clip_start ?? (action ? clipStart(action) : 0));
+          const endValue = numberValue(bounds?.resolved_clip_end ?? item.clip_end ?? (action ? clipEnd(action) : 0));
+          const mediaShift = item.clip_start == null ? 0 : startValue - numberValue(item.clip_start);
           return {
             id: item.id,
             montage_id: montageId,
@@ -632,7 +651,9 @@ export default function MontageStudio({
                 ? null
                 : numberValue(item.freeze_duration),
             annotations: Array.isArray(item.annotations)
-              ? item.annotations
+              ? item.annotations.map((annotation: MontageItem['annotations'][number]) => mediaShift
+                ? { ...annotation, start: annotation.start + mediaShift, end: annotation.end + mediaShift }
+                : annotation)
               : [],
             track: item.track || (item.item_type === "audio" ? "audio" : item.item_type === "clip" || item.item_type === "freeze" ? "video" : "overlay"),
             timeline_start: numberValue(item.timeline_start),
@@ -843,7 +864,7 @@ export default function MontageStudio({
 
   const withReceivedDetails = (action: ActionRow): ActionRow => {
     const incoming = receivedById.get(String(action.id))?.clip;
-    return incoming ? { ...action, clip_title: incoming.title || action.clip_title, resolved_clip_start: incoming.clipStart ?? action.resolved_clip_start, resolved_clip_end: incoming.clipEnd ?? action.resolved_clip_end } : action;
+    return incoming ? { ...action, clip_title: incoming.title || action.clip_title, ...resolveStoredClipBounds(action, incoming.clipStart, incoming.clipEnd) } : action;
   };
   const filteredActions = useMemo(() => {
     const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -895,7 +916,7 @@ export default function MontageStudio({
       const repeats=Math.max(1,Math.round(frame.repeatCount ?? 1));
       video.currentTime=frame.item_type==='freeze'?numberValue(frame.freeze_time ?? frame.clip_start):frame.clip_start+(elapsed>=duration*repeats?duration:elapsed%duration);
     };
-    if (video.readyState >= 1 && video.currentSrc === video.src) seek();
+    if (video.readyState >= 1) seek();
     else video.addEventListener('loadedmetadata', seek, { once: true });
     return()=>video.removeEventListener('loadedmetadata',seek);
   }, [selectedIndex, selected, items, playhead, montagePlaying, matchMap, localVideoVersion]);
@@ -1295,8 +1316,7 @@ export default function MontageStudio({
           const synced = synchronizeMontageAction(action, source);
           // Preserve source statistics and absolute edited bounds during timeline insertion.
           const receivedAction = { ...synced, clip_title: clip.title || synced.clip_title,
-            resolved_clip_start: clip.clipStart ?? synced.resolved_clip_start,
-            resolved_clip_end: clip.clipEnd ?? synced.resolved_clip_end,
+            ...resolveStoredClipBounds(synced, clip.clipStart, clip.clipEnd),
           };
           if (!active) return;
           if (newlyReceived && clip.destination !== 'library' && !addIncomingActionsRef.current([receivedAction], undefined, false)) {
@@ -1840,7 +1860,7 @@ export default function MontageStudio({
       const byId = new Map(source.map(action => [action.id, action]));
       return projectClips.flatMap(clip => {
         const action = byId.get(clip.actionId);
-        return action ? [{ ...action, clip_title: clip.title, resolved_clip_start: clip.start, resolved_clip_end: clip.end }] : [];
+        return action ? [{ ...action, clip_title: clip.title, ...resolveStoredClipBounds(action, clip.start, clip.end) }] : [];
       });
     }
     if (libraryView === "favorites") {
@@ -2864,7 +2884,6 @@ export default function MontageStudio({
                   ref={clipPreviewVideoRef}
                   src={previewVideo}
                   onLoadedMetadata={event => sourceDurations.current.set(previewVideo,event.currentTarget.duration)}
-                  autoPlay={previewMode === "continuous"}
                   onError={() => failVideo(previewSourceUrl)}
                   controls
                   playsInline
