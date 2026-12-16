@@ -2827,8 +2827,10 @@ export default function MontageStudio({
                       setLibrarySelection(current => current.filter(value => value !== id));
                       setProjectClips(current => current.filter(clip => clip.actionId !== id));
                     }}>×</button>
-                    : <button className="mp-mini-project" type="button" title="Garder dans le projet" disabled={!hasBounds || projectClipById.has(id)} aria-label={`Garder ${clipLabel(action)} dans le projet`} onClick={() => keepProjectClips([action])}>{projectClipById.has(id) ? "✓" : "＋"}</button>}
-                  <button className="mp-mini-add" disabled={!hasBounds} title={hasBounds ? "Ajouter au film" : "Timecode vidéo manquant"} aria-label={`Ajouter ${clipLabel(action)} au film`} onClick={() => replaceIndex !== null ? replaceWithAction(action) : addAction(action)}>{replaceIndex !== null ? "Remplacer" : "Timeline"}</button>
+                    : null}
+                  <button className="mp-mini-add" type="button" title="Ouvrir dans Clip sélectionné"
+                    aria-label={`Ouvrir ${clipLabel(action)} dans Clip sélectionné`}
+                    onClick={() => {setMontagePlaying(false);setClipPreviewIndex(index);setCompactPanel("library");}}>＋</button>
                 </div>
               );
             })}
@@ -3224,8 +3226,27 @@ export default function MontageStudio({
         </section>
 
 
-        <aside className="mp-inspector" id="mp-panel-settings" role="tabpanel" aria-labelledby="mp-tab-settings" data-inspector-open={panelTab === "settings"}>
+        <aside className="mp-inspector" id="mp-panel-settings" role="tabpanel" aria-labelledby="mp-tab-settings" data-inspector-open={panelTab === "settings" || Boolean(previewAction)}>
           <h2 className="mp-block-title">Clip sélectionné</h2>
+          {previewAction ? <>
+            <div className="mp-inspector-card">
+              <span className="mp-inspector-thumb"><ClipThumbnail src={actionVideoUrl(previewAction, matchMap)}
+                time={clipStart(previewAction)} paused={montagePlaying || clipPreviewPlaying} /></span>
+              <div><strong>{clipLabel(previewAction)}</strong><small>{actionSub(previewAction, matchMap)}
+                {hasMontageBounds(previewAction) ? ` · ${formatClipTime(clipEnd(previewAction) - clipStart(previewAction))}` : " · Timecode manquant"}</small></div>
+            </div>
+            <div className="mp-tactical-actions">
+              <button type="button" className="mp-accent" disabled={!hasMontageBounds(previewAction)}
+                onClick={() => replaceIndex !== null ? replaceWithAction(previewAction) : addAction(previewAction)}>
+                {replaceIndex !== null ? "Remplacer le clip" : "Ajouter à la timeline"}
+              </button>
+              <button type="button" disabled={!hasMontageBounds(previewAction) || projectClipById.has(String(previewAction.id))}
+                onClick={() => keepProjectClips([previewAction])}>
+                {projectClipById.has(String(previewAction.id)) ? "Dans les clips du projet" : "Garder dans les clips du projet"}
+              </button>
+              <button type="button" onClick={() => setClipPreviewIndex(null)}>Fermer la sélection</button>
+            </div>
+          </> : <>
           {selected && <div className="mp-inspector-card">
             {selected.action && <span className="mp-inspector-thumb"><ClipThumbnail src={actionVideoUrl(selected.action,matchMap)}
               time={selected.clip_start} paused={montagePlaying || clipPreviewPlaying} /></span>}
@@ -3383,6 +3404,7 @@ export default function MontageStudio({
             </div>
           )}
 
+          </>}
           <details className="mp-inspector-options"><summary>Notes du projet</summary><textarea aria-label="Notes du projet" value={coachNote} onChange={(e)=>setCoachNote(e.target.value)}/></details>
         </aside>
           <div className="mp-storyboard" ref={filmRef} tabIndex={-1}>
@@ -3588,7 +3610,7 @@ export default function MontageStudio({
         .mp-stage{container-type:inline-size}.mp-stage .mp-editable-overlay,.mp-stage .mp-live-overlay{line-height:1.15;white-space:pre-wrap;overflow-wrap:anywhere;max-height:100%;overflow:hidden;border-radius:0}.mp-stage .mp-live-overlay{cursor:move}.mp-stage .mp-live-overlay img{max-width:none;width:100%;display:block}
         .mp-clip-collections{display:flex;gap:3px;padding:3px;background:#f0f0f3;border-radius:8px;margin-bottom:8px}.mp-clip-collections button{flex:1;font-size:11px;padding:6px;border:0;border-radius:6px;background:transparent}.mp-clip-collections [aria-selected=true]{background:var(--wine);color:#fff}
         .mp-match-clip-list{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}.mp-match-clip{display:grid;grid-template-columns:18px minmax(0,1fr) 28px 28px;padding:5px;gap:5px}.mp-match-clip-open{grid-column:2;grid-row:1;display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:7px}.mp-match-clip input{grid-row:1;grid-column:1}.mp-mini-star{grid-row:1;grid-column:3}.mp-mini-add{grid-row:1;grid-column:4}.mp-match-thumb{height:38px;aspect-ratio:auto}.mp-match-copy strong{font-size:10px}.mp-match-copy small{font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3}.mp-preview-details{font-size:11px;margin-top:6px}.mp-preview-details summary{cursor:pointer}.mp-source-card footer button{font-size:11px}.mp-source-card h2{font-size:14px}
-        .mp-match-clip{grid-template-columns:18px minmax(0,1fr) 28px 28px auto}.mp-mini-project{grid-row:1;grid-column:4;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--wine);min-height:26px}.mp-match-clip .mp-mini-add{grid-column:5}
+        .mp-match-clip{grid-template-columns:18px minmax(0,1fr) 28px 28px auto}.mp-mini-project{grid-row:1;grid-column:4;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--wine);min-height:26px}.mp-match-clip .mp-mini-add{grid-column:4}.mp-match-clip:has(.mp-mini-project) .mp-mini-add{grid-column:5}
         .mp-match-clip .mp-mini-add{width:auto;padding-inline:5px;white-space:nowrap;font-size:11px}
         .montage-pro[data-advanced=false] .mp-stage{width:min(100%,calc((clamp(300px,43vh,440px) - 100px) * 1.77778))}
         @media(max-width:600px){.montage-pro[data-advanced=false] .mp-stage{width:min(100%,420px)}}
