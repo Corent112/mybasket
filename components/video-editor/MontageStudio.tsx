@@ -3235,6 +3235,11 @@ export default function MontageStudio({
               <div><strong>{clipLabel(previewAction)}</strong><small>{actionSub(previewAction, matchMap)}
                 {hasMontageBounds(previewAction) ? ` · ${formatClipTime(clipEnd(previewAction) - clipStart(previewAction))}` : " · Timecode manquant"}</small></div>
             </div>
+            {previewAction.match_id && teamId && <div className="mp-match-source-status">
+              <strong>{matchMap.get(String(previewAction.match_id))?.opponent || "Match source"}</strong>
+              <LocalMatchVideoButton key={String(previewAction.match_id)} matchId={String(previewAction.match_id)}
+                teamId={teamId} directSelection sessionOnly emptyLabel="Lier la vidéo du match" />
+            </div>}
             <div className="mp-tactical-actions">
               <button type="button" className="mp-accent" disabled={!hasMontageBounds(previewAction)}
                 onClick={() => replaceIndex !== null ? replaceWithAction(previewAction) : addAction(previewAction)}>
