@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { TESTIMONIALS } from "@/lib/mockData";
 import { listExercises } from "@/lib/exercises";
+import { rowToSystem, type SystemItem } from "@/lib/systems";
 import type { Exercise } from "@/types/exercise";
 import HomeSlideVisual from "@/components/home/HomeSlideVisual";
 import { DEFAULT_SLIDES, type SliderRow } from "@/lib/home/slider";
@@ -22,7 +23,9 @@ const SMALL_CARDS = [
   { href: "/boutique", label: "BOUTIQUE", image: "/images/home-boutique.png" },
 ];
 
-const typeLabel = () => "Exercice";
+type LatestItem = (Exercise & { kind: "exercise" }) | (SystemItem & { kind: "system" });
+const latestHref = (item: LatestItem) => `/${item.kind === "system" ? "systemes" : "exercices"}/${encodeURIComponent(item.id)}`;
+const latestLabel = (item: LatestItem) => item.kind === "system" ? "Système" : "Exercice";
 
 const formatDate = (value?: string | number) => {
   if (!value) return "Date inconnue";
@@ -34,7 +37,8 @@ const formatDate = (value?: string | number) => {
   });
 };
 
-const getLatestImage = (item: Exercise) => {
+const getLatestImage = (item: LatestItem) => {
+  if (item.kind === "system") return item.schemaImages?.find(Boolean) || item.schemaImage || "/images/home-plaquette.png";
   const schemaDataList = Array.isArray((item as any).schemaDataList)
     ? (item as any).schemaDataList
     : Array.isArray((item as any).schema_data_list)
@@ -65,16 +69,28 @@ export default function Home() {
 
   const go = (i: number) => { if (n) setCurrent((i + n) % n); };
 
-  const [latest, setLatest] = useState<Exercise[]>([]);
+  const [latest, setLatest] = useState<LatestItem[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
-    void listExercises({ limit: 6, signal: controller.signal })
-      .then((items) => {
-        if (!controller.signal.aborted) setLatest(items);
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted) console.error("Erreur chargement des derniers exercices :", error);
+    const systems = async () => {
+      const { data, error } = await createClient().from("systems").select("*")
+        .eq("visibility", "public").eq("review_status", "approved")
+        .order("created_at", { ascending: false }).order("id", { ascending: false })
+        .limit(6).abortSignal(controller.signal);
+      if (error) throw error;
+      return (data ?? []).map(rowToSystem);
+    };
+    void Promise.allSettled([listExercises({ limit: 6, signal: controller.signal }), systems()])
+      .then(([exercises, officialSystems]) => {
+        if (controller.signal.aborted) return;
+        const items: LatestItem[] = [
+          ...(exercises.status === "fulfilled" ? exercises.value.map(item => ({ ...item, kind: "exercise" as const })) : []),
+          ...(officialSystems.status === "fulfilled" ? officialSystems.value.map(item => ({ ...item, kind: "system" as const })) : []),
+        ];
+        setLatest(items.sort((left, right) =>
+          (new Date(right.createdAt ?? 0).getTime() || 0) - (new Date(left.createdAt ?? 0).getTime() || 0)
+        ).slice(0, 6));
       });
     return () => controller.abort();
   }, []);
@@ -119,7 +135,7 @@ export default function Home() {
   const [savingFavorite, setSavingFavorite] = useState<string | null>(null);
   const [favoriteNotice, setFavoriteNotice] = useState("");
 
-  async function addLatestFavorite(item: Exercise) {
+  async function addLatestFavorite(item: LatestItem) {
     if (savingFavorite) return;
     setSavingFavorite(item.id);
     setFavoriteNotice("");
@@ -127,20 +143,20 @@ export default function Home() {
       const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) {
-        router.push(`/connexion?next=${encodeURIComponent(`/exercices/${item.id}`)}`);
+        router.push(`/connexion?next=${encodeURIComponent(latestHref(item))}`);
         return;
       }
       const { error } = await supabase.from("favorites").upsert({
         user_id: user.id,
-        item_type: "exercise",
+        item_type: item.kind,
         item_id: item.id,
-        title: item.title || "Exercice sans titre",
+        title: item.title || latestLabel(item),
         image_url: getLatestImage(item),
       }, { onConflict: "user_id,item_type,item_id" });
       if (error) throw error;
-      setFavoriteNotice(`${item.title || "Exercice"} ajouté aux favoris.`);
+      setFavoriteNotice(`${item.title || latestLabel(item)} ajouté aux favoris.`);
     } catch {
-      setFavoriteNotice("Impossible d’ajouter cet exercice aux favoris.");
+      setFavoriteNotice("Impossible d’ajouter ce contenu aux favoris.");
     } finally {
       setSavingFavorite(null);
     }
@@ -208,14 +224,14 @@ export default function Home() {
                 <div className="latest-slider" ref={latestSliderRef}>
                   <div className="latest-slider-track">
                     {latest.map((item) => (
-                      <article className="latest-slide-card" key={item.id}>
-                        <Link href={`/exercices/${encodeURIComponent(item.id)}`} className="latest-slide-link">
+                      <article className="latest-slide-card" key={`${item.kind}:${item.id}`}>
+                        <Link href={latestHref(item)} className="latest-slide-link">
                           <div className="latest-slide-img">
                             <img src={getLatestImage(item)} alt="" />
                           </div>
                           <div className="latest-slide-body">
                             <h3>{item.title}</h3>
-                            <p>{item.category || item.categorie || "Exercice"}</p>
+                            <p>{latestLabel(item)}</p>
                             <small>{formatDate(item.createdAt)}</small>
                           </div>
                         </Link>
