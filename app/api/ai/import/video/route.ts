@@ -5,7 +5,7 @@ import { apiError, enforceRateLimit, readJson } from "@/lib/ai/http";
 import type { AiExerciseDiagram, AiExerciseImport, AiDiagramAction } from "@/lib/import/types";
 
 export const runtime = "nodejs";
-export const maxDuration = 90;
+export const maxDuration = 120;
 
 const VIDEO_LIMIT = 40 * 1024 * 1024;
 const PAGE_LIMIT = 8 * 1024 * 1024;
@@ -178,18 +178,32 @@ export async function POST(request: Request) {
   const client = getOpenAI();
   if (!client) return apiError("MyBasket IA n’est pas configuré côté serveur.", 503);
   try {
-    const answer = await client.responses.create({
-      model: AI_VISION_MODEL, store: false, max_output_tokens: 5500,
-      text: { format: { type: "json_object" } },
-      input: [{ role: "user", content: [
-        { type: "input_text", text: prompt },
-        ...body.frames.map((frame: string) => ({ type: "input_image" as const, image_url: frame, detail: "high" as const })),
-      ] }],
-    }, { timeout: 65_000, maxRetries: 0, signal: request.signal });
-    const parsed = record(JSON.parse(answer.output_text));
+    const frames: string[] = body.frames;
+    const analyze = async (images: string[], detail: "high" | "low", timeout: number) => {
+      const answer = await client.responses.create({
+        model: AI_VISION_MODEL, store: false, max_output_tokens: 7000,
+        text: { format: { type: "json_object" } },
+        input: [{ role: "user", content: [
+          { type: "input_text", text: prompt },
+          ...images.map(frame => ({ type: "input_image" as const, image_url: frame, detail })),
+        ] }],
+      }, { timeout, maxRetries: 0, signal: request.signal });
+      return record(JSON.parse(answer.output_text));
+    };
+    let parsed;
+    try {
+      parsed = await analyze(frames, "high", 50_000);
+    } catch (error) {
+      const status = record(error).status;
+      if (request.signal.aborted || (typeof status === "number" && status < 500 && status !== 408)) throw error;
+      const count = Math.min(7, frames.length);
+      const samples = Array.from({ length: count }, (_, i) =>
+        frames[Math.round(i * (frames.length - 1) / (count - 1))]);
+      parsed = await analyze(samples, "low", 45_000);
+    }
     const diagrams = (Array.isArray(parsed.phases) ? parsed.phases.slice(0, 6) : [])
       .map(normalizeDiagram).filter((phase): phase is AiExerciseDiagram => phase !== null);
-    if (!diagrams.length) return apiError("Aucun système lisible. Essaie un extrait plus court où le terrain est visible.", 422);
+    if (!diagrams.length) return apiError("Aucun système détecté dans le passage. Essaie un repère où le terrain et l’action sont visibles.", 422);
     const drawing: AiExerciseImport = {
       title: typeof parsed.title === "string" ? parsed.title.trim().slice(0, 100) : "Système vidéo",
       organisation: "", deroulement: [], consignes: [], variantes: [],
@@ -199,7 +213,10 @@ export async function POST(request: Request) {
       warnings: Array.isArray(parsed.warnings) ? parsed.warnings.filter((item): item is string => typeof item === "string").slice(0, 8).map(item => item.slice(0, 350)) : [],
     };
     return Response.json({ drawing });
-  } catch {
-    return apiError("L’analyse vidéo n’a pas abouti. Réessaie avec un extrait plus court.", 502);
+  } catch (error) {
+    const { name, status, code } = record(error);
+    console.error("[video-drawing] analyse indisponible", { name, status, code });
+    if (status === 429) return apiError("MyBasket IA est temporairement saturé. Réessaie dans quelques instants.", 429);
+    return apiError("Le service d’analyse vidéo n’a pas répondu correctement. Tu peux relancer l’analyse avec le même fichier.", 502);
   }
 }

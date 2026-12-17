@@ -42,7 +42,7 @@ async function sampleVideo(source: Blob | URL, start: number) {
     if (!ctx) throw new Error("Capture vidéo indisponible dans ce navigateur.");
     const frames: string[] = [];
     for (let i = 0; i < 12; i++) {
-      const time = Math.min(video.duration - 0.05, start + span * i / 12);
+      const time = Math.min(video.duration - 0.05, start + span * i / 11);
       if (Math.abs(video.currentTime - time) > 0.001) {
         await mediaEvent(video, "seeked", () => { video.currentTime = time; });
       }
