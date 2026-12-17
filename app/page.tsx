@@ -73,7 +73,7 @@ export default function Home() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const systems = async () => {
+    const systems = async (): Promise<SystemItem[]> => {
       const { data, error } = await createClient().from("systems").select("*")
         .eq("visibility", "public").eq("review_status", "approved")
         .order("created_at", { ascending: false }).order("id", { ascending: false })
