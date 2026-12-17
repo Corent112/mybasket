@@ -9,6 +9,7 @@ const menu = [
   ["Annonces", "/admin/annonces", "📣"],
   ["Boutique", "/admin/boutique", "🛍️"],
   ["Abonnements", "/admin/abonnements", "💳"],
+  ["Commandes", "/admin/commandes", "📦"],
   ["Paiements", "/admin/paiements", "💰"],
   ["Sécurité & paiement en ligne", "/admin/securite", "🔒"],
   ["Exercices", "/admin/exercices", "🏀"],
