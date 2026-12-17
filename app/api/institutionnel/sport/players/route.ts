@@ -29,20 +29,19 @@ async function createTeamPlayer(
     canonicalPlayerId: string;
   }
 ) {
-  const existing = await admin.from("players").select("id").eq("team_id",teamId).eq("metadata->>institutionCentralPlayerId",canonicalPlayerId).maybeSingle();
-  if(existing.error)throw new Error(existing.error.message);
-  if(existing.data?.id)return String(existing.data.id);
-  const linked=await admin.from("players").select("id,team_id,metadata,updated_at").eq("metadata->>institutionCentralPlayerId",canonicalPlayerId).limit(2);
-  if(linked.error)throw Error(linked.error.message);
-  if(linked.data?.length===1){
-    const source=linked.data[0];
-    const additional=[...new Set([...(source.metadata?.additionalTeamIds||[]),teamId])].filter(id=>id!==source.team_id);
-    let q=admin.from("players").update({metadata:{...source.metadata,additionalTeamIds:additional},updated_at:new Date().toISOString()}).eq("id",source.id);
-    q=source.updated_at?q.eq("updated_at",source.updated_at):q.is("updated_at",null);
-    const attached=await q.select('id').maybeSingle();if(attached.error||!attached.data)throw Error('La fiche a changé. Recharge puis réessaie.');
-    return String(source.id);
+  const existing = await admin.from("players").select("id")
+    .eq("team_id",teamId).eq("metadata->>institutionCentralPlayerId",canonicalPlayerId).order("id");
+  if (existing.error) throw new Error(existing.error.message);
+  for (const candidate of existing.data || []) {
+    const link = await admin.from("institutional_player_team_links").select("team_id,player_id")
+      .eq("team_player_id",candidate.id).maybeSingle();
+    if (link.error) throw new Error(link.error.message);
+    if (!link.data || (link.data.team_id === teamId && link.data.player_id === canonicalPlayerId)) {
+      return String(candidate.id);
+    }
   }
-  // Legacy projections are preserved. Never merge/delete historical stat identities.
+  // A projection can have only one institutional team link.
+  // Keep the historical projection in its original team and create a local one.
   const row = {
     id: crypto.randomUUID(),
     user_id: ownerId,
@@ -224,7 +223,7 @@ export async function POST(req: Request) {
       const knownId=existing.data?.team_player_id||previousLink.data?.team_player_id;
       if(knownId){const known=await ctx.admin.from("players").select("id,team_id,metadata").eq("id",knownId).maybeSingle();if(known.error||!known.data||!(known.data.team_id===selection.team_id||known.data.metadata?.additionalTeamIds?.includes(selection.team_id)))throw new Error("La fiche liée à cette équipe est indisponible. Aucun doublon n’a été créé.");}
       let projectionPending = false;
-      const teamPlayerId = knownId || await createTeamPlayer(ctx.admin, {
+      let teamPlayerId = knownId || await createTeamPlayer(ctx.admin, {
         teamId: String(selection.team_id),
         ownerId,
         player: playerData,
@@ -241,16 +240,23 @@ export async function POST(req: Request) {
 
       const linkWrite = !teamPlayerId ? {error:null} : previousLink.data ? await ctx.admin.from("institutional_player_team_links").update({team_player_id:teamPlayerId}).eq("id",previousLink.data.id).eq("structure_id",structureId).eq("player_id",playerId).eq("team_id",selection.team_id) : await ctx.admin
         .from("institutional_player_team_links")
-        .insert({
+        .upsert({
           structure_id: structureId,
           player_id: playerId,
           team_id: selection.team_id,
           team_player_id: teamPlayerId,
           relation_type: "selection",
           created_by: ctx.user.id,
-        });
+        }, { onConflict: "player_id,team_id", ignoreDuplicates: true });
 
       if (linkWrite.error) throw new Error(linkWrite.error.message);
+
+      if (teamPlayerId && !previousLink.data) {
+        const savedLink = await ctx.admin.from("institutional_player_team_links")
+          .select("team_player_id").eq("structure_id",structureId).eq("player_id",playerId).eq("team_id",selection.team_id).single();
+        if (savedLink.error || !savedLink.data) throw new Error("Impossible de confirmer la liaison du joueur à l’équipe.");
+        teamPlayerId = savedLink.data.team_player_id;
+      }
 
       if(body.syncExisting && !teamPlayerId)return NextResponse.json({error:"Le joueur est conservé dans la sélection, mais la liaison statistiques reste bloquée par la limite de l’équipe. Aucune statistique n’a été effacée."},{status:409});
       const write = existing.data?.id
