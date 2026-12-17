@@ -258,6 +258,7 @@ export async function POST(request: Request) {
 
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
+      excluded_payment_method_types: ["paypal"],
       client_reference_id: order.id,
       customer_email: user.email ?? undefined,
       line_items: payableItems.map((item) => ({
