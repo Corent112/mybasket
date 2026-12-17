@@ -110,6 +110,8 @@ export default function InstitutionalSelectionsManager({
   const [detailTab, setDetailTab] = useState<"roster"|"training"|"documents"|"competitions">("roster");
   const [creationPlayerIds, setCreationPlayerIds] = useState<string[]>([]);
   const [creationSearch, setCreationSearch] = useState("");
+  const [creationAge, setCreationAge] = useState("");
+  const [creationSex, setCreationSex] = useState("");
   const [checkedMemberIds,setCheckedMemberIds]=useState<string[]>([]);
   const [docScope,setDocScope]=useState<"all"|"checked">("all");
   const [docAction,setDocAction]=useState<"info"|"note"|"trombinoscope"|null>(null);
@@ -144,7 +146,16 @@ export default function InstitutionalSelectionsManager({
 
   const memberIds = new Set(current?.players?.map(entry => entry.player_id) || []);
   const eligibleBasePlayers=allPlayers.filter(player=>!player.archived&&player.workflow_status!=="reviewing"&&player.workflow_status!=="archived");
-  const availablePlayers = eligibleBasePlayers.map(player=>withPlayerCategory(player,current?.season_label||baseSeason)).filter(player => categoryMatches(player.category,categoryFilter) && (!genderFilter || (genderFilter === "M" ? ["m","masculin","male","garcon","garçon","homme"] : ["f","féminin","feminin","female","fille","femme"]).includes((player.sex || "").trim().toLowerCase())) && `${player.first_name} ${player.last_name} ${player.club_name || ""}`.toLowerCase().includes(playerSearch.trim().toLowerCase()));
+  const matchesSex = (value: string | null | undefined, sex: string) => (!sex || (sex === "M" ? ["m","masculin","male","garcon","garçon","homme"] : ["f","féminin","feminin","female","fille","femme"]).includes((value || "").trim().toLowerCase()));
+  const creationPlayers = showCreate ? eligibleBasePlayers.map(player => withPlayerCategory(player, form.seasonLabel || baseSeason)) : [];
+  const creationAges = Array.from(new Set(creationPlayers.flatMap(player => player.category ? [player.category] : [])))
+    .sort((a,b) => a.localeCompare(b,"fr",{numeric:true}));
+  const visibleCreationPlayers = creationPlayers.filter(player =>
+    categoryMatches(player.category, creationAge) &&
+    matchesSex(player.sex, creationSex) &&
+    `${player.first_name} ${player.last_name} ${player.club_name || ""}`.toLowerCase().includes(creationSearch.trim().toLowerCase())
+  );
+  const availablePlayers = eligibleBasePlayers.map(player=>withPlayerCategory(player,current?.season_label||baseSeason)).filter(player => categoryMatches(player.category,categoryFilter) && matchesSex(player.sex, genderFilter) && `${player.first_name} ${player.last_name} ${player.club_name || ""}`.toLowerCase().includes(playerSearch.trim().toLowerCase()));
   useEffect(()=>{if(!current)return;setGenderFilter(current.gender==="M"||current.gender==="F"?current.gender:"");const age=current.category?.match(/U\d+/i)?.[0].toUpperCase();setCategoryFilter(age==="U13"?"group:u13":age||"");},[opened,current?.gender,current?.category]);
   const memberSignature=(current?.players||[]).map(entry=>entry.player_id).join(',');
   useEffect(()=>{setCheckedMemberIds([]);setDocAction(null);setDocScope("all");},[opened]);
@@ -476,7 +487,31 @@ La sélection sera archivée. Ses fiches joueurs, ses matchs et son historique s
             <option value="F">Féminin</option>
           </select>
           {form.groupType!=="pole"&&<label>Nombre maximum de joueurs<select value={form.maxPlayers} onChange={event=>setForm(previous=>({...previous,maxPlayers:Number(event.target.value)}))}><option value={10}>10 joueurs maximum</option><option value={12}>12 joueurs maximum</option></select></label>}
-          <div className="creationRoster"><h4>Joueurs de la base à intégrer</h4><p>Choisis les joueurs déjà enregistrés. Si un joueur manque, crée d’abord sa fiche dans la base.</p><input aria-label="Rechercher dans la base à la création" placeholder="Nom, prénom ou club" value={creationSearch} onChange={event=>setCreationSearch(event.target.value)}/><div className="inline"><button type="button" disabled={busy} onClick={()=>setCreationPlayerIds(eligibleBasePlayers.filter(player=>`${player.first_name} ${player.last_name} ${player.club_name||""}`.toLowerCase().includes(creationSearch.toLowerCase())).map(player=>player.id))}>Tout cocher dans cette recherche</button><button type="button" disabled={busy} onClick={()=>setCreationPlayerIds([])}>Tout décocher</button></div><div className="rosterChecks">{eligibleBasePlayers.filter(player=>`${player.first_name} ${player.last_name} ${player.club_name||""}`.toLowerCase().includes(creationSearch.toLowerCase())).map(player=><label key={player.id}><input type="checkbox" disabled={busy} checked={creationPlayerIds.includes(player.id)} onChange={()=>setCreationPlayerIds(previous=>previous.includes(player.id)?previous.filter(id=>id!==player.id):[...previous,player.id])}/><span><b>{player.last_name} {player.first_name}</b><small>{player.category||"Catégorie non renseignée"} · {player.club_name||"Club non renseigné"}</small></span></label>)}</div><small>{creationPlayerIds.length} / {form.rosterKind==="preselection"?"sans limite":form.maxPlayers} joueurs choisis{form.rosterKind!=="preselection"&&creationPlayerIds.length>form.maxPlayers?" — retire des joueurs avant de créer":""}</small></div>
+          <div className="creationRoster">
+            <h4>Joueurs de la base à intégrer</h4>
+            <div className="rosterFilters creationFilters">
+              <input aria-label="Rechercher dans la base à la création" placeholder="Nom, prénom ou club" value={creationSearch} onChange={event=>setCreationSearch(event.target.value)} />
+              <label>Catégorie d’âge <select value={creationAge} onChange={event=>setCreationAge(event.target.value)}>
+                <option value="">Tous les âges</option>
+                {creationAges.map(age=><option key={age} value={age}>{age}</option>)}
+              </select></label>
+              <label>Sexe <select value={creationSex} onChange={event=>setCreationSex(event.target.value)}>
+                <option value="">Tous</option><option value="F">Féminin</option><option value="M">Masculin</option>
+              </select></label>
+            </div>
+            <div className="inline">
+              <button type="button" disabled={busy||!visibleCreationPlayers.length} onClick={()=>setCreationPlayerIds(previous=>Array.from(new Set([...previous,...visibleCreationPlayers.map(player=>player.id)])))}>Tout cocher dans cette recherche</button>
+              <button type="button" disabled={busy||!creationPlayerIds.length} onClick={()=>setCreationPlayerIds([])}>Tout décocher</button>
+              <small role="status">{visibleCreationPlayers.length} fiche(s) affichée(s)</small>
+            </div>
+            {visibleCreationPlayers.length ? <div className="rosterChecks creationChecks">
+              {visibleCreationPlayers.map(player=><label key={player.id}>
+                <input type="checkbox" disabled={busy} checked={creationPlayerIds.includes(player.id)} onChange={()=>setCreationPlayerIds(previous=>previous.includes(player.id)?previous.filter(id=>id!==player.id):[...previous,player.id])}/>
+                <span><b>{player.last_name} {player.first_name}</b><small>{player.category||"Catégorie non renseignée"} · {player.club_name||"Club non renseigné"}</small></span>
+              </label>)}
+            </div> : <p>Aucune fiche ne correspond aux filtres.</p>}
+            <small>{creationPlayerIds.length} / {form.rosterKind==="preselection"?"sans limite":form.maxPlayers} joueurs choisis{form.rosterKind!=="preselection"&&creationPlayerIds.length>form.maxPlayers?" — retire des joueurs avant de créer":""}</small>
+          </div>
           <button className="primary" disabled={busy} onClick={createSelection}>
             {busy ? "Création…" : "Créer"}
           </button>
@@ -804,7 +839,7 @@ La sélection sera archivée. Ses fiches joueurs, ses matchs et son historique s
 
         .selectionEdit{padding:16px;margin:12px 0;border:1px solid #ddcfc8;border-radius:12px;background:#faf7f5}.editHeading{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.editFields{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:12px;margin-bottom:12px}.editFields label{display:grid;gap:6px;font-size:12px;font-weight:700;min-width:0}.editFields input,.editFields select{width:100%;min-width:0;box-sizing:border-box;padding:9px;border:1px solid #ddcfc8;border-radius:8px;background:white}.selectionEdit [role=alert]{color:#a12035}@media(max-width:700px){.editFields{grid-template-columns:1fr 1fr}}@media(max-width:420px){.editFields{grid-template-columns:1fr}}
 
-        .creationRoster{grid-column:1/-1;width:100%;padding-top:12px;border-top:1px solid #e7deda}.creationRoster h4{margin:0 0 6px;color:#6b1a2c}.detailTabs{display:flex;gap:8px;margin:16px 0}.detailTabs button{border:1px solid #ddcfc8;background:white;color:#6b1a2c;border-radius:999px;padding:10px 16px;font-weight:800}.detailTabs button.active{background:#6b1a2c;color:white}
+        .creationRoster{grid-column:1/-1;width:100%;padding-top:12px;border-top:1px solid #e7deda}.creationFilters{margin:8px 0;align-items:center}.creationFilters label{display:flex;align-items:center;gap:6px}.creationChecks{max-height:22rem;overflow-y:auto}.creationRoster h4{margin:0 0 6px;color:#6b1a2c}.detailTabs{display:flex;gap:8px;margin:16px 0}.detailTabs button{border:1px solid #ddcfc8;background:white;color:#6b1a2c;border-radius:999px;padding:10px 16px;font-weight:800}.detailTabs button.active{background:#6b1a2c;color:white}
         .seasonFilter{display:flex;align-items:center;gap:10px;font-weight:800;color:#6b1a2c}.seasonFilter select,.rosterFilters input,.rosterFilters select{border:1px solid #ddcfc8;border-radius:8px;padding:9px;background:white;min-width:0}.rosterFilters{display:flex;flex-wrap:wrap;gap:8px}.rosterFilters input{flex:1}.rosterChecks{display:grid;gap:6px;margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.rosterChecks label{display:flex;gap:8px;align-items:center;border:1px solid #eadfd8;border-radius:9px;padding:9px}.rosterChecks span{display:grid;gap:3px}.rosterChecks small{font-size:.7rem;color:#80716a}.rosterChecks input{width:16px;height:16px;flex:0 0 auto}
 
         .selections{display:grid;gap:14px}
