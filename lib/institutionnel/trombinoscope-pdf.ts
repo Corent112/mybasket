@@ -32,7 +32,8 @@ export async function imageData(url?:string|null):Promise<string|null>{
 export async function createTrombinoscopePdf(players:Player[],institution:Institution,options:TrombinoscopeOptions={}){
  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'});
  const logo=await imageData(institution.logo_url);
- const pages=Math.max(1,Math.ceil(players.length/10));
+ const playersPerPage=12;
+ const pages=Math.max(1,Math.ceil(players.length/playersPerPage));
  for(let page=0;page<pages;page++){
   if(page)doc.addPage();
   doc.setTextColor('#172B54');doc.setFont('helvetica','bold');doc.setFontSize(17);
@@ -42,11 +43,20 @@ export async function createTrombinoscopePdf(players:Player[],institution:Instit
   doc.setFont('helvetica','normal');doc.setFontSize(10);doc.text('Trombinoscope',headingX,23);
   doc.text(`${players.length} personne(s)`,287,20,{align:'right'});
   doc.setDrawColor('#172B54');doc.line(10,30,287,30);
-  const batch=players.slice(page*10,page*10+10);
+  const batch=players.slice(page*playersPerPage,(page+1)*playersPerPage);
+  const rows=batch.length>6?2:1;
+  const columns=Math.max(1,Math.ceil(batch.length/rows));
+  const gap=5;
+  const w=Math.min(75,(277-(columns-1)*gap)/columns);
+  const rowHeight=(194-36-(rows-1)*gap)/rows;
+  const startX=(297-(columns*w+(columns-1)*gap))/2;
   const photos=await Promise.all(batch.map(p=>imageData(p.photo_url)));
   batch.forEach((p,i)=>{
    const details=trombinoscopeDetails(p,options);
-   const x=10+(i%5)*56.4,y=36+Math.floor(i/5)*80,w=51.4,h=details.length?Math.max(22,44-details.length*3.6):44;
+   const x=startX+(i%columns)*(w+gap);
+   const y=36+Math.floor(i/columns)*(rowHeight+gap);
+   const textHeight=details.length?28+(details.length-1)*3.6+2:26;
+   const h=Math.min(rows===1?64:44,rowHeight-textHeight);
    doc.setFillColor('#EEF1F5');doc.roundedRect(x,y,w,h,2,2,'F');
    if(photos[i]){const size=doc.getImageProperties(photos[i]!);const s=Math.min(w/size.width,h/size.height);doc.addImage(photos[i]!,'JPEG',x+(w-size.width*s)/2,y+(h-size.height*s)/2,size.width*s,size.height*s)}
    else{doc.setTextColor('#728097');doc.setFontSize(9);doc.text('Photo manquante',x+w/2,y+h/2,{align:'center'})}
