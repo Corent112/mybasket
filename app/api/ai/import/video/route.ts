@@ -216,6 +216,9 @@ export async function POST(request: Request) {
   } catch (error) {
     const { name, status, code } = record(error);
     console.error("[video-drawing] analyse indisponible", { name, status, code });
+    if (code === "credit_balance_exhausted" || code === "insufficient_quota") {
+      return apiError("Les crédits du service IA de MyBasket sont épuisés. L’analyse pourra reprendre après leur renouvellement.", 503);
+    }
     if (status === 429) return apiError("MyBasket IA est temporairement saturé. Réessaie dans quelques instants.", 429);
     return apiError("Le service d’analyse vidéo n’a pas répondu correctement. Tu peux relancer l’analyse avec le même fichier.", 502);
   }
