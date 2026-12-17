@@ -269,7 +269,7 @@ export default function MontageStudio({
   const [chosenClips, setChosenClips] = useState<ActionRow[]>([]);
   const [sourceTrims, setSourceTrims] = useState<Record<string, { resolved_clip_start: number; resolved_clip_end: number }>>({});
   const [projectClips, setProjectClips] = useState<ProjectClip[]>([]);
-  useEffect(() => { setChosenClips([]); setSourceTrims({}); }, [teamId, montageId]);
+  useEffect(() => { setChosenClips([]); setSourceTrims({}); setChosenPreview(null); }, [teamId]);
   const [previewMode, setPreviewMode] = useState<"single" | "loop" | "continuous">("single");
   const [clipQuarter, setClipQuarter] = useState("");
   const matchFilters = useRef(new Map<string, { search: string; filter: typeof filter; quarter: string; action: string; player: string; system: string; context: string; position: number; limit: number }>());
@@ -301,6 +301,8 @@ export default function MontageStudio({
   const [historyAvailability, setHistoryAvailability] = useState({ undo: false, redo: false });
   const [panelTab, setPanelTab] = useState<"clips" | "playlists" | "settings">("clips");
   const [advancedView, setAdvancedView] = useState(true);
+  const [compactLayout, setCompactLayout] = useState(true);
+  const studioRef = useRef<HTMLDivElement>(null);
   const [compactPanel, setCompactPanel] = useState<'player' | 'library'>('player');
   const [comparisonIndex, setComparisonIndex] = useState<number | null>(null);
   const [replaceIndex, setReplaceIndex] = useState<number | null>(null);
@@ -327,7 +329,27 @@ export default function MontageStudio({
   const [libraryView, setLibraryView] = useState<LibraryView>("all");
   const [favoriteActionIds, setFavoriteActionIds] = useState<string[]>([]);
   const [themes, setThemes] = useState<ClipTheme[]>([]);
-  const [clipPreviewIndex, setClipPreviewIndex] = useState<number | null>(null);
+  const [clipPreviewIndex, setPreviewIndex] = useState<number | null>(null);
+  const [chosenPreview, setChosenPreview] = useState<ActionRow | null>(null);
+  const hoverTimer = useRef<number | null>(null);
+  const cancelClipHover = () => {
+    if (hoverTimer.current !== null) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  };
+  useEffect(() => cancelClipHover, []);
+  const setClipPreviewIndex = (index: SetStateAction<number | null>) => {
+    cancelClipHover();
+    setChosenPreview(null);
+    setPreviewIndex(index);
+  };
+  const hoverClip = (event: React.PointerEvent, show: () => void) => {
+    if (event.pointerType !== "mouse" || trimDraft) return;
+    cancelClipHover();
+    hoverTimer.current = window.setTimeout(() => {
+      hoverTimer.current = null;
+      show();
+    }, 240);
+  };
   const [clipPreviewPlaying, setClipPreviewPlaying] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState(1);
   const [designUploading, setDesignUploading] = useState(false);
@@ -1146,7 +1168,6 @@ export default function MontageStudio({
       })),
     }));
     setReplaceIndex(null);
-    setChosenClips(current => current.filter(clip => clip.id !== action.id));
     selectTimelineItem(replaceIndex);
   };
 
@@ -1230,7 +1251,6 @@ export default function MontageStudio({
       return enforceTimelineSequence(rows);
     });
     setSelectedIndex(insertAt);
-    setChosenClips(current => current.filter(clip => !incoming.some(action => action.id === clip.id)));
     setClipPreviewIndex(null);
     setMontagePlaying(false);
     setPlayhead(items.slice(0, insertAt).reduce((time, item) => time + (montageTrack(item) === "video" ? montageItemDuration(item) : 0), 0));
@@ -1906,7 +1926,7 @@ export default function MontageStudio({
     return () => window.cancelAnimationFrame(frame);
   }, [search, filter, clipQuarter, selectedMatchFilter, selectedActionFilter, selectedPlayerFilter, selectedSystemFilter, selectedContextFilter, selectedThemeId, libraryView, clipSort]);
 
-  const previewSource = clipPreviewIndex == null ? null : previewActions[clipPreviewIndex] || null;
+  const previewSource = chosenPreview ?? (clipPreviewIndex == null ? null : previewActions[clipPreviewIndex] || null);
   const activeTrim = trimDraft && trimDraft.id === previewSource?.id ? trimDraft : null;
   useEffect(() => { setTrimDraft(null); }, [previewSource?.id]);
   const previewTrim = previewSource ? sourceTrims[previewSource.id] : undefined;
@@ -2293,7 +2313,7 @@ export default function MontageStudio({
   }, []);
 
   useEffect(() => {
-    if (clipPreviewIndex == null) return;
+    if (!previewAction) return;
     videoRef.current?.pause();
     setMontagePlaying(false);
     const onKey = (event: KeyboardEvent) => {
@@ -2315,7 +2335,7 @@ export default function MontageStudio({
         toggleFavorite(String(previewAction.id));
         return;
       }
-      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      if (!chosenPreview && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
         event.preventDefault();
         setClipPreviewIndex(index => clamp((index ?? 0) + (event.key === "ArrowRight" ? 1 : -1), 0, previewActions.length - 1));
       }
@@ -2341,7 +2361,11 @@ export default function MontageStudio({
     const end = clipEnd(previewAction);
     const seek = () => {
       video.currentTime = start;
-      if (video.paused) void video.play().catch(() => {});
+      if (video.paused) void video.play().catch(error => {
+        if (error?.name !== "NotAllowedError" || clipPreviewVideoRef.current !== video) return;
+        video.muted = true;
+        void video.play().catch(() => {});
+      });
     };
     if (video.readyState >= 1 && video.currentSrc === video.src) seek();
     else video.addEventListener("loadedmetadata", seek, { once: true });
@@ -2350,13 +2374,13 @@ export default function MontageStudio({
       if (video.currentTime < end && !video.ended) { completed = false; return; }
       if (completed) return;
       completed = true;
-      if (previewMode === "loop") {
+      if (!chosenPreview && previewMode === "loop") {
         video.currentTime = start;
         if (video.paused) void video.play().catch(() => {});
         return;
       }
       video.pause();
-      if (previewMode === "continuous" && clipPreviewIndex != null && clipPreviewIndex + 1 < previewActions.length) {
+      if (!chosenPreview && previewMode === "continuous" && clipPreviewIndex != null && clipPreviewIndex + 1 < previewActions.length) {
         setClipPreviewIndex(clipPreviewIndex + 1);
       } else {
         video.currentTime = Math.min(end, video.duration || end);
@@ -2586,7 +2610,7 @@ export default function MontageStudio({
         return;
       }
 
-      if (clipPreviewIndex != null || !items.length ||
+      if (previewAction || !items.length ||
         (target instanceof HTMLElement && target.closest("button,a,video") && !target.closest(".mp-story-card"))) return;
       if (key === "a" && document.fullscreenElement?.classList.contains("mp-stage")) {
         const entry = activeEntryAt("video",playhead);
@@ -2615,7 +2639,7 @@ export default function MontageStudio({
   });
 
   return (
-    <div className={`montage-pro ${embedded ? "embedded" : ""} ${tacticalStyles.workspace}`} data-montage-studio data-advanced={advancedView} data-compact-panel={compactPanel}>
+    <div ref={studioRef} data-layout={compactLayout ? "compact" : "large"} className={`montage-pro ${embedded ? "embedded" : ""} ${tacticalStyles.workspace}`} data-montage-studio data-advanced={advancedView} data-compact-panel={compactPanel}>
       <header className="mp-header">
         <div className="mp-brand">
           <a className="mp-logo" href="/mon-compte" aria-label="Retour à Mon compte" title="Retour à Mon compte" onClick={event => { if (!confirmDraftExit()) event.preventDefault(); }}>←</a>
@@ -2651,6 +2675,10 @@ export default function MontageStudio({
             {([['clips','Clips'],['playlists','Playlists'],['settings','Réglages']] as const).map(([id,label]) => <button key={id} id={`mp-tab-${id}`} role="tab" aria-selected={panelTab===id} aria-controls={`mp-panel-${id}`} onClick={()=>{setPanelTab(id);setCompactPanel("library");if(id==="clips")setClipPreviewIndex(null);}}>{label}</button>)}
           </div>
           <button type="button" className="mp-compact-player" aria-pressed={compactPanel === "player"} onClick={() => setCompactPanel("player")}>Lecteur</button>
+          <button type="button" className="mp-layout-toggle" aria-pressed={compactLayout} onClick={() => {
+            setCompactLayout(!compactLayout);
+            requestAnimationFrame(() => studioRef.current?.scrollIntoView({ block: "start" }));
+          }}>{compactLayout ? "Agrandir le lecteur" : "Vue compacte"}</button>
           <button type="button" className="mp-view-toggle" aria-pressed={advancedView} onClick={() => {
             setAdvancedView(current => !current);
             setToolTab("edit");
@@ -2705,7 +2733,7 @@ export default function MontageStudio({
           </div>
 
           <label style={{ display: "block", marginTop: 12, fontSize: 11 }}>Film en cours
-            <select className="mp-library-select" aria-label="Ouvrir un montage" disabled={saving} value={montageId || ""} onChange={event => { if (!confirmDraftExit()) return; setMontageId(event.target.value); setClipPreviewIndex(null); }}>
+            <select className="mp-library-select" aria-label="Ouvrir un montage" disabled={saving} value={montageId || ""} onChange={event => { if (!confirmDraftExit()) return; setMontageId(event.target.value); setChosenClips([]); setSourceTrims({}); setClipPreviewIndex(null); }}>
               <option value="">Nouveau montage</option>
               {montages.map(montage => <option key={montage.id} value={montage.id}>{montage.title || "Montage"}</option>)}
             </select>
@@ -2858,7 +2886,9 @@ export default function MontageStudio({
                 >
                   <input type="checkbox" aria-label={`Sélectionner ${clipLabel(action)}`} disabled={!hasBounds} title={!hasBounds ? "Cette action ne possède pas de timecode vidéo." : "Sélectionner ce clip"} checked={selectedLibraryIds.has(id)} onChange={() => toggleLibrarySelection(id)} />
                   <button className="mp-match-clip-open" onClick={() => {setClipPreviewIndex(index);setCompactPanel("player");}}>
-                    <span className="mp-match-thumb"><ClipThumbnail paused={montagePlaying || clipPreviewPlaying} src={actionVideoUrl(action, matchMap)} time={clipStart(action)} /><small>{hasBounds ? `${duration.toFixed(1)} s` : "Sans timecode"}</small></span>
+                    <span className="mp-match-thumb" onPointerEnter={event => {
+                      if (hasBounds) hoverClip(event, () => {setMontagePlaying(false);setClipPreviewIndex(index);});
+                    }} onPointerLeave={cancelClipHover}><ClipThumbnail paused={montagePlaying || clipPreviewPlaying} src={actionVideoUrl(action, matchMap)} time={clipStart(action)} /><small>{hasBounds ? `${duration.toFixed(1)} s` : "Sans timecode"}</small></span>
                     <span className="mp-match-copy">
                       <strong>{clipLabel(action)}</strong>
                       <small>{actionSub(action, matchMap)} · {matchMap.get(String(action.match_id))?.match_date || "Date inconnue"}</small>
@@ -3022,7 +3052,7 @@ export default function MontageStudio({
         </div>
       )}
 
-          <div hidden={clipPreviewIndex != null}>
+          <div hidden={Boolean(previewAction)}>
 
           <div className="mp-stage" style={{backgroundColor:stageItem?.transition === "white" && montagePlaying ? "#fff" : "#090909"}}>
             <canvas ref={transitionFrame} className="mp-transition-frame" width={960} height={540}
@@ -3327,9 +3357,19 @@ export default function MontageStudio({
           {chosenClips.length > 0 && <ul className="mp-chosen-list">
             {chosenClips.map(source => {
               const clip = { ...source, ...sourceTrims[source.id] };
+              const show = () => {
+                setClipPreviewIndex(null);
+                setChosenPreview(source);
+                setMontagePlaying(false);
+                setCompactPanel("player");
+              };
               return <li key={clip.id}>
+              <button type="button" className="mp-chosen-preview" aria-label={`Lire ${clipLabel(clip)}`}
+                onClick={show} onPointerEnter={event => hoverClip(event, show)} onPointerLeave={cancelClipHover}>
+                <ClipThumbnail paused={montagePlaying || clipPreviewPlaying} src={actionVideoUrl(clip, matchMap)} time={clipStart(clip)} />
+              </button>
               <strong>{clipLabel(clip)}</strong>
-              <small>{actionSub(clip, matchMap)}</small>
+              <small>{actionSub(clip, matchMap)}{items.some(item => item.item_type === "clip" && item.action_id === clip.id) ? " · Sur la timeline" : ""}</small>
               <div>
                 <button type="button" disabled={!hasMontageBounds(clip)} onClick={() => replaceIndex !== null ? replaceWithAction(clip) : addAction(clip)}>
                   {replaceIndex !== null ? "Remplacer le clip" : "Ajouter à la timeline"}
@@ -3805,6 +3845,18 @@ export default function MontageStudio({
         .mp-inspector-hint { color:var(--muted); font-size:11px; margin:4px 0 }
         .mp-trim-markers { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin-block:6px }
         .mp-trim-markers small { flex-basis:100% }
+        .mp-layout-toggle { margin-left:auto; padding:5px 8px; border:1px solid var(--line); border-radius:6px; white-space:nowrap }
+        .mp-chosen-list .mp-chosen-preview { display:block; width:70px; aspect-ratio:16/9; overflow:hidden; padding:0; background:#151418 }
+        .mp-chosen-preview :global(img) { width:100%; height:100%; object-fit:cover }
+        @media(min-width:1051px) {
+          .montage-pro.montage-pro[data-layout=compact] .mp-grid { gap:6px; padding:6px }
+          .montage-pro.montage-pro[data-layout=compact] .mp-grid > :is(.mp-library,.mp-match-clips,.mp-inspector) { max-height:56dvh; padding:8px }
+          .montage-pro.montage-pro[data-layout=compact] .mp-center { padding:8px }
+          .montage-pro.montage-pro[data-layout=compact] .mp-center .mp-stage { width:min(100%, 83dvh) }
+          .montage-pro.montage-pro[data-layout=compact] .mp-source-card video { max-height:47dvh }
+          .montage-pro.montage-pro[data-layout=compact] .mp-source-card header { padding-block:4px }
+          .montage-pro.montage-pro[data-layout=compact] .mp-timeline-scroll { max-height:23dvh }
+        }
         .mp-chosen-list { display:grid; gap:6px; padding:0; margin:0 0 12px; list-style:none }
         .mp-chosen-list li { display:grid; gap:4px; padding:8px; border:1px solid var(--line); border-radius:6px }
         .mp-chosen-list li div { display:flex; flex-wrap:wrap; gap:4px }
