@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { AiExerciseImport } from "@/lib/import/types";
 
 const route = "/api/ai/import/video";
@@ -21,14 +21,15 @@ function mediaEvent(video: HTMLVideoElement, name: "loadeddata" | "seeked", chan
   });
 }
 
-async function sampleVideo(file: Blob, start: number) {
-  const url = URL.createObjectURL(file);
+async function sampleVideo(source: Blob | URL, start: number) {
+  const objectUrl = source instanceof Blob ? URL.createObjectURL(source) : null;
   const video = document.createElement("video");
   video.preload = "auto";
   video.muted = true;
+  if (!objectUrl) video.crossOrigin = "anonymous";
   video.playsInline = true;
   try {
-    await mediaEvent(video, "loadeddata", () => { video.src = url; video.load(); });
+    await mediaEvent(video, "loadeddata", () => { video.src = objectUrl ?? String(source); video.load(); });
     if (!Number.isFinite(video.duration) || start >= video.duration - 0.1) {
       throw new Error("Choisis un début situé à l’intérieur de la vidéo.");
     }
@@ -59,7 +60,7 @@ async function sampleVideo(file: Blob, start: number) {
   } finally {
     video.removeAttribute("src");
     video.load();
-    URL.revokeObjectURL(url);
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -74,8 +75,23 @@ async function post(body: { link: string } | { frames: string[] }) {
   return response;
 }
 
+const extensions = /\.(?:mp4|mov|webm|m4v)$/i;
+
+async function resolveSource(link: string) {
+  const url = new URL(link);
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new Error("Utilise un lien HTTPS public.");
+  }
+  if (["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"].includes(url.hostname)) {
+    throw new Error("Pour un lien YouTube ou Short, sélectionne le fichier vidéo original ci-dessous.");
+  }
+  if (extensions.test(url.pathname)) return url;
+  return (await post({ link })).blob();
+}
+
 export default function VideoDrawingImport({ onImported }: { onImported: (drawing: AiExerciseImport) => Promise<void> }) {
   const [link, setLink] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [start, setStart] = useState(0);
   const [status, setStatus] = useState("");
@@ -87,10 +103,17 @@ export default function VideoDrawingImport({ onImported }: { onImported: (drawin
     setDrawing(null);
     setStatus("Ouverture de la vidéo…");
     try {
-      if (file && file.size > 40 * 1024 * 1024) throw new Error("Choisis un extrait MP4 de 40 Mo maximum.");
-      const source = file ?? await (await post({ link: link.trim() })).blob();
+      if (file && !extensions.test(file.name)) throw new Error("Choisis un fichier MP4, MOV, WebM ou M4V.");
+      const source = file ?? await resolveSource(link.trim());
       setStatus("Lecture des images…");
-      const frames = await sampleVideo(source, start);
+      const frames = await sampleVideo(source, start).catch(issue => {
+        if (issue instanceof Error && issue.message === "Le navigateur ne peut pas lire cet extrait vidéo.") {
+          throw new Error(source instanceof URL
+            ? "Le serveur de la vidéo n’autorise pas sa lecture dans MyBasket. Sélectionne le fichier original."
+            : "Cet encodage vidéo n’est pas lisible dans ton navigateur. Essaie un MP4 encodé en H.264.");
+        }
+        throw issue;
+      });
       setStatus("Reconstruction des phases avec MyBasket IA…");
       const response = await post({ frames });
       const result = await response.json() as { drawing: AiExerciseImport };
@@ -102,14 +125,16 @@ export default function VideoDrawingImport({ onImported }: { onImported: (drawin
 
   return <div style={{ display: "grid", gap: 12 }}>
     <form onSubmit={event => { event.preventDefault(); void analyze(); }} style={{ display: "grid", gap: 12 }}>
-      <label>Lien du Reel Facebook public
-        <input type="url" disabled={Boolean(status)} value={link} placeholder="https://www.facebook.com/reel/…"
-          onChange={event => { setLink(event.target.value); setFile(null); setDrawing(null); }} />
+      <label>Lien vidéo public
+        <input type="url" disabled={Boolean(status)} value={link} placeholder="Lien Reel ou lien direct vers un fichier"
+          onChange={event => { setLink(event.target.value); if (fileInput.current) fileInput.current.value = ""; setFile(null); setDrawing(null); }} />
       </label>
-      <label>Ou un extrait MP4
-        <input type="file" accept="video/mp4,.mp4" disabled={Boolean(status)}
-          onChange={event => { setFile(event.target.files?.[0] ?? null); setDrawing(null); }} />
+      <small>Reels Facebook et Instagram, ou fichier vidéo accessible par lien direct.</small>
+      <label>Ou un fichier vidéo
+        <input ref={fileInput} type="file" accept=".mp4,.mov,.webm,.m4v,video/mp4,video/quicktime,video/webm,video/x-m4v" disabled={Boolean(status)}
+          onChange={event => { const selected = event.target.files?.[0] ?? null; setFile(selected); if (selected) setLink(""); setDrawing(null); }} />
       </label>
+      <small>MP4, MOV, WebM et M4V.</small>
       {file && <small>Fichier choisi : {file.name}</small>}
       <label>Début du passage (secondes)
         <input type="number" min={0} step={0.1} required value={start}

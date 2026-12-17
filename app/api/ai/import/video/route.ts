@@ -16,12 +16,12 @@ function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" ? value as Record<string, unknown> : {};
 }
 
-function facebookMedia(value: unknown) {
+function socialMedia(value: unknown, domain: string) {
   if (typeof value !== "string") return null;
   try {
     const url = new URL(value.replaceAll("&amp;", "&"));
     if (url.protocol === "https:" && !url.username && !url.password && !url.port &&
-      (url.hostname === "fbcdn.net" || url.hostname.endsWith(".fbcdn.net"))) return url;
+      (url.hostname === domain || url.hostname.endsWith("." + domain))) return url;
   } catch { /* not a media URL */ }
   return null;
 }
@@ -38,13 +38,13 @@ function findReelMedia(html: string, id: string) {
         const media = [row, record(row.video), record(row.videoDeliveryResponseFragment)];
         for (const entry of media) {
           mediaKeys.forEach((key, priority) => {
-            const url = facebookMedia(entry[key]);
+            const url = socialMedia(entry[key], "fbcdn.net");
             if (url) sources.push({ url, priority });
           });
           if (Array.isArray(entry.progressive_urls)) {
             for (const variant of entry.progressive_urls.slice(0, 12)) {
               const item = record(variant);
-              const url = facebookMedia(item.progressive_url ?? item.url);
+              const url = socialMedia(item.progressive_url ?? item.url, "fbcdn.net");
               if (url) sources.push({ url, priority: item.quality === "SD" ? 0 : 4 });
             }
           }
@@ -72,27 +72,47 @@ function capped(response: Response, max: number) {
   }));
 }
 
+function instagramVideo(html: string) {
+  for (const tag of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const attributes = new Map(
+      Array.from(tag[0].matchAll(/\b(property|content)\s*=\s*(["'])(.*?)\2/gi),
+        match => [match[1].toLowerCase(), match[3]] as const),
+    );
+    if (!/^og:video(?::(?:url|secure_url))?$/.test(attributes.get("property") ?? "")) continue;
+    const url = socialMedia(attributes.get("content"), "cdninstagram.com");
+    if (url) return url;
+  }
+  return null;
+}
+
 async function reelVideo(link: unknown, signal: AbortSignal) {
   let id: string | undefined;
+  let instagram = false;
   try {
     const url = new URL(typeof link === "string" ? link : "");
     if (url.protocol === "https:" && hosts.has(url.hostname) && !url.port && !url.username && !url.password) {
       id = url.pathname.match(/^\/reel\/(\d{5,30})\/?$/)?.[1];
+    } else if (url.protocol === "https:" && !url.port && !url.username && !url.password &&
+      ["instagram.com", "www.instagram.com"].includes(url.hostname)) {
+      id = url.pathname.match(/^\/reel\/([\w-]{5,32})\/?$/)?.[1];
+      instagram = true;
     }
   } catch { /* invalid link */ }
-  if (!id) return apiError("Colle le lien direct d’un Reel Facebook public.");
+  if (!id) return apiError("Colle le lien d’un Reel Facebook ou Instagram public, ou sélectionne ton fichier vidéo.");
+  const platform = instagram ? "Instagram" : "Facebook";
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(45_000)]);
-  const page = await fetch("https://www.facebook.com/reel/" + id, {
+  const page = await fetch("https://www." + platform.toLowerCase() + ".com/reel/" + id + (instagram ? "/" : ""), {
     redirect: "manual", signal: timeout, cache: "no-store",
   });
   const html = page.ok ? capped(page, PAGE_LIMIT) : null;
-  if (!html) return apiError("Facebook ne fournit pas la vidéo publique. Tu peux choisir un MP4.", 422);
-  const media = findReelMedia(await new Response(html).text(), id);
-  if (!media) return apiError("Facebook ne fournit pas de fichier lisible pour ce Reel. Tu peux choisir un MP4.", 422);
+  if (!html) return apiError(platform + " ne fournit pas la vidéo publique. Tu peux choisir un fichier vidéo.", 422);
+  const markup = await new Response(html).text();
+  const media = instagram ? instagramVideo(markup) : findReelMedia(markup, id);
+  if (!media) return apiError(platform + " ne fournit pas de fichier lisible pour ce Reel. Tu peux choisir un fichier vidéo.", 422);
   const video = await fetch(media, { redirect: "manual", signal: timeout, cache: "no-store" });
   const type = video.headers.get("content-type")?.split(";")[0];
   const stream = video.ok && type === "video/mp4" ? capped(video, VIDEO_LIMIT) : null;
-  if (!stream) return apiError("Le fichier du Reel est indisponible ou dépasse 40 Mo. Choisis un extrait MP4.", 422);
+  if (!stream) return apiError("Le fichier du Reel est indisponible ou dépasse 40 Mo. Choisis un extrait vidéo.", 422);
   return new Response(stream, { headers: { "content-type": "video/mp4", "cache-control": "private, no-store" } });
 }
 
@@ -148,7 +168,7 @@ export async function POST(request: Request) {
   if (limited) return limited;
   if (downloading) {
     try { return await reelVideo(body.link, request.signal); }
-    catch { return apiError("Le Reel n’a pas pu être lu. Tu peux choisir un extrait MP4.", 422); }
+    catch { return apiError("Le Reel n’a pas pu être lu. Tu peux choisir un fichier vidéo.", 422); }
   }
   if (!Array.isArray(body.frames) || body.frames.length < 3 || body.frames.length > 12 ||
       !body.frames.every(frame => typeof frame === "string" && frame.length <= 280_000 &&
