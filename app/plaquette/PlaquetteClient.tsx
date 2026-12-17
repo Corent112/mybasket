@@ -44,6 +44,7 @@ import { createPlaybook, type Playbook } from '@/lib/playbook';
 import { listDrawingTeams, ensureDrawingSeasons, createDrawingSeason, type DrawingTeam, type DrawingSeason } from '@/lib/drawing-workspace';
 
 
+const VideoDrawingImport = dynamic(() => import("@/components/ai/VideoDrawingImport"), { ssr: false });
 const ExercisePhotoImport = dynamic(() => import("@/components/ai/ExercisePhotoImport"), { ssr: false });
 
 type CourtStyle = {
@@ -903,6 +904,7 @@ useEffect(() => {
   const [selectionPanelOpen, setSelectionPanelOpen] = useState(true);
   const [exportOpen, setExportOpen] = useState(false);
   const [photoImportOpen, setPhotoImportOpen] = useState(false);
+  const [videoImportOpen, setVideoImportOpen] = useState(false);
   const [photoImportAI,setPhotoImportAI]=useState(true);
   useEffect(()=>{const query=new URLSearchParams(window.location.search);if(query.get("scan")==="1"){setPhotoImportAI(query.get("ai")!=="0");setPhotoImportOpen(true)}},[]);
   const [saving, setSaving] = useState<null | 'systeme' | 'exercice' | 'library-system' | 'library-exercise'>(null);
@@ -3425,7 +3427,7 @@ const owners=ownersAtClock(sched,ballEventsRef.current,clock);
   // Raccourcis clavier : Undo/Redo, suppression, rotation (r / Shift+r), z-order ( [ ] et Shift pour 1er/arrière-plan )
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (photoImportOpen || e.defaultPrevented) return;
+      if (photoImportOpen || videoImportOpen || e.defaultPrevented) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const mod = e.ctrlKey || e.metaKey;
@@ -3439,7 +3441,7 @@ const owners=ownersAtClock(sched,ballEventsRef.current,clock);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phases, current, selection, past, future, photoImportOpen]);
+  }, [phases, current, selection, past, future, photoImportOpen, videoImportOpen]);
 
   // ----------------------- Pointeur -----------------------
   const getN = (e: React.PointerEvent): Pt => {
@@ -5650,6 +5652,10 @@ const exportJson = () => {
         <span className="icn">📷</span><span>Importer une photo</span>
       </button>
 
+      <button type="button" className="ed-tool" onClick={() => setVideoImportOpen(true)}>
+        <span className="icn">🎬</span><span>Importer un lien vidéo</span>
+      </button>
+
       <div style={{ position: 'relative' }}>
         <div className="ed-tool" onClick={() => setExportOpen((v) => !v)}>
           <span className="icn">📤</span>
@@ -6672,6 +6678,24 @@ const exportJson = () => {
                 <button type="button" className="btn btn-outline btn-small" onClick={() => setPhotoImportOpen(false)}>Fermer</button>
               </header>
               <ExercisePhotoImport drawingOnly initialAssistAI={photoImportAI} onImported={insertPhotoDrawing} />
+            </section>
+          </div>
+        )}
+
+        {videoImportOpen && (
+          <div style={{ position: 'fixed', inset: 0, zIndex: 4000, background: '#0009', display: 'grid', placeItems: 'center', padding: '1rem' }}>
+            <section role="dialog" aria-modal="true" aria-label="Importer un système depuis une vidéo"
+              style={{ background: '#fff', color: '#17151c', borderRadius: 16, width: 'min(640px, 100%)', maxHeight: '94dvh', overflow: 'auto', padding: '1rem' }}>
+              <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <h2>Importer un système vidéo</h2>
+                <button type="button" className="btn btn-outline btn-small" onClick={() => setVideoImportOpen(false)}>Fermer</button>
+              </header>
+              <VideoDrawingImport onImported={async result => {
+                const empty = !phasesRef.current.some(phase => phase.players.length || phase.objects.length || phase.lines.length || phase.notes.trim());
+                await insertPhotoDrawing(result);
+                if (empty && result.title) setTitle(result.title);
+                setVideoImportOpen(false);
+              }} />
             </section>
           </div>
         )}
