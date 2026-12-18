@@ -165,7 +165,11 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
 
   // First pass: place the player at the centre of the ring, independently
   // of arrow tips, arrow crossings or the printed number's ink centroid.
-  const balls=components(ball,w,Math.max(12,unit*.08)).filter(b=>width(b)<unit*.072&&height(b)<unit*.072&&width(b)>unit*.014);
+  const balls=components(ball,w,Math.max(12,unit*.08)).filter(candidate=>{
+    const bw=width(candidate),bh=height(candidate);
+    return bw<unit*.072&&bh<unit*.072&&bw>unit*.014&&
+      (blueKey||(nearCourt(candidate)&&bw/bh>=.65&&bw/bh<=1.5&&candidate.pixels.length/(bw*bh)>=.56));
+  });
   const roster: { player: AiDiagramPlayer; center: AiPoint; radius:number }[]=[];
   for(const token of tokens){
     const p=center(token),radius=(width(token)+height(token))/4;
@@ -256,9 +260,12 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
   const objects: AiDiagramObject[]=[];
   for (const ball of balls) {
     if(!nearCourt(ball)||width(ball)/height(ball)<.65||width(ball)/height(ball)>1.5)continue;
-    const nearest=roster.filter(item=>distance(item.center,ball)<=item.radius*1.45+Math.max(width(ball),height(ball))/2)
-      .sort((a,b)=>distance(a.center,ball)-distance(b.center,ball))[0];
-    if(nearest)nearest.player.hasBall=true;
+    const candidates=roster.flatMap(item=>{
+      const gap=distance(item.center,ball);
+      return gap<=item.radius*1.45+Math.max(width(ball),height(ball))/2 ? [{item,gap}] : [];
+    }).sort((a,b)=>a.gap-b.gap);
+    const [closest,second]=candidates;
+    if(closest&&(blueKey||!second||second.gap-closest.gap>closest.item.radius*.25))closest.item.player.hasBall=true;
     else if(inCourt(ball))objects.push({kind:"ball",...canonical(ball),confidence:.87,source:"Ballon orange détecté"});
   }
   // Second pass: remove marker ink before analysing continuous, dashed and
