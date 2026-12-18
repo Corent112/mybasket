@@ -47,7 +47,7 @@ function isZigzag(path:AiPoint[],unit:number){
   return turns>=4;
 }
 
-/** Flat digital half-courts with a solid blue key, wood floor and blue number rings. */
+/** Flat digital half-courts with a solid blue or burgundy key, wood floor and numbered rings. */
 export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
   const canvas=document.createElement("canvas");
   const scale=Math.min(1,900/Math.max(source.width,source.height));
@@ -56,24 +56,31 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
   if(!ctx||w<160||h<130)return null;
   ctx.drawImage(source,0,0,w,h);
   const rgba=ctx.getImageData(0,0,w,h).data;
-  const keyMask=new Uint8Array(w*h), blue=new Uint8Array(w*h), ink=new Uint8Array(w*h), ball=new Uint8Array(w*h);
+  const keyMask=new Uint8Array(w*h), burgundyKey=new Uint8Array(w*h), blueRings=new Uint8Array(w*h), rings=new Uint8Array(w*h), ink=new Uint8Array(w*h), ball=new Uint8Array(w*h);
   const floor=new Uint8Array(w*h), white=new Uint8Array(w*h);
   for(let i=0;i<floor.length;i++){
     const r=rgba[4*i],g=rgba[4*i+1],b=rgba[4*i+2];
     if(r<75&&g>r+45&&b>g+25)keyMask[i]=1;
-    if(r<95&&g<120&&g>r+9&&b>r+17)blue[i]=1;
+    if(r>=58&&r<=156&&g<78&&r>g+28&&b>g+8&&b<r-10)burgundyKey[i]=1;
+    if(r<95&&g<120&&g>r+9&&b>r+17)blueRings[i]=1;
+    if(blueRings[i]||
+      (r<145&&g<150&&b<155&&Math.max(r,g,b)-Math.min(r,g,b)<44))rings[i]=1;
     if(r>152&&r>g+7&&g>b+5&&g>125)floor[i]=1;
-    if((Math.max(r,g,b)<157&&b<=r+24)||(r<34&&g<105&&b<151))ink[i]=1;
+    if(!burgundyKey[i]&&((Math.max(r,g,b)<157&&b<=r+24)||(r<34&&g<105&&b<151)))ink[i]=1;
     if(Math.min(r,g,b)>220&&Math.max(r,g,b)-Math.min(r,g,b)<27)white[i]=1;
     if(r>113&&r>g+45&&g>b+16&&g<166)ball[i]=1;
   }
-  const key=components(keyMask,w,Math.max(80,w*h*.025)).sort((a,b)=>b.pixels.length-a.pixels.length)[0];
-  if(!key||key.pixels.length<width(key)*height(key)*.62||width(key)/height(key)<.56||width(key)/height(key)>1.32)return null;
+  const keyCandidates=(mask: Uint8Array)=>components(mask,w,Math.max(80,w*h*.025))
+    .filter(key=>key.pixels.length>=width(key)*height(key)*.62&&width(key)/height(key)>=.56&&width(key)/height(key)<=1.32)
+    .sort((a,b)=>b.pixels.length-a.pixels.length);
+  const blueKey=keyCandidates(keyMask)[0];
+  const key=blueKey??keyCandidates(burgundyKey)[0];
+  if(!key)return null;
   // Keep antialiased black strokes where they cross the blue paint.
   for(let y=key.y0-1;y<=key.y1+1;y++)for(let x=key.x0-1;x<=key.x1+1;x++){
     if(x<0||x>=w||y<0||y>=h)continue;
     const i=y*w+x,r=rgba[i*4],g=rgba[i*4+1],b=rgba[i*4+2];
-    if(r<90&&g<112&&b<171)ink[i]=1;
+    if(blueKey&&r<90&&g<112&&b<171)ink[i]=1;
   }
   const rows=new Uint16Array(h);
   for(let y=0;y<h;y++)for(let x=0;x<w;x++)rows[y]+=floor[y*w+x];
@@ -85,14 +92,15 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
   const x0=cols.findIndex(n=>n>(y1-y0)*.20), x1=cols.findLastIndex(n=>n>(y1-y0)*.20);
   const play={x0,y0,x1,y1};
   const unit=x1-x0;
-  if(unit<width(key)*2.45||unit>width(key)*4||Math.abs(center(key).x-(x0+x1)/2)>unit*.06)return null;
+  if(unit<width(key)*2.45||unit>width(key)*(blueKey?4:4.7)||Math.abs(center(key).x-(x0+x1)/2)>unit*.06)return null;
   // The printed margin can contain the inbounder. Measure it from the
   // detected court, leaving the half-court line as the bottom of the drawing.
   const inboundMargin=unit*.12;
   const nearCourt=({x,y}:AiPoint)=>x>=x0-inboundMargin&&x<=x1+inboundMargin&&y>=y0-inboundMargin&&y<=y1;
   const inCourt=({x,y}:AiPoint)=>x>=x0&&x<=x1&&y>=y0&&y<=y1;
   const canonical=(p:AiPoint)=>courtToCanonical({x:(p.x-x0)/unit,y:(p.y-y0)/(y1-y0)},"half");
-  const tokens=components(blue.slice(),w,Math.max(20,unit*.24)).filter(b=>{
+  const ringMask=blueKey?blueRings:rings;
+  const tokens=components(ringMask.slice(),w,Math.max(20,unit*.24)).filter(b=>{
     const bw=width(b),bh=height(b);
     if(bw<unit*.044||bw>unit*.105||bh/bw<.78||bh/bw>1.23||b.pixels.length/(bw*bh)>.42
       ||!nearCourt(center(b))||b.y1>y1+unit*.012)return false;
@@ -129,7 +137,7 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
           let sectors=0;
           for(let j=0;j<24;j++){
             const angle=j*Math.PI/12;
-            if([-1,0,1].some(offset=>blue[Math.round(y+Math.sin(angle)*(r+offset))*w
+            if([-1,0,1].some(offset=>ringMask[Math.round(y+Math.sin(angle)*(r+offset))*w
               +Math.round(x+Math.cos(angle)*(r+offset))]===1))sectors++;
           }
           const score=sectors-Math.hypot(x-p.x,y-p.y)*.08;
@@ -139,7 +147,7 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
       let sectors=0;
       for(let i=0;i<16;i++){
         const angle=i*Math.PI/8;
-        if([1,1.12,1.25,1.38,1.51].some(scale=>blue[
+        if([1,1.12,1.25,1.38,1.51].some(scale=>ringMask[
           Math.round(p.y+Math.sin(angle)*radius*scale)*w+Math.round(p.x+Math.cos(angle)*radius*scale)]===1))sectors++;
       }
       if(sectors>=12)fit={...p,r:Math.round(radius*1.24),score:sectors};

@@ -1365,8 +1365,10 @@ export default function ImportReview({
                   </li>
                 ))}
               </ul>
+            ) : result.referenceFallback || result.assistantResult?.status === "failed" ? (
+              <p style={styles.hint}>Reconnaissance partielle. Compare les {diagram.players.length} joueurs et les {diagram.actions.length} actions détectés à la photo.</p>
             ) : (
-              <p style={{...styles.hint,color:"#258149"}}>✓ Tout est vérifié.</p>
+              <p style={{...styles.hint,color:"#258149"}}>✓ Aucun élément signalé.</p>
             )}
           </section>
         </div>
