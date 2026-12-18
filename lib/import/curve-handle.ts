@@ -56,6 +56,34 @@ export function preserveTracedPath(from: AiPoint, to: AiPoint, points?: AiPoint[
   return [from, ...points.slice(1, -1), to];
 }
 
+/** Smooth raster steps on continuous strokes while keeping both attachments. */
+export function smoothTracedStroke(points: AiPoint[]): AiPoint[] {
+  if (points.length < 3) return points;
+  const cumulative = [0];
+  for (let i = 1; i < points.length; i++) {
+    cumulative.push(cumulative[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  }
+  const total = cumulative.at(-1)!;
+  if (total < .012) return points;
+  const from = points[0], to = points.at(-1)!;
+  const count = Math.min(256, Math.ceil(total / .003));
+  let segment = 1;
+  const samples = Array.from({ length: count + 1 }, (_, index) => {
+    if (index === 0) return from;
+    if (index === count) return to;
+    const distance = total * index / count;
+    while (segment < points.length - 1 && cumulative[segment] < distance) segment++;
+    const a = points[segment - 1], b = points[segment];
+    const fraction = (distance - cumulative[segment - 1]) / (cumulative[segment] - cumulative[segment - 1] || 1);
+    return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction };
+  });
+  return samples.map((point, index) => {
+    if (index === 0 || index === count) return point;
+    const left = samples[Math.max(0, index - 2)], right = samples[Math.min(count, index + 2)];
+    return { x: (left.x + 2 * point.x + right.x) / 4, y: (left.y + 2 * point.y + right.y) / 4 };
+  });
+}
+
 /** Convert pixel-following samples to a clean editable centreline. */
 export function cleanImportedPath(from: AiPoint, to: AiPoint, points: AiPoint[] | undefined, kind: string): AiPoint[] {
   if (kind === "pass" || !points || points.length < 3) return [from, to];
