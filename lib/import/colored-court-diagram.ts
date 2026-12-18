@@ -64,7 +64,15 @@ function consolidateBurgundyActions(actions: AiDiagramAction[], unit: number, to
       return sameStart && action.action === "screen" && other.action === "cut" &&
         !action.source?.startsWith("Trajectoire et terminaison");
     });
-    if (!duplicate) kept.push(action);
+    // A cut with no player can be a short fragment traced backwards from
+    // the same arrow. Require both ends to meet an independently traced cut.
+    const orphanFragment = start && !action.fromPlayer && action.action === "cut" &&
+      (action.confidence ?? .5) < .6 && kept.some(other =>
+        other.action === "cut" && other.fromPlayer &&
+        other.source?.startsWith("Trajectoire et terminaison") &&
+        close(start, other.to, .03) &&
+        other.points?.some(point => close(action.to, point, .045)));
+    if (!duplicate && !orphanFragment) kept.push(action);
   }
   return actions.filter(action => kept.includes(action));
 }
