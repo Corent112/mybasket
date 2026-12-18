@@ -33,6 +33,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AiExerciseImport } from "@/lib/import/types";
+import { unresolvedScanTerminals } from "@/lib/import/scan-audit";
 import { IMPORT_DEBUG_ENABLED } from "@/lib/import/debug";
 import { scanExerciseLocally } from "@/lib/import/local-exercise-scanner";
 import { scanPlayersFree } from "@/lib/import/free-player-scanner";
@@ -138,7 +139,16 @@ export default function ExercisePhotoImport({ onImported, playersOnly = false, d
           let result = playersOnly && file.type.startsWith("image/")
             ? await scanPlayersOnly(file)
             : refineImportedExercise(await scanExerciseLocally(file, report, { drawingOnly }));
-          if (assistAI && !assistantUnavailable && !playersOnly && file.type.startsWith('image/') && (result.diagrams?.length??0)<=1) {
+          const localDiagrams = diagramsOf(result);
+          const localComplete = drawingOnly && localDiagrams.length > 0 && !result.referenceFallback &&
+            localDiagrams.every(diagram => {
+              const labels = diagram.players.map(player => `${player.team}:${player.label}`);
+              return diagram.players.length > 0 && new Set(labels).size === labels.length &&
+                diagram.players.every(player => /^\d{1,2}$/.test(player.label) && player.labelConfident !== false) &&
+                Boolean(diagram.scanAudit?.terminals.length) &&
+                unresolvedScanTerminals(diagram).length === 0;
+            });
+          if (assistAI && !localComplete && !assistantUnavailable && !playersOnly && file.type.startsWith('image/') && (result.diagrams?.length??0)<=1) {
             report('Assistant MyBasket · joueurs → traits → contrôle des oublis…');
             try {
               const diagram=result.diagrams?.[0]??(result.diagram.detected?result.diagram:result.referenceFallback);
