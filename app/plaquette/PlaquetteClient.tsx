@@ -905,8 +905,8 @@ useEffect(() => {
   const [exportOpen, setExportOpen] = useState(false);
   const [photoImportOpen, setPhotoImportOpen] = useState(false);
   const [videoImportOpen, setVideoImportOpen] = useState(false);
-  const [photoImportAI,setPhotoImportAI]=useState(true);
-  useEffect(()=>{const query=new URLSearchParams(window.location.search);if(query.get("scan")==="1"){setPhotoImportAI(query.get("ai")!=="0");setPhotoImportOpen(true)}},[]);
+
+  useEffect(()=>{const query=new URLSearchParams(window.location.search);if(query.get("scan")==="1"){setPhotoImportOpen(true)}},[]);
   const [saving, setSaving] = useState<null | 'systeme' | 'exercice' | 'library-system' | 'library-exercise'>(null);
   const insertionPending = useRef(false);
   const [insertionStatus, setInsertionStatus] = useState('');
@@ -6677,7 +6677,7 @@ const exportJson = () => {
                 <p style={{margin: 0, fontSize: 13}}>Photo d’un schéma papier ou image d’un système. Sélectionne les photos dans l’ordre des phases.</p>
                 <button type="button" className="btn btn-outline btn-small" onClick={() => setPhotoImportOpen(false)}>Fermer</button>
               </header>
-              <ExercisePhotoImport drawingOnly initialAssistAI={photoImportAI} onImported={insertPhotoDrawing} />
+              <ExercisePhotoImport drawingOnly onImported={insertPhotoDrawing} />
             </section>
           </div>
         )}
