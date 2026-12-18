@@ -139,8 +139,10 @@ export default function ExercisePhotoImport({ onImported, playersOnly = false, d
           let result = playersOnly && file.type.startsWith("image/")
             ? await scanPlayersOnly(file)
             : refineImportedExercise(await scanExerciseLocally(file, report, { drawingOnly }));
-          const localDiagrams = diagramsOf(result);
-          const localComplete = drawingOnly && localDiagrams.length > 0 && !result.referenceFallback &&
+          const detectedDiagrams = diagramsOf(result);
+          const localDiagrams = detectedDiagrams.length || !result.referenceFallback
+            ? detectedDiagrams : [result.referenceFallback];
+          const localComplete = drawingOnly && localDiagrams.length > 0 &&
             localDiagrams.every(diagram => {
               const labels = diagram.players.map(player => `${player.team}:${player.label}`);
               return diagram.players.length > 0 && new Set(labels).size === labels.length &&
