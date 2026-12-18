@@ -47,10 +47,32 @@ function isZigzag(path:AiPoint[],unit:number){
   return turns>=4;
 }
 
+function consolidateBurgundyActions(actions: AiDiagramAction[], unit: number, toImage: (point: AiPoint) => AiPoint) {
+  const close = (a: AiPoint, b: AiPoint, ratio: number) => distance(toImage(a), toImage(b)) < unit * ratio;
+  const score = (action: AiDiagramAction) => (action.confidence ?? .5) +
+    (action.source?.startsWith("Trajectoire et terminaison") ? .15 : 0);
+  const preferred = [...actions].sort((a,b) => score(b) - score(a));
+  const kept: AiDiagramAction[] = [];
+  for (const action of preferred) {
+    const start = action.from;
+    const duplicate = start && action.fromPlayer && kept.some(other => {
+      if (other.fromPlayer !== action.fromPlayer || !other.from || !close(action.to, other.to, .065)) return false;
+      const sameStart = close(start, other.from, .032);
+      if (other.action === action.action) {
+        return sameStart || (action.action === "cut" && close(start, other.to, .025) && close(start, action.to, .05));
+      }
+      return sameStart && action.action === "screen" && other.action === "cut" &&
+        !action.source?.startsWith("Trajectoire et terminaison");
+    });
+    if (!duplicate) kept.push(action);
+  }
+  return actions.filter(action => kept.includes(action));
+}
+
 /** Flat digital half-courts with a solid blue or burgundy key, wood floor and numbered rings. */
 export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
   const canvas=document.createElement("canvas");
-  const scale=Math.min(1,900/Math.max(source.width,source.height));
+  const scale=Math.min(2,900/Math.max(source.width,source.height));
   const w=canvas.width=Math.round(source.width*scale), h=canvas.height=Math.round(source.height*scale);
   const ctx=canvas.getContext("2d",{willReadFrequently:true});
   if(!ctx||w<160||h<130)return null;
@@ -1250,7 +1272,8 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
   const markers=roster.map(item=>({key:item.player.key,center:item.center,radius:item.radius}));
   const graph=readDigitalStrokeGraph(ink,w,h,unit,markers);
   const verified=auditLocalInk(ink,w,h,unit,markers,actions,toImage,canonical);
-  const complete=orderDigitalActions(recoverArrivalPasses(ink,w,h,unit,markers,reconcileDigitalRoutes(verified.actions,graph,unit,toImage,canonical),toImage,canonical),unit,toImage);
+  const recovered=recoverArrivalPasses(ink,w,h,unit,markers,reconcileDigitalRoutes(verified.actions,graph,unit,toImage,canonical),toImage,canonical);
+  const complete=orderDigitalActions(blueKey?recovered:consolidateBurgundyActions(recovered,unit,toImage),unit,toImage);
   // Count reconstructed terminals separately, even when two arrows meet.
   const terminals=complete.filter(action=>["cut","screen","dribble","pass"].includes(action.action)).map((action,index)=>{
     const id=`digital-${index+1}`;
