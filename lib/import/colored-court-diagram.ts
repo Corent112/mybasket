@@ -63,7 +63,9 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
     if(r<75&&g>r+45&&b>g+25)keyMask[i]=1;
     if(r>=58&&r<=156&&g<78&&r>g+28&&b>g+8&&b<r-10)burgundyKey[i]=1;
     if(r<95&&g<120&&g>r+9&&b>r+17)blueRings[i]=1;
-    if(blueRings[i]||
+    // The light wood and burgundy court can leave pale blue antialiasing on a numbered ring.
+    const softBlueRing=r<153&&g<168&&b<190&&b>=g+5&&g>=r-4;
+    if(blueRings[i]||softBlueRing||
       (r<145&&g<150&&b<155&&Math.max(r,g,b)-Math.min(r,g,b)<44))rings[i]=1;
     if(r>152&&r>g+7&&g>b+5&&g>125)floor[i]=1;
     if(!burgundyKey[i]&&((Math.max(r,g,b)<157&&b<=r+24)||(r<34&&g<105&&b<151)))ink[i]=1;
