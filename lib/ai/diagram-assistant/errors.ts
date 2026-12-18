@@ -34,7 +34,7 @@ export function diagramReadError(value:unknown,stage:DiagramStage):DiagramReadEr
  let category:DiagramErrorCode='unknown';
  if(status===401||status===403||code==='invalid_api_key')category='provider_auth';
  else if(code==='model_not_found'||status===404)category='provider_model';
- else if(code==='insufficient_quota'||code==='billing_hard_limit_reached')category='provider_quota';
+ else if(code==='insufficient_quota'||code==='billing_hard_limit_reached'||code==='credit_balance_exhausted')category='provider_quota';
  else if(status===429)category='provider_rate';
  else if(name==='APIConnectionTimeoutError'||name==='TimeoutError'||code==='ETIMEDOUT')category='timeout';
  else if(name==='AbortError'||name==='APIUserAbortError')category='cancelled';
