@@ -138,7 +138,7 @@ export default function ExercisePhotoImport({ onImported, playersOnly = false, d
           let result = playersOnly && file.type.startsWith("image/")
             ? await scanPlayersOnly(file)
             : refineImportedExercise(await scanExerciseLocally(file, report, { drawingOnly }));
-          if (assistAI && !assistantUnavailable && !playersOnly && file.type.startsWith('image/') && (result.diagrams?.length??0)<=1) {
+          if (!drawingOnly && assistAI && !assistantUnavailable && !playersOnly && file.type.startsWith("image/") && (result.diagrams?.length ?? 0) <= 1) {
             report('Assistant MyBasket · joueurs → traits → contrôle des oublis…');
             try {
               const diagram=result.diagrams?.[0]??(result.diagram.detected?result.diagram:result.referenceFallback);
@@ -221,6 +221,7 @@ export default function ExercisePhotoImport({ onImported, playersOnly = false, d
     if (aiOutput === userCorrection) return;
     if (aiOutput.length>8000||userCorrection.length>8000) return;
 
+    if (drawingOnly) return;
     void fetch("/api/ai/knowledge/corrections", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -312,9 +313,9 @@ export default function ExercisePhotoImport({ onImported, playersOnly = false, d
         {!compact && <span className="scan-upload-icon">↥</span>}<h2>{compact ? "Importer des schémas" : "Importe tes schémas"}</h2>
         {!compact && <p>Glisse tes photos ici, une par phase.</p>}
         <button type="button" className="scan-upload-button" disabled={busy} onClick={() => inputRef.current?.click()}>{busy ? "Analyse en cours…" : "Choisir mes photos"}</button>
-        {!compact && !playersOnly && <label className="scan-ai-option"><input type="checkbox" checked={assistAI} disabled={busy} onChange={event=>setAssistAI(event.target.checked)} /> Assistant schémas MyBasket</label>}
+        {!compact && !playersOnly && !drawingOnly && <label className="scan-ai-option"><input type="checkbox" checked={assistAI} disabled={busy} onChange={event=>setAssistAI(event.target.checked)} /> Assistant schémas MyBasket</label>}
       </div>}
-      {compact && (step === "idle" || step === "scanning") && !playersOnly && <label className="scan-ai-option"><input type="checkbox" checked={assistAI} disabled={busy} onChange={event=>setAssistAI(event.target.checked)} /> Assistant schémas MyBasket</label>}
+      {compact && (step === "idle" || step === "scanning") && !playersOnly && !drawingOnly && <label className="scan-ai-option"><input type="checkbox" checked={assistAI} disabled={busy} onChange={event=>setAssistAI(event.target.checked)} /> Assistant schémas MyBasket</label>}
 
       <input
         ref={inputRef}

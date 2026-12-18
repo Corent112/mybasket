@@ -47,10 +47,59 @@ function isZigzag(path:AiPoint[],unit:number){
   return turns>=4;
 }
 
+function consolidateBurgundyActions(actions: AiDiagramAction[], unit: number, toImage: (point: AiPoint) => AiPoint) {
+  const close = (a: AiPoint, b: AiPoint, ratio: number) => distance(toImage(a), toImage(b)) < unit * ratio;
+  const score = (action: AiDiagramAction) => (action.confidence ?? .5) +
+    (action.source?.startsWith("Trajectoire et terminaison") ? .15 : 0);
+  const preferred = [...actions].sort((a,b) => score(b) - score(a));
+  const kept: AiDiagramAction[] = [];
+  for (const action of preferred) {
+    const start = action.from;
+    const duplicate = start && action.fromPlayer && kept.some(other => {
+      if (other.fromPlayer !== action.fromPlayer || !other.from || !close(action.to, other.to, .065)) return false;
+      const sameStart = close(start, other.from, .032);
+      if (other.action === action.action) {
+        return sameStart || (action.action === "cut" && close(start, other.to, .025) && close(start, action.to, .05));
+      }
+      return sameStart && action.action === "screen" && other.action === "cut" &&
+        !action.source?.startsWith("Trajectoire et terminaison");
+    });
+    // A cut with no player can be a short fragment traced backwards from
+    // the same arrow. Require both ends to meet an independently traced cut.
+    const orphanFragment = start && !action.fromPlayer && action.action === "cut" &&
+      (action.confidence ?? .5) < .6 && kept.some(other =>
+        other.action === "cut" && other.fromPlayer &&
+        other.source?.startsWith("Trajectoire et terminaison") &&
+        close(start, other.to, .03) &&
+        other.points?.some(point => close(action.to, point, .045)));
+    if (!duplicate && !orphanFragment) kept.push(action);
+  }
+  // At a crossing the same screen can be traced in both directions. Keep
+  // the direction that continues an independently verified screen, provided
+  // the reverse reading has no such predecessor of its own.
+  const followsVerifiedScreen = (action: AiDiagramAction) => {
+    const start = action.from;
+    return action.action === "screen" && start && action.fromPlayer && kept.some(previous =>
+      previous !== action && previous.action === "screen" &&
+      previous.fromPlayer === action.fromPlayer &&
+      previous.source?.startsWith("Trajectoire et terminaison") &&
+      close(previous.to, start, .022));
+  };
+  return actions.filter(action => {
+    if (!kept.includes(action)) return false;
+    const start = action.from;
+    if (action.action !== "screen" || !start || !action.fromPlayer ||
+        action.source?.startsWith("Trajectoire et terminaison") || followsVerifiedScreen(action)) return true;
+    return !kept.some(other =>
+      other !== action && other.fromPlayer !== action.fromPlayer && other.from &&
+      followsVerifiedScreen(other) && close(start, other.to, .025) && close(action.to, other.from, .05));
+  });
+}
+
 /** Flat digital half-courts with a solid blue or burgundy key, wood floor and numbered rings. */
 export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
   const canvas=document.createElement("canvas");
-  const scale=Math.min(1,900/Math.max(source.width,source.height));
+  const scale=Math.min(2,900/Math.max(source.width,source.height));
   const w=canvas.width=Math.round(source.width*scale), h=canvas.height=Math.round(source.height*scale);
   const ctx=canvas.getContext("2d",{willReadFrequently:true});
   if(!ctx||w<160||h<130)return null;
@@ -63,7 +112,9 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
     if(r<75&&g>r+45&&b>g+25)keyMask[i]=1;
     if(r>=58&&r<=156&&g<78&&r>g+28&&b>g+8&&b<r-10)burgundyKey[i]=1;
     if(r<95&&g<120&&g>r+9&&b>r+17)blueRings[i]=1;
-    if(blueRings[i]||
+    // The light wood and burgundy court can leave pale blue antialiasing on a numbered ring.
+    const softBlueRing=r<153&&g<168&&b<190&&b>=g+5&&g>=r-4;
+    if(blueRings[i]||softBlueRing||
       (r<145&&g<150&&b<155&&Math.max(r,g,b)-Math.min(r,g,b)<44))rings[i]=1;
     if(r>152&&r>g+7&&g>b+5&&g>125)floor[i]=1;
     if(!burgundyKey[i]&&((Math.max(r,g,b)<157&&b<=r+24)||(r<34&&g<105&&b<151)))ink[i]=1;
@@ -163,7 +214,11 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
 
   // First pass: place the player at the centre of the ring, independently
   // of arrow tips, arrow crossings or the printed number's ink centroid.
-  const balls=components(ball,w,Math.max(12,unit*.08)).filter(b=>width(b)<unit*.072&&height(b)<unit*.072&&width(b)>unit*.014);
+  const balls=components(ball,w,Math.max(12,unit*.08)).filter(candidate=>{
+    const bw=width(candidate),bh=height(candidate);
+    return bw<unit*.072&&bh<unit*.072&&bw>unit*.014&&
+      (blueKey||(nearCourt(candidate)&&bw/bh>=.65&&bw/bh<=1.5&&candidate.pixels.length/(bw*bh)>=.56));
+  });
   const roster: { player: AiDiagramPlayer; center: AiPoint; radius:number }[]=[];
   for(const token of tokens){
     const p=center(token),radius=(width(token)+height(token))/4;
@@ -254,9 +309,12 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
   const objects: AiDiagramObject[]=[];
   for (const ball of balls) {
     if(!nearCourt(ball)||width(ball)/height(ball)<.65||width(ball)/height(ball)>1.5)continue;
-    const nearest=roster.filter(item=>distance(item.center,ball)<=item.radius*1.45+Math.max(width(ball),height(ball))/2)
-      .sort((a,b)=>distance(a.center,ball)-distance(b.center,ball))[0];
-    if(nearest)nearest.player.hasBall=true;
+    const candidates=roster.flatMap(item=>{
+      const gap=distance(item.center,ball);
+      return gap<=item.radius*1.45+Math.max(width(ball),height(ball))/2 ? [{item,gap}] : [];
+    }).sort((a,b)=>a.gap-b.gap);
+    const [closest,second]=candidates;
+    if(closest&&(blueKey||!second||second.gap-closest.gap>closest.item.radius*.25))closest.item.player.hasBall=true;
     else if(inCourt(ball))objects.push({kind:"ball",...canonical(ball),confidence:.87,source:"Ballon orange détecté"});
   }
   // Second pass: remove marker ink before analysing continuous, dashed and
@@ -1241,7 +1299,8 @@ export async function readColoredCourtDiagram(source: HTMLCanvasElement) {
   const markers=roster.map(item=>({key:item.player.key,center:item.center,radius:item.radius}));
   const graph=readDigitalStrokeGraph(ink,w,h,unit,markers);
   const verified=auditLocalInk(ink,w,h,unit,markers,actions,toImage,canonical);
-  const complete=orderDigitalActions(recoverArrivalPasses(ink,w,h,unit,markers,reconcileDigitalRoutes(verified.actions,graph,unit,toImage,canonical),toImage,canonical),unit,toImage);
+  const recovered=recoverArrivalPasses(ink,w,h,unit,markers,reconcileDigitalRoutes(verified.actions,graph,unit,toImage,canonical),toImage,canonical);
+  const complete=orderDigitalActions(blueKey?recovered:consolidateBurgundyActions(recovered,unit,toImage),unit,toImage);
   // Count reconstructed terminals separately, even when two arrows meet.
   const terminals=complete.filter(action=>["cut","screen","dribble","pass"].includes(action.action)).map((action,index)=>{
     const id=`digital-${index+1}`;
