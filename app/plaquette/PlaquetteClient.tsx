@@ -6670,11 +6670,17 @@ const exportJson = () => {
 
         {photoImportOpen && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 4000, background: '#0009', display: 'grid', placeItems: 'center', padding: '1rem' }}>
-            <section role="dialog" aria-modal="true" aria-label="Importer une photo sur la Plaquette"
-              style={{ background: '#fff', color: '#17151c', borderRadius: 22, width: 'min(1380px, 100%)', maxHeight: '94dvh', overflow: 'auto', padding: '1rem' }}>
-              <header style={{ display: 'flex', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-                <strong style={{ color: '#6b1a2c', fontSize: 18 }}>Importer des schémas</strong>
-                <p style={{margin: 0, fontSize: 13}}>Photo d’un schéma papier ou image d’un système. Sélectionne les photos dans l’ordre des phases.</p>
+            <section role="dialog" aria-modal="true" aria-label="Importer une photo sur la Plaquette" className="plaquette-photo-import"
+              style={{ background: '#fff', color: '#17151c', borderRadius: 16, maxHeight: '84dvh', overflow: 'auto', padding: '1rem', boxSizing: 'border-box' }}>
+              <style>{`
+                .plaquette-photo-import { width: min(600px, 100%); }
+                .plaquette-photo-import:has(.ce-ai-import-review) { width: min(1020px, 100%); }
+              `}</style>
+              <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+                <div>
+                  <strong style={{ color: '#6b1a2c', fontSize: 18 }}>Importer des schémas</strong>
+                  <p style={{margin: '4px 0 0', fontSize: 13}}>Choisis tes images. Tu pourras réordonner les phases avant l’import.</p>
+                </div>
                 <button type="button" className="btn btn-outline btn-small" onClick={() => setPhotoImportOpen(false)}>Fermer</button>
               </header>
               <ExercisePhotoImport drawingOnly onImported={insertPhotoDrawing} />
