@@ -20,7 +20,7 @@
  */
 
 import { numberedPlayerKey, reconcileDiagramRosters } from "./diagram-roster";
-import { cleanImportedPath, hasImportedTurnback, importedCurveHandle, preserveTracedPath, sampleImportedArc } from "./curve-handle";
+import { cleanImportedPath, hasImportedTurnback, importedCurveHandle, preserveTracedPath, sampleImportedArc, smoothTracedStroke } from "./curve-handle";
 import type {
   AiDiagramPlayer,
   AiExerciseDiagram,
@@ -164,7 +164,9 @@ function diagramToPhase(
         y: point.y + (from.y - action.from.y) * (1 - t) + (to.y - action.to.y) * t,
       }, courtType);
     });
-    const tracedPath = action.geometry === "traced" ? preserveTracedPath(from, to, path) : undefined;
+    const measuredPath = action.geometry === "traced" ? preserveTracedPath(from, to, path) : undefined;
+    const tracedPath = measuredPath && (action.action === "cut" || action.action === "screen")
+      ? smoothTracedStroke(measuredPath) : measuredPath;
     const cleanPath = tracedPath ?? cleanImportedPath(from, to, path, action.action);
     const control = action.action === "freedraw" ? undefined : importedCurveHandle(cleanPath, action.action === "dribble");
     const nativeArc = sampleImportedArc(from, to, control?.point);

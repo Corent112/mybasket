@@ -268,6 +268,20 @@ export default function ImportReview({
     endGesture(); traceRef.current=null; setTracePreview([]); setDragging(false); setSelection(null); setLinkStart(false); setActionTypeIndex(null); setAddMode(null); setTraceMode(false); setAnnotationMode(false); setShowUncertain(true);
     if(direction==="undo")undo();else redo();
   };
+  const movePhase = (offset: -1 | 1) => {
+    const next = current + offset;
+    if (next < 0 || next >= diagrams.length) return;
+    endGesture();
+    setSelection(null);
+    setActionTypeIndex(null);
+    setLinkStart(false);
+    setDiagrams(items => {
+      const reordered = [...items];
+      [reordered[current], reordered[next]] = [reordered[next], reordered[current]];
+      return reordered;
+    }, next);
+  };
+
   const historyShortcuts=useRef({canUndo,canRedo,travelHistory});historyShortcuts.current={canUndo,canRedo,travelHistory};
   useEffect(()=>{
     const keydown=(event:KeyboardEvent)=>{
@@ -281,7 +295,7 @@ export default function ImportReview({
   },[]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [previewZoom, setPreviewZoom] = useState(100);
+  const [previewZoom, setPreviewZoom] = useState(80);
   const overlayImage = useRef<HTMLImageElement | null>(null);
   const [overlayReady, setOverlayReady] = useState(false);
   const nativeCourtImage = useRef<HTMLImageElement | null>(null);
@@ -1046,7 +1060,8 @@ export default function ImportReview({
           <p style={styles.subtitle}>{diagram.players.length} joueurs · {diagram.actions.length} actions</p>
         </div>
         {diagrams.length > 1 ? (
-          <div style={styles.row}>
+          <div className="import-phase-order">
+          <div style={styles.row} role="group" aria-label="Phases importées">
             {diagrams.map((_item, index) => (
               <button
                 key={index}
@@ -1060,6 +1075,11 @@ export default function ImportReview({
                 Phase {index + 1}
               </button>
             ))}
+          </div>
+          <div className="import-previewbar" role="group" aria-label="Modifier l’ordre des phases">
+            <button type="button" disabled={current === 0} onClick={() => movePhase(-1)}>← Avancer la phase</button>
+            <button type="button" disabled={current === diagrams.length - 1} onClick={() => movePhase(1)}>Reculer la phase →</button>
+          </div>
           </div>
         ) : null}
       </div>
@@ -1111,7 +1131,7 @@ export default function ImportReview({
               />
               <span style={styles.sliderValue}>{previewZoom} %</span>
             </label>
-            <button type="button" onClick={() => setPreviewZoom(100)}>Ajuster</button>
+            <button type="button" onClick={() => setPreviewZoom(80)}>Ajuster</button>
           </div>
           <div className="import-court-viewport" role="region" aria-label="Aperçu du schéma" tabIndex={0}>
           <canvas
