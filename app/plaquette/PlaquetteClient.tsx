@@ -5680,11 +5680,22 @@ const exportJson = () => {
   </div>
 
   <div className={'ed-layout' + (!drawingLibraryOpen ? ' drawing-library-collapsed' : '')}>
+            {!drawingLibraryOpen && (
+              <button type="button" className="drawing-library-edge-tab"
+                aria-label="Rouvrir le panneau Bibliothèque et Playbook"
+                aria-controls="drawing-library-panel" aria-expanded={false}
+                onClick={() => {
+                  setDrawingLibraryOpen(true);
+                  requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.drawing-library-close')?.focus());
+                }}>
+                <span aria-hidden="true">›</span> Bibliothèque
+              </button>
+            )}
             {/* -------- BIBLIOTHÈQUE / ORGANISATION -------- */}
             <div className="ed-library" id="drawing-library-panel">
               <button type="button" className="drawing-library-close" onClick={() => {
                 setDrawingLibraryOpen(false);
-                document.querySelector<HTMLButtonElement>('.drawing-library-toggle')?.focus();
+                requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.drawing-library-edge-tab')?.focus());
               }}>← Replier le panneau</button>
               <ContentNavigator
           embedded
@@ -7108,5 +7119,12 @@ html{font-size:15px}
  .ed-toolbar:has(.toolbar-left button[title="Insérer toutes les phases dans la fiche"]){grid-template-columns:1fr minmax(88px,auto) 1fr}
  .ed-toolbar:has(.toolbar-left button[title="Insérer toutes les phases dans la fiche"]) :is(.toolbar-left,.toolbar-right){flex-wrap:wrap}
 }
+
+.drawing-library-collapsed{position:relative}
+.drawing-library-edge-tab{position:absolute;inset:26px auto auto 0;z-index:5;min-width:40px;min-height:44px;padding:8px 7px;border:1px solid #293b48;border-left:0;border-radius:0 8px 8px 0;background:#101a22;color:#e5edf2;font:inherit;font-size:.7rem;font-weight:700;writing-mode:vertical-rl;display:flex;align-items:center;gap:4px;cursor:pointer}
+.drawing-library-edge-tab span{font-size:1.15rem;line-height:1;writing-mode:horizontal-tb}
+.drawing-library-edge-tab:focus-visible{outline:2px solid #D4A24C;outline-offset:2px}
+.drawing-library-collapsed .ed-left{padding-inline-start:44px}
+@media(max-width:900px){.drawing-library-edge-tab{top:12px}}
 
 `;
