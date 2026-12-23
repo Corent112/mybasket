@@ -5567,7 +5567,9 @@ const exportJson = () => {
         <span>Fermer</span>
       </Link>
 
-      <button type="button" className="drawing-library-toggle" aria-expanded={drawingLibraryOpen} onClick={() => setDrawingLibraryOpen(value => !value)}>☷ Bibliothèque</button>
+      <button type="button" className="drawing-library-toggle" aria-expanded={drawingLibraryOpen} aria-controls="drawing-library-panel" onClick={() => setDrawingLibraryOpen(value => !value)}>
+        {drawingLibraryOpen ? '☷ Bibliothèque' : '☷ Ouvrir la bibliothèque'}
+      </button>
       <div
         className={'ed-tool' + (editorMode === 'draw' ? ' active' : '')}
         onClick={() => setEditorMode('draw')}
@@ -5648,12 +5650,12 @@ const exportJson = () => {
         🗑
       </div>
 
-      <button type="button" className="ed-tool" onClick={() => setPhotoImportOpen(true)} title="Importer un dessin depuis une image">
-        <span className="icn">📷</span><span>Importer une photo</span>
+      <button type="button" className="ed-tool" onClick={() => setPhotoImportOpen(true)} title="Importer un dessin depuis une image" aria-label="Importer une photo">
+        <span className="icn">📷</span><span className="toolbar-label-full">Importer une photo</span><span className="toolbar-label-compact" aria-hidden="true">Photo</span>
       </button>
 
-      <button type="button" className="ed-tool" onClick={() => setVideoImportOpen(true)}>
-        <span className="icn">🎬</span><span>Importer un lien vidéo</span>
+      <button type="button" className="ed-tool" onClick={() => setVideoImportOpen(true)} title="Importer un lien vidéo" aria-label="Importer un lien vidéo">
+        <span className="icn">🎬</span><span className="toolbar-label-full">Importer un lien vidéo</span><span className="toolbar-label-compact" aria-hidden="true">Vidéo</span>
       </button>
 
       <div style={{ position: 'relative' }}>
@@ -5679,7 +5681,11 @@ const exportJson = () => {
 
   <div className={'ed-layout' + (!drawingLibraryOpen ? ' drawing-library-collapsed' : '')}>
             {/* -------- BIBLIOTHÈQUE / ORGANISATION -------- */}
-            <div className="ed-library">
+            <div className="ed-library" id="drawing-library-panel">
+              <button type="button" className="drawing-library-close" onClick={() => {
+                setDrawingLibraryOpen(false);
+                document.querySelector<HTMLButtonElement>('.drawing-library-toggle')?.focus();
+              }}>← Replier le panneau</button>
               <ContentNavigator
           embedded
           initialKind="system"
@@ -7077,5 +7083,30 @@ html{font-size:15px}
 }
 @media(min-width:901px) and (max-width:1100px){.ed-layout.drawing-library-collapsed{grid-template-columns:210px minmax(0,1fr) 220px!important}}
 @media(max-width:900px){.ed-layout.drawing-library-collapsed{grid-template-areas:"phases" "canvas" "right";grid-template-rows:auto auto auto}.drawing-library-toggle{font-size:.65rem}}
+
+.toolbar-label-compact{display:none}
+.ed-library .content-nav.embedded{top:36px!important;height:calc(100% - 36px)!important}
+.ed-library .cn-open{top:44px!important}
+.drawing-library-close{display:block;height:36px;box-sizing:border-box;width:100%;padding:4px 10px;border:0;border-bottom:1px solid #293b48;background:#101a22;color:#e5edf2;font:inherit;font-size:.75rem;text-align:right;cursor:pointer}
+@media(min-width:901px) and (max-width:1366px){
+ .ed-toolbar{grid-template-columns:auto minmax(88px,1fr) auto;gap:6px;padding:4px 8px}
+ .toolbar-left,.toolbar-right{gap:3px;flex-wrap:nowrap}
+ .ed-toolbar .ed-tool{min-height:40px;min-width:40px;box-sizing:border-box;justify-content:center;padding:3px 4px;gap:1px;font-size:.64rem;white-space:nowrap}
+ .ed-toolbar .ed-tool .icn{font-size:.95rem;line-height:1.15}
+ .ed-toolbar .ed-icn-btn{width:36px;height:40px;flex:0 0 36px}
+ .ed-toolbar .ed-save{min-height:40px;box-sizing:border-box;justify-content:center;padding:4px 8px;font-size:.74rem;white-space:nowrap}
+ .ed-toolbar .ed-title{min-width:0;max-width:180px;padding:6px;font-size:.78rem}
+ .ed-toolbar .drawing-library-toggle{min-height:40px;max-width:108px;padding:4px 6px;font-size:.66rem;line-height:1.2}
+ .toolbar-label-full{display:none}
+ .toolbar-label-compact{display:inline}
+ .ed-layout{grid-template-columns:clamp(150px,18vw,220px) clamp(150px,18vw,220px) minmax(0,1fr) clamp(205px,23vw,300px)!important}
+ .ed-layout.drawing-library-collapsed{grid-template-columns:clamp(150px,18vw,220px) minmax(0,1fr) clamp(205px,23vw,300px)!important}
+ .ed-canvas-wrap{padding:.5rem!important}
+ #playCanvas,#playCanvas[data-court="full"]{max-height:calc(100dvh - 220px)!important}
+}
+@media(min-width:901px) and (max-width:1366px){
+ .ed-toolbar:has(.toolbar-left button[title="Insérer toutes les phases dans la fiche"]){grid-template-columns:1fr minmax(88px,auto) 1fr}
+ .ed-toolbar:has(.toolbar-left button[title="Insérer toutes les phases dans la fiche"]) :is(.toolbar-left,.toolbar-right){flex-wrap:wrap}
+}
 
 `;
