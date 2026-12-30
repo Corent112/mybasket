@@ -5,19 +5,12 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-
-function safeNextPath(value: string | null) {
-  if (!value) return "/mon-compte";
-  if (!value.startsWith("/")) return "/mon-compte";
-  if (value.startsWith("//")) return "/mon-compte";
-  if (value.includes("http://") || value.includes("https://")) return "/mon-compte";
-  return value;
-}
+import { safeInternalPath } from "@/lib/site-url";
 
 function ConnexionContent() {
   const router = useRouter();
   const params = useSearchParams();
-  const next = safeNextPath(params.get("next"));
+  const next = safeInternalPath(params.get("next"));
   const supabase = useMemo(() => createClient(), []);
 
   const requestedMode = params.get("mode");
@@ -151,7 +144,7 @@ function ConnexionContent() {
       return;
     }
 
-    if (tab !== "reset" && password.length < 8) {
+    if ((tab === "signup" || tab === "update") && password.length < 8) {
       setErr("Le mot de passe doit contenir au moins 8 caractères.");
       return;
     }
@@ -160,24 +153,20 @@ function ConnexionContent() {
 
     try {
       if (tab === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({
-          email: cleanEmail,
-          password,
+        const response = await fetch("/api/auth/signin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: cleanEmail, password }),
         });
-
-        if (error) {
-          const unconfirmed =
-            error.message.toLowerCase().includes("email not confirmed");
-          const message = unconfirmed
-            ? "Ton email n’est pas encore confirmé. Tu peux renvoyer le lien ci-dessous."
-            : "Identifiants incorrects ou compte non confirmé.";
-          if (unconfirmed) setConfirmationEmail(cleanEmail);
-          setErr(message);
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          if (payload?.code === "EMAIL_NOT_CONFIRMED") setConfirmationEmail(cleanEmail);
+          setErr(payload?.error || "Connexion indisponible. Réessaie dans quelques instants.");
           return;
         }
 
-        router.replace(next);
-        router.refresh();
+        // Load the private page in a new request using the cookies just set.
+        window.location.assign(next);
         return;
       }
 

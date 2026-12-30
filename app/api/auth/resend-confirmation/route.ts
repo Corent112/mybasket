@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { sendTransactionalEmail } from "@/lib/server-notifications";
-import { getSiteUrl, safeInternalPath } from "@/lib/site-url";
+import { getAuthSiteUrl, safeInternalPath } from "@/lib/site-url";
 
 function escapeHtml(value: unknown) {
   return String(value ?? "")
@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(genericSuccess);
   }
 
-  const siteUrl = getSiteUrl(request);
+  const siteUrl = getAuthSiteUrl(request);
   const redirectTo =
     `${siteUrl}/auth/callback?next=${encodeURIComponent(next)}`;
 

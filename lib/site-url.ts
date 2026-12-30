@@ -53,3 +53,11 @@ export function absoluteSiteUrl(
   const safePath = safeInternalPath(path, "/");
   return `${getSiteUrl(request)}${safePath}`;
 }
+
+export function getAuthSiteUrl(request: Request) {
+  const host = new URL(request.url).hostname;
+  if (["mybasket.fr", "www.mybasket.fr", "mybasket.vercel.app"].includes(host)) {
+    return "https://mybasket.fr";
+  }
+  return getSiteUrl(request);
+}

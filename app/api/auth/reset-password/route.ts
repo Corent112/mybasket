@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { sendTransactionalEmail } from "@/lib/server-notifications";
-import { getSiteUrl } from "@/lib/site-url";
+import { getAuthSiteUrl } from "@/lib/site-url";
 import { getClientIp, rateLimit } from "@/lib/security/rate-limit";
 
 export async function POST(request: NextRequest) {
@@ -36,7 +36,7 @@ export async function POST(request: NextRequest) {
     // Les fiches importées ont un compte non confirmé, sans mot de passe.
     // Le clic sur l’e-mail prouve la possession de l’adresse avant toute modification.
     const type = existingUser.email_confirmed_at || existingUser.confirmed_at ? "recovery" : "magiclink";
-    const siteUrl = getSiteUrl(request);
+    const siteUrl = getAuthSiteUrl(request);
     const { data, error } = await admin.auth.admin.generateLink({
       type, email,
       options: { redirectTo: `${siteUrl}/auth/reset-password` },

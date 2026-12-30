@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
-import { getSiteUrl, safeInternalPath } from "@/lib/site-url";
+import { safeInternalPath } from "@/lib/site-url";
 
 function redirectOnSite(
   request: NextRequest,
   path: string,
 ) {
   return NextResponse.redirect(
-    new URL(path, `${getSiteUrl(request)}/`),
+    new URL(path, request.nextUrl.origin),
   );
 }
 
@@ -25,6 +25,15 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("next"),
     "/mon-compte",
   );
+
+  // Email token hashes are portable. Consume them on the public domain so
+  // the browser receives its session cookies on the page it will actually use.
+  if (!code && tokenHash && (request.nextUrl.hostname === "mybasket.vercel.app" ||
+      request.nextUrl.hostname === "www.mybasket.fr")) {
+    const destination = new URL("/auth/callback", "https://mybasket.fr");
+    destination.search = request.nextUrl.search;
+    return NextResponse.redirect(destination, { headers: { "Cache-Control": "no-store" } });
+  }
 
   const supabase = await createClient();
 
@@ -70,7 +79,7 @@ export async function GET(request: NextRequest) {
     : "/connexion";
   const destination = new URL(
     errorPath,
-    `${getSiteUrl(request)}/`,
+    request.nextUrl.origin,
   );
   destination.searchParams.set("error", sourceMessage);
 
