@@ -4,6 +4,7 @@ import path from "node:path";
 import { readFile } from "node:fs/promises";
 import { NextResponse } from "next/server";
 import { pdf } from "@react-pdf/renderer";
+import { fitSessionPdfToRecto } from "@/lib/session-pdf-recto";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import PracticeSessionPdf from "@/components/pdf/PracticeSessionPdf";
@@ -601,7 +602,7 @@ export async function POST(
   }
 
   const filePath = `${user.id}/seances/${id}/fiche-seance.pdf`;
-  const buffer = Buffer.from(await blob.arrayBuffer());
+  const buffer = Buffer.from(await fitSessionPdfToRecto(new Uint8Array(await blob.arrayBuffer())));
   const { error: uploadError } = await admin.storage
     .from(PDF_BUCKET)
     .upload(filePath, buffer, { contentType: "application/pdf", upsert: true });

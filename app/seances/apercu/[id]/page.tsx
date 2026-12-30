@@ -156,13 +156,6 @@ function downloadBlob(filename: string, blob: Blob) {
   URL.revokeObjectURL(url);
 }
 
-async function downloadFileFromUrl(url: string, filename: string) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error("Téléchargement impossible.");
-  const blob = await response.blob();
-  downloadBlob(filename, blob);
-}
-
 async function createPdfBlobFromHtml(html: string) {
   const html2pdf = await loadHtml2Pdf();
   const holder = document.createElement("div");
@@ -252,59 +245,33 @@ export default function SessionPreviewPage({ params }: PageProps) {
   const title = String(session?.title || "Fiche séance");
   const fileName = `${safeFileName(title)}.pdf`;
 
-  async function downloadPdf() {
+  async function rectoPdf() {
+    const source = pdfUrl ? await fetch(pdfUrl).then(response => {
+      if (!response.ok) throw new Error("Téléchargement impossible.");
+      return response.blob();
+    }) : await createPdfBlobFromHtml(savedHtml);
+    const { fitSessionPdfToRecto } = await import("@/lib/session-pdf-recto");
+    const fitted = await fitSessionPdfToRecto(new Uint8Array(await source.arrayBuffer()));
+    return new Blob([Uint8Array.from(fitted)], { type: "application/pdf" });
+  }
+
+  async function exportPdf(print: boolean) {
+    if (downloading || (!pdfUrl && !savedHtml)) return;
     try {
       setDownloading(true);
-
-      if (pdfUrl) {
-        await downloadFileFromUrl(pdfUrl, fileName);
-        return;
+      const blob = await rectoPdf();
+      if (print) {
+        const url = URL.createObjectURL(blob);
+        openFileSameTab(url);
+      } else {
+        downloadBlob(fileName, blob);
       }
-
-      if (!savedHtml) {
-        alert("Aucun PDF ou HTML de séance disponible.");
-        return;
-      }
-
-      const blob = await createPdfBlobFromHtml(savedHtml);
-      downloadBlob(fileName, blob);
-    } catch (downloadError) {
-      console.error("Téléchargement PDF impossible:", downloadError);
-      alert("Impossible de télécharger le PDF pour le moment.");
+    } catch (exportError) {
+      console.error("Export PDF impossible:", exportError);
+      alert("Impossible de préparer le PDF pour le moment.");
     } finally {
       setDownloading(false);
     }
-  }
-
-  function printSession() {
-    if (pdfUrl) {
-      openFileSameTab(pdfUrl);
-      return;
-    }
-
-    if (!savedHtml) return;
-
-    const iframe = document.createElement("iframe");
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    document.body.appendChild(iframe);
-
-    const doc = iframe.contentWindow?.document;
-    if (!doc) return;
-
-    doc.open();
-    doc.write(savedHtml);
-    doc.close();
-
-    setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      setTimeout(() => iframe.remove(), 1200);
-    }, 350);
   }
 
   function goFullscreen() {
@@ -329,10 +296,10 @@ export default function SessionPreviewPage({ params }: PageProps) {
         </div>
 
         <div className="actions">
-          <button type="button" className="download" onClick={downloadPdf} disabled={downloading || loading}>
+          <button type="button" className="download" onClick={() => void exportPdf(false)} disabled={downloading || loading}>
             {downloading ? "Préparation..." : "⬇ Télécharger PDF"}
           </button>
-          <button type="button" onClick={printSession} disabled={loading}>
+          <button type="button" onClick={() => void exportPdf(true)} disabled={loading || downloading}>
             🖨 Imprimer
           </button>
           <button type="button" onClick={goFullscreen}>

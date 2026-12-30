@@ -2,20 +2,10 @@ import { premiumLaunchEnabled } from "@/lib/premium-launch";
 import Link from "next/link";
 import styles from "./Footer.module.css";
 
-/**
- * Pied de page MyBasket.
- * Composant serveur (aucune interactivité) — styles scopés via Footer.module.css.
- *
- * À COMPLÉTER par Charlène :
- *  - Remplacer les href="#" des réseaux sociaux par tes vraies URL.
- *  - Créer les pages légales listées dans "Service client" et le bas de page
- *    (/faq, /cgv, /confidentialite, /mentions-legales) — ou adapter les liens.
- */
-
 const SOCIALS = [
   {
     label: "Instagram",
-    href: "#",
+    href: process.env.MYBASKET_INSTAGRAM_URL,
     icon: (
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="3" y="3" width="18" height="18" rx="5" stroke="currentColor" strokeWidth="2" />
@@ -26,7 +16,7 @@ const SOCIALS = [
   },
   {
     label: "Facebook",
-    href: "#",
+    href: process.env.MYBASKET_FACEBOOK_URL,
     icon: (
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M13.5 21v-8h2.6l.4-3h-3V8.1c0-.9.3-1.5 1.6-1.5H16.6V4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9V10H8v3h2.5v8h3z" />
@@ -35,7 +25,7 @@ const SOCIALS = [
   },
   {
     label: "YouTube",
-    href: "#",
+    href: process.env.MYBASKET_YOUTUBE_URL,
     icon: (
       <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="2.5" y="6" width="19" height="12" rx="3.5" stroke="currentColor" strokeWidth="2" />
@@ -45,7 +35,7 @@ const SOCIALS = [
   },
   {
     label: "X",
-    href: "#",
+    href: process.env.MYBASKET_X_URL,
     icon: (
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M17.5 3h3l-6.6 7.6L21.8 21h-6l-4.2-5.5L6.6 21H3.5l7-8.1L2.6 3h6.1l3.8 5 4.9-5zm-1 16h1.7L7.6 4.8H5.8L16.5 19z" />
@@ -54,7 +44,7 @@ const SOCIALS = [
   },
   {
     label: "TikTok",
-    href: "#",
+    href: process.env.MYBASKET_TIKTOK_URL,
     icon: (
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M14 3c.3 2 1.6 3.6 3.7 3.9v2.5c-1.3.1-2.6-.3-3.7-1v5.7c0 3-2.2 5-4.9 5A4.7 4.7 0 0 1 4.4 14c0-2.7 2.4-4.8 5.4-4.3v2.6c-.4-.1-.8-.2-1.2-.2-1.2 0-2 .8-2 1.9 0 1.1.9 1.9 2 1.9 1.2 0 2-.8 2-2.1V3H14z" />
@@ -92,6 +82,14 @@ const SERVICE = [
 
 export default function Footer() {
   const year = new Date().getFullYear();
+  const socials = SOCIALS.flatMap(social => {
+    try {
+      const url = new URL(social.href ?? "");
+      return url.protocol === "https:" ? [{ ...social, href: url.href }] : [];
+    } catch {
+      return [];
+    }
+  });
 
   return (
     <footer className={styles.footer}>
@@ -114,8 +112,8 @@ export default function Footer() {
             </span>
           </Link>
 
-          <div className={styles.socials}>
-            {SOCIALS.map((s) => (
+          {socials.length > 0 && <div className={styles.socials}>
+            {socials.map((s) => (
               <a
                 key={s.label}
                 href={s.href}
@@ -127,7 +125,7 @@ export default function Footer() {
                 {s.icon}
               </a>
             ))}
-          </div>
+          </div>}
         </div>
 
         {/* Colonnes de liens */}

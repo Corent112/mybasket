@@ -361,7 +361,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   header: {
-    minHeight: 76,
+    minHeight: 56,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -369,13 +369,13 @@ const styles = StyleSheet.create({
   },
   logoBox: {
     width: 105,
-    minHeight: 92,
+    minHeight: 60,
     alignItems: "center",
     justifyContent: "center",
   },
   logo: {
-    width: 88,
-    height: 88,
+    width: 56,
+    height: 56,
     objectFit: "contain",
   },
   logoFallback: {
@@ -450,7 +450,7 @@ headerMetaLine: {
   },
   tableHeader: {
     flexDirection: "row",
-    minHeight: 34,
+    minHeight: 23,
     alignItems: "stretch",
     backgroundColor: "#050505",
     color: "#ffffff",
@@ -463,7 +463,7 @@ headerMetaLine: {
   explanationCell: { width: 135, padding: 4, textAlign: "center", fontWeight: 900, borderLeftWidth: 0.8, borderLeftColor: "#ffffff" },
   instructionsCell: { flex: 1, padding: 4, textAlign: "center", fontWeight: 900, borderLeftWidth: 0.8, borderLeftColor: "#ffffff" },
   exerciseRow: {
-    minHeight: 88,
+    minHeight: 58,
     flexDirection: "row",
     borderLeftWidth: 0.8,
     borderRightWidth: 0.8,
@@ -534,29 +534,29 @@ headerMetaLine: {
   },
   singleImage: {
     width: 208,
-    height: 80,
+    height: 58,
     objectFit: "contain",
   },
   doubleImage: {
     width: 105,
-    height: 76,
+    height: 54,
     objectFit: "contain",
     margin: 2,
   },
   multiImage: {
     width: 68,
-    height: 70,
+    height: 48,
     objectFit: "contain",
   },
   noSchema: {
-    minHeight: 58,
+    minHeight: 30,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 0.5,
     borderColor: "#cccccc",
   },
   compositionsSection: {
-    marginTop: 14,
+    marginTop: 8,
   },
   compositionsTitle: {
     paddingVertical: 6,
@@ -591,7 +591,7 @@ headerMetaLine: {
   },
   teamCard: {
     width: "31.8%",
-    minHeight: 62,
+    minHeight: 44,
     padding: 5,
     borderWidth: 0.7,
     borderColor: "#bfa99d",
