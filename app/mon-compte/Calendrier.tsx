@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { calendarOccurrenceDates } from "@/lib/calendar-occurrences";
+import { downloadCoachCalendar } from "@/lib/coach-calendar-export";
 import { getTeams } from "@/lib/equipes-store";
 import { calendarCompetitionAge, calendarOpponent, calendarTeamAge, reconcileCalendarFixtures } from "@/lib/calendar-fixtures";
 
@@ -31,6 +33,8 @@ type CalEvent = {
   venue?: Venue;
   opponent?: string;
   time?: string;
+  endTime?: string;
+  eventCategory?: string | null;
   loc?: string;
   teamId?: string;
   assignedPlayers?: string[];
@@ -85,7 +89,7 @@ function dbTypeToCalendarType(value: string | null | undefined): EventType {
 }
 
 function calendarTypeToDbType(value: EventType): string {
-  if (value === "rendezvous") return "health";
+  if (value === "rendezvous") return "other";
   if (value === "match") return "game";
   if (value === "entrainement") return "training";
   if (value === "tournoi") return "formation";
@@ -99,7 +103,9 @@ function normalizeCalendarRow(row: any): CalEvent {
     readOnly: row.can_edit === false,
     date: String(row.event_date ?? ""),
     title: String(row.title ?? "Évènement"),
-    type: dbTypeToCalendarType(row.event_type),
+    type: dbTypeToCalendarType(row.event_category === "health" ? "health" : row.event_type),
+    eventCategory: row.event_category,
+    endTime: row.end_time ? String(row.end_time).slice(0, 5) : undefined,
     time: row.start_time ? String(row.start_time).slice(0, 5) : undefined,
     loc: row.location ?? undefined,
     notes: row.description ?? undefined,
@@ -251,6 +257,9 @@ export default function MonCalendrier() {
   /* Chargement Supabase au montage */
   useEffect(() => {
     initialize();
+    const refresh = () => void loadEvents();
+    window.addEventListener("mybasket:calendar-updated", refresh);
+    return () => window.removeEventListener("mybasket:calendar-updated", refresh);
   }, []);
 
   async function initialize() {
@@ -323,7 +332,7 @@ export default function MonCalendrier() {
     const e = events.find((x) => x.id === id); if (!e) return;
     if(e.readOnly){setReadOnlyEvent(e);return;}
     setEditingId(id);
-    setFTitle(e.title); setFDate(e.date); setFTime(e.time || ""); setFEndTime(""); setFRepeat("none"); setFRepeatUntil(""); setFType(e.type);
+    setFTitle(e.title); setFDate(e.date); setFTime(e.time || ""); setFEndTime(e.endTime || ""); setFRepeat("none"); setFRepeatUntil(""); setFType(e.type);
     setFVenue(e.venue || "home"); setFOpp(e.opponent || ""); setFLoc(e.loc || "");
     setFTeam(e.teamId || ""); setFPlayers(e.assignedPlayers || []); setFStatuses(e.participantStatuses || {});
     setAppointmentType(e.notes?.match(/Type de rendez-vous : ([^•\n]+)/)?.[1]?.trim() || "Médical"); setFNotes((e.notes || "").replace(/Type de rendez-vous : [^•\n]+[•]?/g,"")); setFAttach(e.attachment || null);
@@ -341,6 +350,14 @@ export default function MonCalendrier() {
   const saveEvent = async () => {
     if (!fDate || savingLock.current) return; // seule la date est requise (le titre est optionnel)
 
+    if (!editingId && fRepeat !== "none" && (!fRepeatUntil || fRepeatUntil <= fDate)) {
+      window.alert("Choisis une date de fin après le premier événement.");
+      return;
+    }
+    savingLock.current = true;
+    setSaving(true);
+    setNotice("");
+    try {
     const {
       data: { user },
       error: userError,
@@ -351,8 +368,7 @@ export default function MonCalendrier() {
       return;
     }
 
-    savingLock.current=true;setSaving(true);setNotice("");
-    try {
+    const existing = events.find((event) => event.id === editingId);
     const payload = {
       id: editingId || crypto.randomUUID(),
       user_id: user.id,
@@ -376,7 +392,8 @@ export default function MonCalendrier() {
           ? (fVenue === "home" ? "Domicile" : fVenue === "away" ? "Extérieur" : null)
           : (fLoc || null),
       event_type: calendarTypeToDbType(fType),
-      session_id: events.find((event) => event.id === editingId)?.sessionId || null,
+      event_category: fType === "rendezvous" ? "health" : (fType === existing?.type ? existing.eventCategory ?? null : null),
+      session_id: existing?.sessionId || null,
       assigned_player_ids: fPlayers,
       participant_statuses: Object.fromEntries(fPlayers.map((id) => [id, fStatuses[id] || "invited"])),
       attachment_url: fAttach?.dataUrl || null,
@@ -384,18 +401,8 @@ export default function MonCalendrier() {
       updated_at: new Date().toISOString(),
     };
 
-    if (!editingId && fRepeat !== "none" && fRepeatUntil) {
-      const dates: string[] = [];
-      const cursor = new Date(`${fDate}T12:00:00`);
-      const until = new Date(`${fRepeatUntil}T12:00:00`);
-      let guard = 0;
-      while (cursor <= until && guard < 180) {
-        dates.push(`${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}-${pad(cursor.getDate())}`);
-        if (fRepeat === "weekly") cursor.setDate(cursor.getDate() + 7);
-        else if (fRepeat === "biweekly") cursor.setDate(cursor.getDate() + 14);
-        else cursor.setMonth(cursor.getMonth() + 1);
-        guard += 1;
-      }
+    if (!editingId && fRepeat !== "none") {
+      const dates = calendarOccurrenceDates(fDate, fRepeatUntil, fRepeat);
       const seriesId = crypto.randomUUID();
       const recurringRows = dates.map((eventDate,index) => ({ ...payload, id:index===0?payload.id:crypto.randomUUID(), event_date: eventDate, series_id: seriesId, recurrence_rule: fRepeat }));
       const { error } = await supabase.from("calendar_events").insert(recurringRows);
@@ -404,7 +411,10 @@ export default function MonCalendrier() {
         window.alert(`Impossible de créer la récurrence : ${error.message}`);
         return;
       }
-      await loadEvents();
+      setYear(Number(fDate.slice(0, 4)));
+      setMonth(Number(fDate.slice(5, 7)) - 1);
+      window.dispatchEvent(new Event("mybasket:calendar-updated"));
+      setNotice(`${dates.length} événements enregistrés.`);
       void notifyEvent(payload.id);
       setOpen(false);
       return;
@@ -442,7 +452,9 @@ export default function MonCalendrier() {
       }
     }
 
-    await loadEvents();
+    setYear(Number(fDate.slice(0, 4)));
+    setMonth(Number(fDate.slice(5, 7)) - 1);
+    window.dispatchEvent(new Event("mybasket:calendar-updated"));
     void notifyEvent(payload.id);
     setOpen(false);
     } catch(error){setNotice(error instanceof Error?error.message:"Enregistrement impossible.")} finally{savingLock.current=false;setSaving(false)}
@@ -515,7 +527,8 @@ export default function MonCalendrier() {
         <div className="cal-actions">
           <button className="btn btn-outline btn-small" onClick={prev}>‹</button>
           <button className="btn btn-outline btn-small" onClick={next}>›</button>
-          <button className="btn btn-black btn-small" onClick={() => openCreate(`${year}-${pad(month + 1)}-${pad(today.getDate())}`)}>+ Événement</button>
+          <button type="button" className="btn btn-outline btn-small" title="Télécharger les matchs, entraînements et tournois pour Google Agenda ou Apple Calendrier" onClick={() => downloadCoachCalendar(events)}>Exporter l’agenda (.ics)</button>
+          <button className="btn btn-black btn-small" onClick={() => openCreate(`${year}-${pad(month + 1)}-${pad(Math.min(today.getDate(), dim))}`)}>+ Événement</button>
         </div>
       </div>
 

@@ -13,6 +13,7 @@ type CalendarRow = {
   end_time: string | null;
   location: string | null;
   event_type: string | null;
+  event_category?: string | null;
   assigned_player_ids: string[] | null;
   participant_statuses: Record<string, string> | null;
 };
@@ -29,7 +30,7 @@ const COLORS: Record<string, { bg: string; fg: string; label: string }> = {
 };
 
 function eventKind(row: CalendarRow) {
-  const raw = String(row.event_type || "").toLowerCase();
+  const raw = String(row.event_category || row.event_type || "").toLowerCase();
   if (["game", "match"].includes(raw)) return "game";
   if (["training", "entrainement", "entraînement"].includes(raw)) return "training";
   if (["health", "medical", "sante", "santé"].includes(raw)) return "health";
@@ -142,7 +143,7 @@ export default function PlayerCalendar({
   }, [cursor]);
 
   async function saveEvent() {
-    if (!date || !title.trim()) return alert("Ajoute au minimum un titre et une date.");
+    if (!date || (!title.trim() && kind !== "health")) return alert("Ajoute au minimum un titre et une date.");
     setSaving(true);
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -163,13 +164,14 @@ export default function PlayerCalendar({
         user_id: user.id,
         owner_id: user.id,
         team_id: teamId,
-        title: title.trim(),
+        title: title.trim() || "Rendez-vous médical",
         description: description || null,
         event_date: date,
         start_time: startTime || null,
         end_time: endTime || null,
         location: location.trim() || null,
-        event_type: kind,
+        event_type: kind === "training" ? "training" : "other",
+        event_category: kind === "health" || kind === "school" ? kind : null,
         assigned_player_ids: [playerId],
         participant_statuses: { [String(playerId)]: "invited" },
         visibility: "private",
@@ -208,9 +210,12 @@ export default function PlayerCalendar({
       setOpen(false);
       setTitle(""); setStartTime(""); setEndTime(""); setLocation(""); setNotes("");
       setNotifyPlayer(true); setNotifyParents(false); setNotifySchool(false); setRepeatWeekly(false); setRepeatUntil("");
-      await reload();
+      const savedDate = new Date(`${date}T12:00:00`);
+      setCursor(view === "week" ? mondayOf(savedDate) : savedDate);
+      window.dispatchEvent(new Event("mybasket:calendar-updated"));
     } catch (error) {
-      alert(error instanceof Error ? error.message : "Impossible d'ajouter le rendez-vous.");
+      const message = error && typeof error === "object" && "message" in error ? String(error.message) : "Impossible d’ajouter le rendez-vous.";
+      alert(message);
     } finally {
       setSaving(false);
     }
