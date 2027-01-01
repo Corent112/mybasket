@@ -986,16 +986,19 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
           font-weight: 800;
         }
         .day-head label {
-          display: flex;
+          display: grid;
+          grid-template-columns: 3.25rem minmax(0, 1fr);
           align-items: center;
-          justify-content: space-between;
           gap: 7px;
           color: #8a7c74;
           font-size: 0.62rem;
           font-weight: 850;
         }
         .day-head select {
-          width: 56px;
+          box-sizing: border-box;
+          width: 100%;
+          min-width: 0;
+          max-width: 100%;
           min-height: 29px;
           border: 1px solid #e1d6ce;
           border-radius: 7px;
