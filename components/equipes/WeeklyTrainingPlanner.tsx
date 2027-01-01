@@ -248,7 +248,7 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
 
   const columns = useMemo(() => Object.entries(plan).sort(([, a], [, b]) =>
     DAYS.findIndex(day => day.key === a.day) - DAYS.findIndex(day => day.key === b.day) ||
-    PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period), [plan]);
+    PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period)), [plan]);
   const unavailable = loading || loadedWeek !== weekKey;
 
   const totalsByType = useMemo(() => {
