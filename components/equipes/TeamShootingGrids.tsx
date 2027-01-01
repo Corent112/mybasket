@@ -291,6 +291,8 @@ export default function TeamShootingGrids({
   const [newSpecialty, setNewSpecialty] = useState<Specialty | "">("");
   const [personalTheme, setPersonalTheme] = useState<Specialty | "">("");
   const [canCreatePublic, setCanCreatePublic] = useState(false);
+  const [publicCatalogOpen, setPublicCatalogOpen] = useState(false);
+  const [teamOwner, setTeamOwner] = useState<string | null>(null);
   const [libraryTab, setLibraryTab] = useState<"public" | "mine">("mine");
   const [message,setMessage]=useState("");
   const [recapMode,setRecapMode]=useState<"average"|"total">("average");
@@ -347,7 +349,8 @@ export default function TeamShootingGrids({
       const {data:profile}=await supabase.from("profiles").select("platform_role,status").eq("id",user.id).maybeSingle();
       setCanCreatePublic(profile?.platform_role === "ceo" && profile.status !== "suspended");
     }
-    const {data:teamRow}=await supabase.from("teams").select("name,club_logo_url").eq("id",teamId).maybeSingle();
+    const {data:teamRow}=await supabase.from("teams").select("name,club_logo_url,user_id").eq("id",teamId).maybeSingle();
+    setTeamOwner(teamRow?.user_id ?? null);
     if(teamRow){
       setTeamIdentity({
         name:String((teamRow as {name?:unknown}).name||"Équipe"),
@@ -988,6 +991,17 @@ export default function TeamShootingGrids({
     <section id="shooting-grid-tool" style={{display:"grid",gap:12,scrollMarginTop:18}}>
       {message&&<div style={{position:"fixed",top:16,left:"50%",transform:"translateX(-50%)",zIndex:9999,background:"#251B18",color:"#fff",padding:"10px 17px",borderRadius:999,fontWeight:900}}>{message}</div>}
 
+      {scopeType === "team" && canEdit && userId && teamOwner === userId && <div>
+        <button type="button" style={secondary} aria-expanded={publicCatalogOpen} onClick={() => setPublicCatalogOpen(open => !open)}>
+          {publicCatalogOpen ? "Fermer les grilles publiques" : "Importer une grille publique"}
+        </button>
+        {publicCatalogOpen && <PublicShootingGrids key={teamId} ownerId={userId} targetTeamId={teamId} onOpenTeam={async id => {
+          const loaded = await loadGrids(id);
+          if (loaded?.id !== id) throw new Error("Grille indisponible.");
+          setPublicCatalogOpen(false);
+          toast("Grille disponible dans l’équipe.");
+        }} />}
+      </div>}
       {personalLibrary && <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:12}}>
         <nav aria-label="Grilles de tirs" style={{display:"flex",gap:8,flexWrap:"wrap"}}>
           <button type="button" aria-pressed={libraryTab==="public"} onClick={()=>{setLibraryTab("public");setShootingView("library");setCreateThemeOpen(false);}} style={{...navPill,...(libraryTab==="public"?activeChip:{})}}><BookOpen size={16} aria-hidden="true"/> Grilles de tirs</button>

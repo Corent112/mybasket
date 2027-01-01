@@ -29,7 +29,7 @@ type Grid = {
 type Copy = Grid & { team_id: string; public_source_id: string };
 const columns = "id,owner_id,name,description,specialty,input_mode,fixed_value,court_schema_url,court_schema_data,movement_video_url";
 
-export default function PublicShootingGrids({ ownerId, favorites = false, personalTheme = "", onOpenMine }: { ownerId: string; favorites?: boolean; personalTheme?: Specialty | ""; onOpenMine: (id: string) => Promise<void> }) {
+export default function PublicShootingGrids({ ownerId, favorites = false, personalTheme = "", onOpenMine, targetTeamId, onOpenTeam }: { ownerId: string; favorites?: boolean; personalTheme?: Specialty | ""; onOpenMine?: (id: string) => Promise<void>; targetTeamId?: string; onOpenTeam?: (id: string) => Promise<void> }) {
   const [data, setData] = useState<{ teams: Team[]; grids: Grid[]; copies: Copy[] } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -46,7 +46,9 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
     let active = true;
     const db = createClient();
     async function load() {
-      const result = await db.from("teams").select("id,name").eq("user_id", ownerId).or("team_type.is.null,team_type.neq.scout").order("name");
+      let teamsQuery = db.from("teams").select("id,name").eq("user_id", ownerId).or("team_type.is.null,team_type.neq.scout").order("name");
+      if (targetTeamId) teamsQuery = teamsQuery.eq("id", targetTeamId);
+      const result = await teamsQuery;
       if (result.error) throw result.error;
       const teams: Team[] = result.data ?? [];
       const [stars, copies] = await Promise.all([
@@ -66,7 +68,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
     }
     void load().catch(() => { if (active) setError("Impossible de charger les grilles publiques."); });
     return () => { active = false; };
-  }, [ownerId, favorites]);
+  }, [ownerId, favorites, targetTeamId]);
 
   async function openGrid(grid: Grid) {
     const request = ++spotRequest.current;
@@ -84,7 +86,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
   async function assign(gridId: string) {
     setBusy("assign");
     setError("");
-    const targets = checked;
+    const targets = targetTeamId ? data?.teams.map(team => team.id) ?? [] : checked;
     const db = createClient();
     try {
       const results = await Promise.all(targets.map(async teamId => {
@@ -94,7 +96,8 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
       const successes = results.filter(result => !result.issue && result.id);
       setAdded(previous => ({ ...previous, ...Object.fromEntries(successes.map(result => [`${gridId}:${result.teamId}`, String(result.id)])) }));
       setChecked(previous => previous.filter(teamId => !successes.some(result => result.teamId === teamId)));
-      if (successes.length < targets.length) setError("Certaines équipes n’ont pas pu être ajoutées. Tu peux réessayer.");
+      if (successes.length < targets.length) setError(targetTeamId ? results[0]?.issue?.message || "Import impossible." : "Certaines équipes n’ont pas pu être ajoutées. Tu peux réessayer.");
+      else if (targetTeamId && successes[0] && onOpenTeam) await onOpenTeam(String(successes[0].id));
     } catch { setError("Impossible d’affecter cette grille."); }
     finally { setBusy(""); }
   }
@@ -130,6 +133,7 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
   }
 
   async function openPersonalCopy(grid: Grid) {
+    if (!onOpenMine) return;
     setBusy("copy");
     setError("");
     try {
@@ -168,9 +172,9 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
       <div className="detail-actions">
       <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => {spotRequest.current++; setOpened(null); setError("");}}><ChevronLeft size={16}/> Toutes les grilles</button>
       <div className="detail-actions">{favoriteButton(opened)}
-      <button type="button" disabled={Boolean(busy) || (opened.owner_id !== ownerId && !spots?.length)} onClick={() => void openPersonalCopy(opened)}>
+      {onOpenMine && <button type="button" disabled={Boolean(busy) || (opened.owner_id !== ownerId && !spots?.length)} onClick={() => void openPersonalCopy(opened)}>
         {opened.owner_id === ownerId ? "Modifier ma grille" : "Créer une copie modifiable"}
-      </button></div>
+      </button>}</div>
       </div>
       <header>
         {opened.specialty && <small className="theme-tag">{specialties[opened.specialty]}</small>}
@@ -184,18 +188,19 @@ export default function PublicShootingGrids({ ownerId, favorites = false, person
         {!spots ? <p>{error ? "Positions indisponibles." : "Chargement des positions…"}</p> : spots.length ? <ol className="spots">{spots.map((spot, index) => <li key={index}>{spot.name}</li>)}</ol> : <p>Aucune position renseignée.</p>}
       </section>
       <fieldset disabled={Boolean(busy)}>
-        <legend>Affecter à mes équipes</legend>
+        <legend>{targetTeamId ? "Importer dans cette équipe" : "Affecter à mes équipes"}</legend>
         {data.teams.length ? <div className="team-list">{data.teams.map(team => {
           const copy = added[`${opened.id}:${team.id}`] ?? data.copies.find(item => item.public_source_id === opened.id && item.team_id === team.id)?.id;
           return <div key={team.id} className="team-option">
-            {copy ? <><span><Check size={16} aria-hidden="true"/> {team.name}</span><a href={teamGridUrl(team.id, copy)}>Ouvrir</a></> :
+            {copy ? <><span><Check size={16} aria-hidden="true"/> {team.name}</span>{onOpenTeam ? <button type="button" className="secondary" onClick={() => void onOpenTeam(copy).catch(() => setError("Impossible d’ouvrir la grille."))}>Ouvrir</button> : <a href={teamGridUrl(team.id, copy)}>Ouvrir</a>}</> :
+              targetTeamId ? <button type="button" onClick={() => void assign(opened.id)}>{busy === "assign" ? "Import…" : "Importer dans " + team.name}</button> :
               <label><input type="checkbox" checked={checked.includes(team.id)} onChange={event => {
                 const isChecked = event.currentTarget.checked;
                 setChecked(previous => isChecked ? [...previous, team.id] : previous.filter(id => id !== team.id));
               }}/> {team.name}</label>}
           </div>;
         })}</div> : <p>Aucune équipe disponible.</p>}
-        <button type="button" disabled={!checked.length || Boolean(busy)} onClick={() => void assign(opened.id)}>{busy === "assign" ? "Affectation en cours…" : "Affecter aux équipes cochées"}</button>
+        {!targetTeamId && <button type="button" disabled={!checked.length || Boolean(busy)} onClick={() => void assign(opened.id)}>{busy === "assign" ? "Affectation en cours…" : "Affecter aux équipes cochées"}</button>}
       </fieldset>
     </div> : <>
       {favorites ? <h3>Favoris</h3> : <ShootingThemePills value={filter} onChange={setFilter} filter />}

@@ -19,6 +19,9 @@ type PlannerBlock = {
 };
 
 type DayPlan = {
+  day: string;
+  name: string;
+  period: string;
   rpe: number | null;
   theme: string;
   timeRange: string;
@@ -39,7 +42,12 @@ const DAYS = [
   { key: "wednesday", label: "Mercredi" },
   { key: "thursday", label: "Jeudi" },
   { key: "friday", label: "Vendredi" },
+  { key: "saturday", label: "Samedi" },
+  { key: "sunday", label: "Dimanche" },
 ];
+
+const PERIODS = ["", "Matin", "Après-midi", "Soir"];
+const dayLabel = (key: string) => DAYS.find(day => day.key === key)?.label ?? "Lundi";
 
 const DEFAULT_LIBRARY: PlannerBlockType[] = [
   { id: "fio", name: "FIO", color: "#dcecff" },
@@ -101,8 +109,8 @@ function formatWeekLabel(monday: Date) {
   return `${first} – ${last}`;
 }
 
-function emptyDay(): DayPlan {
-  return { rpe: null, theme: "", timeRange: "", blocks: [] };
+function emptyDay(day = "monday"): DayPlan {
+  return { day, name: "", period: "", rpe: null, theme: "", timeRange: "", blocks: [] };
 }
 
 function normalizePlan(value: unknown): WeekPlan {
@@ -112,7 +120,7 @@ function normalizePlan(value: unknown): WeekPlan {
       : {};
 
   return Object.fromEntries(
-    DAYS.map(({ key }) => {
+    (Object.keys(source).length ? Object.keys(source) : DAYS.slice(0, 5).map(day => day.key)).map(key => {
       const raw =
         source[key] && typeof source[key] === "object"
           ? (source[key] as Record<string, unknown>)
@@ -137,6 +145,9 @@ function normalizePlan(value: unknown): WeekPlan {
       return [
         key,
         {
+          day: DAYS.some(day => day.key === raw.day) ? String(raw.day) : DAYS.some(day => day.key === key) ? key : "monday",
+          name: String(raw.name || ""),
+          period: PERIODS.includes(String(raw.period ?? "")) ? String(raw.period ?? "") : "",
           rpe:
             Number.isFinite(numericRpe) && numericRpe >= 1 && numericRpe <= 10
               ? numericRpe
@@ -169,6 +180,10 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
   const [library, setLibrary] = useState<PlannerBlockType[]>(DEFAULT_LIBRARY);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [loadedWeek, setLoadedWeek] = useState("");
   const [message, setMessage] = useState("");
   const [newBlockOpen, setNewBlockOpen] = useState(false);
   const [newBlockName, setNewBlockName] = useState("");
@@ -181,7 +196,7 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
 
   const weekKey = useMemo(() => isoDate(weekMonday), [weekMonday]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal: AbortSignal) => {
     if (!teamId) return;
     setLoading(true);
     setMessage("");
@@ -189,7 +204,7 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
     try {
       const response = await fetch(
         `/api/teams/${encodeURIComponent(teamId)}/weekly-plan?weekKey=${encodeURIComponent(weekKey)}`,
-        { cache: "no-store" },
+        { cache: "no-store", signal },
       );
       const payload = (await response.json().catch(() => ({}))) as Partial<PlannerPayload> & {
         error?: string;
@@ -199,7 +214,9 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
         throw new Error(payload.error || "Impossible de charger le plan de semaine.");
       }
 
+      if (signal.aborted) return;
       setPlan(normalizePlan(payload.plan || {}));
+      setLoadedWeek(weekKey);
       const remoteLibrary = Array.isArray(payload.library)
         ? payload.library
             .filter((item) => item && typeof item === "object")
@@ -217,20 +234,27 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
       }
       setLibrary(merged);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Erreur de chargement.");
+      if (!signal.aborted) setMessage(error instanceof Error ? error.message : "Erreur de chargement.");
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   }, [teamId, weekKey]);
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
   }, [load]);
+
+  const columns = useMemo(() => Object.entries(plan).sort(([, a], [, b]) =>
+    DAYS.findIndex(day => day.key === a.day) - DAYS.findIndex(day => day.key === b.day) ||
+    PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period), [plan]);
+  const unavailable = loading || loadedWeek !== weekKey;
 
   const totalsByType = useMemo(() => {
     const totals: Record<string, number> = {};
-    for (const { key } of DAYS) {
-      for (const block of plan[key]?.blocks || []) {
+    for (const day of Object.values(plan)) {
+      for (const block of day.blocks) {
         totals[block.typeId] = (totals[block.typeId] || 0) + block.duration;
       }
     }
@@ -342,6 +366,51 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
     }
   };
 
+  async function copyPreviousWeek() {
+    if (unavailable || saving || copying) return;
+    if (!window.confirm("Remplacer le planning affiché par celui de la semaine précédente ? La copie restera à enregistrer.")) return;
+    setCopying(true);
+    setMessage("");
+    try {
+      const previousKey = isoDate(addDays(weekMonday, -7));
+      const response = await fetch(`/api/teams/${encodeURIComponent(teamId)}/weekly-plan?weekKey=${previousKey}`, { cache: "no-store" });
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.error || "Impossible de charger la semaine précédente.");
+      if (!payload.plan || !Object.keys(payload.plan).length) {
+        setMessage("Aucun planning enregistré la semaine précédente.");
+        return;
+      }
+      setPlan(normalizePlan(payload.plan));
+      setMessage("Semaine précédente copiée. Enregistre pour garder cette version.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Copie impossible.");
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  async function exportPdf() {
+    setExporting(true);
+    try {
+      const { exportWeeklyTrainingPdf } = await import("@/lib/weekly-training-pdf");
+      await exportWeeklyTrainingPdf(weekKey, formatWeekLabel(weekMonday), columns.map(([, day]) => ({
+        heading: [dayLabel(day.day), day.period, day.name].filter(Boolean).join(" · "),
+        details: [day.timeRange, day.theme, day.rpe === null ? "" : `RPE ${day.rpe}/10`].filter(Boolean),
+        blocks: day.blocks.map(block => {
+          const type = library.find(item => item.id === block.typeId)?.name;
+          return {
+            title: [type, block.title, minutesLabel(block.duration)].filter(Boolean).join(" · "),
+            note: block.note,
+          };
+        }),
+      })));
+    } catch {
+      setMessage("Impossible de générer le PDF.");
+    } finally {
+      setExporting(false);
+    }
+  }
+
   const addCustomBlock = () => {
     const name = newBlockName.trim();
     if (!name) return;
@@ -379,6 +448,7 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
           <button
             type="button"
             className="nav-btn"
+            disabled={saving || copying}
             onClick={() => setWeekMonday((current) => addDays(current, -7))}
             aria-label="Semaine précédente"
           >
@@ -388,12 +458,15 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
           <button
             type="button"
             className="nav-btn"
+            disabled={saving || copying}
             onClick={() => setWeekMonday((current) => addDays(current, 7))}
             aria-label="Semaine suivante"
           >
             ›
           </button>
-          <button type="button" className="save-btn" disabled={saving} onClick={save}>
+          <button type="button" className="nav-btn planner-text-btn" disabled={unavailable || saving || copying} onClick={copyPreviousWeek}>Reprendre la semaine précédente</button>
+          <button type="button" className="nav-btn planner-text-btn" disabled={unavailable || exporting} onClick={exportPdf}>{exporting ? "Export…" : "PDF A4 paysage"}</button>
+          <button type="button" className="save-btn" disabled={unavailable || saving || copying} onClick={save}>
             {saving ? "Enregistrement…" : "Enregistrer"}
           </button>
         </div>
@@ -401,7 +474,7 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
 
       {message && <div className="planner-message">{message}</div>}
 
-      <div className="planner-layout">
+      <div className={`planner-layout${wide ? " planner-wide" : ""}`}>
         <aside className="library">
           <h3>Blocs disponibles</h3>
           <p>Glisse un bloc pour l’ajouter.</p>
@@ -472,9 +545,15 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
         </aside>
 
         <div className="days-scroll">
-          <div className="days-grid">
-            {DAYS.map(({ key, label }) => {
-              const day = plan[key] || emptyDay();
+          <button type="button" className="new-block-btn" aria-pressed={wide} onClick={() => setWide(value => !value)}>
+            {wide ? "Vue standard" : "Agrandir le tableau"}
+          </button>
+          <button type="button" className="new-block-btn" disabled={unavailable || copying} onClick={() => {
+            const id = uid("session");
+            setPlan(current => ({ ...current, [id]: emptyDay() }));
+          }}>+ Ajouter une colonne</button>
+          <div className="days-grid" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(220px, 1fr))`, minWidth: columns.length * 220 + 2 }}>
+            {columns.map(([key, day]) => {
               return (
                 <div
                   key={key}
@@ -484,12 +563,26 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
                 >
                   <div className="day-head">
                     <div className="day-title-row">
-                      <strong>{label}</strong>
+                      <strong>{day.name || dayLabel(day.day)}</strong>
                       <span>{minutesLabel(dayTotal(key))}</span>
                     </div>
 
                     <label>
-                      <span>RPE journée</span>
+                      <span>Jour</span>
+                      <select value={day.day} onChange={(event) => updateDay(key, { day: event.target.value })}>
+                        {DAYS.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+                      </select>
+                    </label>
+                    <label>
+                      <span>Créneau</span>
+                      <select value={day.period} onChange={(event) => updateDay(key, { period: event.target.value })}>
+                        {PERIODS.map(period => <option key={period} value={period}>{period || "Non précisé"}</option>)}
+                      </select>
+                    </label>
+                    <input className="day-theme" aria-label="Nom de la colonne" value={day.name}
+                      onChange={(event) => updateDay(key, { name: event.target.value })} placeholder="Nom de la colonne" />
+                    <label>
+                      <span>RPE</span>
                       <select
                         value={day.rpe ?? ""}
                         onChange={(event) =>
@@ -593,6 +686,10 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
                     })}
 
                     <div className="drop-zone">Glisser un bloc ici</div>
+                    {columns.length > 1 && <button type="button" className="new-block-btn" onClick={() => {
+                      if (day.blocks.length && !window.confirm("Supprimer cette colonne et ses blocs ?")) return;
+                      setPlan(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== key)));
+                    }}>Supprimer la colonne</button>}
                   </div>
                 </div>
               );
@@ -634,10 +731,10 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
           <div className="rpe-card">
             <span>RPE journée</span>
             <div>
-              {DAYS.map(({ key, label }) => (
+              {columns.map(([key, day]) => (
                 <span key={key}>
-                  <small>{label.slice(0, 3)}</small>
-                  <b>{plan[key]?.rpe ?? "—"}</b>
+                  <small>{[dayLabel(day.day).slice(0, 3), day.period].filter(Boolean).join(" ")}</small>
+                  <b>{day.rpe ?? "—"}</b>
                 </span>
               ))}
             </div>
@@ -710,6 +807,7 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
           height: 34px;
           font-size: 1.1rem;
         }
+        .planner-text-btn { width: auto; padding: 0 10px; font-size: .82rem; }
         .save-btn {
           min-height: 38px;
           padding: 0 17px;
@@ -844,10 +942,13 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
           overflow-x: auto;
           padding-bottom: 3px;
         }
+        .planner-layout.planner-wide { grid-template-columns: minmax(0, 170px) minmax(0, 1fr); }
+        .planner-wide .recap { grid-column: 1 / -1; }
+        .days-scroll > button { margin: 0 8px 8px 0; }
         .days-grid {
           display: grid;
-          grid-template-columns: repeat(5, minmax(220px, 1fr));
-          min-width: 1110px;
+
+
           min-height: 610px;
           border: 1px solid #eee4dc;
           border-radius: 15px;
@@ -1089,7 +1190,7 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
         }
         .rpe-card > div {
           display: grid;
-          grid-template-columns: repeat(5, 1fr);
+          grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
           gap: 4px;
         }
         .rpe-card > div > span {
@@ -1141,7 +1242,7 @@ export default function WeeklyTrainingPlanner({ teamId }: { teamId: string }) {
             width: 100%;
             justify-content: flex-start;
           }
-          .planner-layout {
+          .planner-layout, .planner-layout.planner-wide {
             grid-template-columns: 1fr;
           }
           .library {
