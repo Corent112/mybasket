@@ -10,7 +10,7 @@ import PlayerClubHistory from "@/components/players/PlayerClubHistory";
 import PolePlayerTeamLinks from "@/components/equipes/PolePlayerTeamLinks";
 import PlayerTeamAttachment from "@/components/equipes/PlayerTeamAttachment";
 import PlayerForm from "../../../../components/equipes/PlayerForm";
-import RadarChart from "../../../../components/equipes/RadarChart";
+import PlayerProfileRadar from "@/components/players/PlayerProfileRadar";
 import DonutChart from "../../../../components/equipes/DonutChart";
 import LineChart from "../../../../components/equipes/LineChart";
 import { Jersey, Sparkline } from "../../../../components/equipes/Sparkline";
@@ -2131,6 +2131,7 @@ export default function JoueurDetailPage({
 
         {tab === "Aperçu" && (
           <OverviewTab
+            teamId={teamId}
             p={p}
             team={team}
             tdj={tdj}
@@ -2510,6 +2511,7 @@ export default function JoueurDetailPage({
 }
 
 function OverviewTab({
+  teamId,
   p,
   team,
   tdj,
@@ -2526,6 +2528,7 @@ function OverviewTab({
   fatigueSummary,
   onOpenLoad,
 }: {
+  teamId: string;
   p: any;
   team: Team;
   tdj: any;
@@ -2604,8 +2607,7 @@ function OverviewTab({
       <div className="player-grid three">
         <div className="light-card">
           <h3>Radar de compétences</h3>
-          <p className="muted">Évaluation coach</p>
-          <RadarChart data={p.radar} />
+          <PlayerProfileRadar key={teamId + ":" + currentPlayerId} teamId={teamId} playerId={currentPlayerId} fallback={p.radar} />
         </div>
 
         <div className="light-card">
