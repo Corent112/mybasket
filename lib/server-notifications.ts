@@ -22,6 +22,7 @@ export async function sendTransactionalEmail(input: {
   html: string;
   text?: string | null;
   preserveDesign?: boolean;
+  idempotencyKey?: string;
   replyTo?: string | null;
   from?: string | null;
   attachments?: Array<{ filename: string; content: string; content_id?: string; content_type?: string }>;
@@ -51,6 +52,7 @@ export async function sendTransactionalEmail(input: {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
+      ...(input.idempotencyKey ? { "Idempotency-Key": input.idempotencyKey } : {}),
     },
     body: JSON.stringify({
       from,
