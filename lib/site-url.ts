@@ -54,10 +54,40 @@ export function absoluteSiteUrl(
   return `${getSiteUrl(request)}${safePath}`;
 }
 
+// Vercel redirige mybasket.fr vers www.mybasket.fr. Les liens d'authentification
+// et les cookies de session doivent donc utiliser le même domaine canonique.
+const AUTH_PUBLIC_ORIGIN = "https://www.mybasket.fr";
+const AUTH_PUBLIC_HOSTS = new Set([
+  "mybasket.fr",
+  "www.mybasket.fr",
+  "mybasket.vercel.app",
+]);
+
 export function getAuthSiteUrl(request: Request) {
-  const host = new URL(request.url).hostname;
-  if (["mybasket.fr", "www.mybasket.fr", "mybasket.vercel.app"].includes(host)) {
-    return "https://mybasket.fr";
+  if (AUTH_PUBLIC_HOSTS.has(new URL(request.url).hostname)) {
+    return AUTH_PUBLIC_ORIGIN;
   }
-  return getSiteUrl(request);
+  const siteUrl = getSiteUrl(request);
+  return AUTH_PUBLIC_HOSTS.has(new URL(siteUrl).hostname)
+    ? AUTH_PUBLIC_ORIGIN
+    : siteUrl;
+}
+
+/** Les anciens liens token_hash restent valides, sans redirection en boucle.
+ *  Les codes PKCE, liés au navigateur d'origine, ne changent pas de domaine.
+ */
+export function getAuthCallbackRedirect(requestUrl: string): URL | null {
+  const url = new URL(requestUrl);
+  if (
+    url.searchParams.get("code") ||
+    !url.searchParams.get("token_hash") ||
+    !AUTH_PUBLIC_HOSTS.has(url.hostname) ||
+    url.origin === AUTH_PUBLIC_ORIGIN
+  ) {
+    return null;
+  }
+
+  const destination = new URL("/auth/callback", AUTH_PUBLIC_ORIGIN);
+  destination.search = url.search;
+  return destination;
 }
