@@ -8,7 +8,6 @@ import HistoricalBoxscoreImport from "@/components/equipes/HistoricalBoxscoreImp
 import { FileChartColumn, FileText } from "lucide-react";
 import { highlightLabel, readHighlightIdentity } from "@/lib/livestat-labels";
 import TeamMatchHistoryBlock, { downloadMatchPdf } from "@/components/equipes/TeamMatchHistoryBlock";
-import TeamGoogleDriveSettings from "@/components/video/TeamGoogleDriveSettings";
 import TeamProfilingTab from "@/components/equipes/TeamProfilingTab";
 import TeamSelfEvaluationsTab from "@/components/equipes/TeamSelfEvaluationsTab";
 import WeeklyTrainingPlanner from "@/components/equipes/WeeklyTrainingPlanner";
@@ -1244,25 +1243,6 @@ export default function EquipeDetailPage({
   );
   upcomingTeamEvents.splice(7);
 
-  // Google Drive doit toujours recevoir l'identifiant Supabase réel de l'équipe.
-  // Certaines équipes historiques gardent un id local dans la fiche tandis que
-  // leurs matchs / collaborations utilisent le UUID Supabase.
-  const driveTeamId =
-    compactStrings([
-      (team as any).supabase_team_id,
-      (team as any).supabaseTeamId,
-      (team as any).supabase_id,
-      (team as any).supabaseId,
-      (team as any).db_id,
-      (team as any).dbId,
-      dashboard.resolvedTeamId,
-      team.id,
-      teamId,
-    ]).find((value) => isUuidValue(value)) ||
-    dashboard.resolvedTeamId ||
-    team.id ||
-    teamId;
-
   return (
     <div className="tl-wrap">
       <div className="tl-container">
@@ -1538,13 +1518,6 @@ export default function EquipeDetailPage({
 
         {activeTab === "presentation" && (
           <div className="team-tab-panel">
-            {canUseMedia ? (
-              <TeamGoogleDriveSettings teamId={driveTeamId} isOwner={isOwner} />
-            ) : team.isShared ? (
-              <div className="shared-access-note">
-                🔒 Les médias et Google Drive ne sont pas autorisés pour ton rôle sur cette équipe.
-              </div>
-            ) : null}
             {/* ---------- TEAM BANNER ---------- */}
             <section className="tl-banner">
               {team.banniere ? (
@@ -2051,47 +2024,6 @@ export default function EquipeDetailPage({
           letter-spacing: 0.04em;
         }
 
-        .team-google-drive-settings {
-          display:flex;
-          align-items:center;
-          justify-content:space-between;
-          gap:18px;
-          padding:16px 18px;
-          margin-bottom:18px;
-          border:1px solid #eadfce;
-          border-radius:18px;
-          background:#fffaf2;
-        }
-        .team-google-drive-settings strong { color:#6b1a2c; }
-        .team-google-drive-settings p {
-          margin:5px 0 0;
-          color:#8f8177;
-          font-size:.86rem;
-          font-weight:700;
-          max-width:760px;
-        }
-        .team-google-drive-settings > div:last-child {
-          display:flex;
-          align-items:center;
-          gap:10px;
-          flex-wrap:wrap;
-        }
-        .team-google-drive-settings button {
-          border:0;
-          border-radius:999px;
-          padding:10px 16px;
-          background:#6b1a2c;
-          color:#fff;
-          font-weight:900;
-          cursor:pointer;
-        }
-        @media(max-width:720px){
-          .team-google-drive-settings{
-            align-items:flex-start;
-            flex-direction:column;
-          }
-        }
-
         .team-tabs {
           display: flex;
           align-items: center;
@@ -2148,7 +2080,6 @@ export default function EquipeDetailPage({
         }
 
 .shared-team-badge{display:inline-flex;margin:8px 0 0;padding:6px 10px;border-radius:999px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.25);color:#fff;font-size:.72rem;font-weight:900}
-.shared-access-note{margin-bottom:14px;padding:13px 15px;border:1px solid #eadfd5;border-radius:13px;background:#fbf8f5;color:#766a64;font-size:.82rem;font-weight:750}
 .tl-addtile.disabled{opacity:.62;cursor:not-allowed}
         .team-tabs button.active {
           background: #6b1a2c;
