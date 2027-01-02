@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailButton, emailFallbackLink, emailNote } from "@/lib/email-design";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { sendTransactionalEmail } from "@/lib/server-notifications";
@@ -205,7 +206,6 @@ export async function POST(request: NextRequest) {
       generated.data.properties.hashed_token,
     )}&type=${verificationType}&next=${encodeURIComponent(next)}`;
 
-  const safeName = escapeHtml(displayName || "Coach");
   const safeEmail = escapeHtml(email);
 
   const plainText = [
@@ -222,43 +222,16 @@ export async function POST(request: NextRequest) {
     "Si tu n'es pas à l'origine de cette demande, ignore cet e-mail.",
   ].join("\n");
 
-  const html = `
-    <div style="margin:0;padding:32px 14px;background:#f5f1ed;font-family:Arial,Helvetica,sans-serif;color:#231f20">
-      <div style="max-width:620px;margin:0 auto;background:#fff;border-radius:22px;overflow:hidden;box-shadow:0 18px 50px rgba(45,25,20,.12)">
-        <div style="background:#6B1A2C;padding:30px 32px;text-align:center">
-          <div style="color:#D4A24C;font-size:24px;font-weight:900;letter-spacing:1px">MYBASKET</div>
-        </div>
-        <div style="height:5px;background:#D4A24C"></div>
-        <div style="padding:34px 38px">
-          <div style="color:#D4A24C;font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase">
-            Confirmation d’inscription
-          </div>
-          <h1 style="margin:10px 0 14px;font-size:27px;color:#241d1a">
-            Bienvenue ${safeName}
-          </h1>
-          <p style="margin:0 0 20px;color:#6f625c;font-size:15px;line-height:1.65">
-            Ton compte MyBasket a été créé avec l’adresse
-            <strong style="color:#241d1a">${safeEmail}</strong>.
-            Confirme ton adresse pour activer ton compte.
-          </p>
-          <div style="text-align:center;margin:30px 0">
-            <a href="${confirmUrl}"
-              style="display:inline-block;background:#6B1A2C;color:#fff;text-decoration:none;padding:15px 30px;border-radius:999px;font-size:15px;font-weight:800">
-              Confirmer mon inscription
-            </a>
-          </div>
-          <p style="margin:0;color:#8b7d76;font-size:12px;line-height:1.6">
-            Si le bouton ne fonctionne pas :
-            <br />
-            <a href="${confirmUrl}"
-              style="color:#6B1A2C;text-decoration:underline;word-break:break-all">
-              ${confirmUrl}
-            </a>
-          </p>
-        </div>
-      </div>
-    </div>
-  `;
+  const html = renderMyBasketEmail({
+    category: "Confirmation d’inscription",
+    title: `Bienvenue ${displayName || "Coach"}`,
+    preheader: "Confirme ton adresse pour activer ton compte MyBasket.",
+    bodyHtml: `<p>Ton compte MyBasket utilise l’adresse <strong>${safeEmail}</strong>.</p>
+      <p>${accountWasAlreadyPending ? "Ton compte existait déjà mais n’était pas confirmé. Voici un nouveau lien." : "Confirme ton adresse pour activer ton compte."}</p>
+      ${emailButton("Confirmer mon inscription", confirmUrl)}
+      ${emailFallbackLink(confirmUrl)}
+      ${emailNote("Si tu n’es pas à l’origine de cette demande, ignore cet e-mail.")}`,
+  });
 
   try {
     const delivery = await sendTransactionalEmail({

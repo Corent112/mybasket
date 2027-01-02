@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailParagraph } from "@/lib/email-design";
 // app/api/club/notify/route.ts
 // Envoi des communications du club (relances cotisation, convocations...).
 // Fournisseur par défaut : Resend (https://resend.com) — simple à brancher
@@ -27,11 +28,6 @@ const KIND_PREFIX: Record<string, string> = {
   autre: "Communication club",
 };
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string)
-  );
-}
 
 export async function POST(req: Request) {
   let body: Body;
@@ -48,13 +44,7 @@ export async function POST(req: Request) {
 
   const prefix = KIND_PREFIX[body.kind || "autre"] || "Communication club";
   const subject = body.subject ? `[${prefix}] ${body.subject}` : prefix;
-  const html = `
-    <div style="font-family:Arial,sans-serif;color:#0f0f12">
-      <h2 style="color:#6b1a2c;margin:0 0 12px">${escapeHtml(body.subject || prefix)}</h2>
-      <div style="white-space:pre-wrap;line-height:1.5">${escapeHtml(body.message || "")}</div>
-      <hr style="border:none;border-top:1px solid #e7e1da;margin:18px 0"/>
-      <p style="font-size:12px;color:#6f6f6f">Envoyé via l'Espace Mon Club — MyBasket</p>
-    </div>`;
+  const html = renderMyBasketEmail({ category: prefix, title: body.subject || prefix, bodyHtml: emailParagraph(body.message || ""), footer: "Envoyé via l’Espace Mon Club — MyBasket" });
 
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.CLUB_MAIL_FROM || "Mon Club <onboarding@resend.dev>";

@@ -1,0 +1,51 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const ts = require('typescript');
+function load(path, mocks = {}, extra = {}) {
+  const module = { exports: {} };
+  const compiled = ts.transpileModule(fs.readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(compiled, { module, exports: module.exports, require: n => { if (!(n in mocks)) throw Error('Unexpected import: ' + n); return mocks[n]; }, URL, Request, Headers, console: { info(){}, error(){} }, ...extra });
+  return module.exports;
+}
+const design = load('lib/email-design.ts');
+const site = load('lib/site-url.ts', {}, {process: {env:{}}});
+const canonical = 'https://www.mybasket.fr';
+const mockLink = canonical + '/auth/callback?token_hash=dummy%2Btest&type=signup&next=%2Fmon-compte';
+const html = design.renderMyBasketEmail({title:'Coach <test>',category:'Compte',bodyHtml:design.emailButton('Confirmer',mockLink)+design.emailParagraph('<script>\nLigne 2')});
+assert.match(html,/data-mybasket-email="v1"/);
+assert.match(html,/#6B1A2C/); assert.match(html,/#D4A24C/); assert.match(html,/logo-mybasket-header\.png/);
+assert.match(html,/Coach &lt;test&gt;/); assert.match(html,/&lt;script&gt;<br>Ligne 2/);
+assert.ok(html.includes(mockLink.replaceAll('&','&amp;')));
+assert.equal(design.brandEmailHtml('Autre titre',html),html);
+const richHtml='<html><body>RPE 8/10</body></html>';
+assert.equal(design.brandEmailHtml('RPE',richHtml,null,true),richHtml);
+assert.match(design.brandEmailHtml('Rapport','<p>Corps</p>'),/<p>Corps<\/p>/);
+assert.match(design.brandEmailHtml('Rapport',null,'Bonjour\nPJ'),/Bonjour<br>PJ/);
+const mocksBase = { '@/lib/email-design':design, '@/lib/site-url':site, 'next/server':{NextResponse:{json:(body,init)=>({body,status:init?.status||200})}} };
+const env = {RESEND_API_KEY:'fake',RESEND_FROM:'MyBasket <test@example.test>'};
+async function test(){
+  const logged = [];
+  const admin={auth:{admin:{generateLink:async(args)=>{logged.push(['generate',args]);return {data:{user:{id:'test-id'},properties:{hashed_token:'dummy+test',verification_type:args.type,action_link:mockLink}}}},listUsers:async()=>({data:{users:[{id:'test-id',email:'coach@example.test'}]}})}}};
+  const mailer={sendTransactionalEmail:async(args)=>{logged.push(['mail',args]);return {sent:true}}};
+  const mocks={...mocksBase,'@/lib/supabase/admin-server':{createAdminClient:()=>admin},'@/lib/server-notifications':mailer,'@/lib/security/rate-limit':{getClientIp:()=>null,rateLimit:()=>({allowed:true})}};
+  const request = new Request(canonical+'/api/auth/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:'coach@example.test',password:'test-password',displayName:'Coach <Demo>'})});
+  let r=await load('app/api/auth/signup/route.ts',mocks).POST(request);
+  assert.equal(r.status,200);let mail=logged.find(x=>x[0]==='mail')[1];assert.match(mail.html,/Bienvenue Coach &lt;Demo&gt;/);assert.match(mail.html,/token_hash=dummy%2Btest&amp;type=signup/);assert.match(mail.text,/token_hash=dummy%2Btest&type=signup/);
+  logged.length=0; r=await load('app/api/auth/resend-confirmation/route.ts',mocks).POST(new Request(canonical+'/api/auth/resend-confirmation',{method:'POST',body:JSON.stringify({email:'coach@example.test'})}));
+  assert.equal(r.status,200);mail=logged.find(x=>x[0]==='mail')[1];assert.match(mail.html,/token_hash=dummy%2Btest&amp;type=magiclink/);assert.match(mail.html,/Confirmer mon inscription/);
+  logged.length=0; r=await load('app/api/auth/reset-password/route.ts',mocks).POST(new Request(canonical+'/api/auth/reset-password',{method:'POST',body:JSON.stringify({email:'coach@example.test'})}));
+  assert.equal(r.status,200);mail=logged.find(x=>x[0]==='mail')[1];assert.match(mail.html,/type=magiclink&amp;next=%2Fauth%2Freset-password/);assert.match(mail.html,/Choisir mon mot de passe/);
+  logged.length=0; const invitation=load('lib/auth-invitation-email.ts',mocks,{process:{env}});let user=await invitation.inviteUserWithMyBasketEmail(admin,'coach@example.test',{redirectTo:canonical+'/institutionnel/1'});
+  assert.equal(user.id,'test-id');assert.equal(logged[0][1].type,'invite');assert.equal(logged[0][1].options.redirectTo,canonical+'/institutionnel/1');assert.ok(logged[1][1].html.includes(mockLink.replaceAll('&','&amp;')));
+  let payload;
+  const transport=load('lib/server-notifications.ts',{'@/lib/email-design':design,'@/lib/supabase/admin-server':{}},{process:{env},fetch:async(url,options)=>{assert.equal(url,'https://api.resend.com/emails');payload=JSON.parse(options.body);return {ok:true,json:async()=>({id:'simulated'})}}});
+  const attachment={filename:'rapport.pdf',content:'ZHVtbXk=',content_id:'example'};
+  const result=await transport.sendTransactionalEmail({to:'coach@example.test',subject:'Rapport',html:'<p>Fichier joint</p>',text:'Fichier joint',replyTo:'staff@example.test',attachments:[attachment]});
+  assert.equal(result.sent,true);assert.match(payload.html,/data-mybasket-email="v1"/);assert.deepEqual(payload.attachments,[attachment]);assert.equal(payload.reply_to,'staff@example.test');assert.equal(payload.text,'Fichier joint');assert.equal(payload.to[0],'coach@example.test');
+  await transport.sendTransactionalEmail({to:'coach@example.test',subject:'RPE',html:richHtml,preserveDesign:true});assert.equal(payload.html,richHtml);
+  const message = load('lib/messaging/message-email.ts').messageNotificationEmail(canonical,'Coach',{invitationId:'fake-id',message:'Bonjour'});
+  assert.match(message.html,/decision=accept/);assert.match(message.html,/decision=decline/);assert.equal(message.preserveDesign,true);
+  console.log('PASS: shared email identity, escaped content, authentication tokens, invite delivery, RPE and message actions, attachment and reply-to preservation. All provider calls simulated.');
+}
+test().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,3 +1,4 @@
+import { renderMyBasketEmail } from "@/lib/email-design";
 import React from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { NextResponse } from "next/server";
@@ -112,7 +113,7 @@ export async function POST(req: Request) {
     const subject =
       String(body.subject ?? "").trim() || `Dossiers joueurs · ${structure.name}`;
     const intro = String(body.message ?? "").trim();
-    const html = `<div style="font-family:Arial,sans-serif;max-width:720px;margin:auto"><div style="background:#6B1A2C;color:#fff;padding:20px"><b>${esc(structure.name)}</b></div><div style="padding:22px"><p>Bonjour,</p>${intro ? `<p>${esc(intro)}</p>` : ""}<p>Vous trouverez en pièce jointe ${playerIds.length > 1 ? `les ${playerIds.length} dossiers de joueurs sélectionnés` : "le dossier du joueur sélectionné"}.</p><p><b>${names.map(esc).join(" · ")}</b></p><p>Bien cordialement,<br>${esc(structure.name)}</p></div></div>`;
+    const html = renderMyBasketEmail({category:"Dossiers joueurs",title:subject,bodyHtml:`<p>Bonjour,</p>${intro ? `<p>${esc(intro)}</p>` : ""}<p>Vous trouverez en pièce jointe ${playerIds.length > 1 ? `les ${playerIds.length} dossiers de joueurs sélectionnés` : "le dossier du joueur sélectionné"}.</p><p><b>${names.map(esc).join(" · ")}</b></p><p>Bien cordialement,<br>${esc(structure.name)}</p>`});
 
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",

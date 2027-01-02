@@ -395,7 +395,7 @@ export async function sendWellnessPainAlert(input: {
   for (const recipient of recipients) {
     if (!recipient.emailEnabled || !recipient.email) continue;
     try {
-      await sendTransactionalEmail({
+      await sendTransactionalEmail({ preserveDesign: true,
         to: recipient.email,
         from: "MyBasket <contact@mybasket.fr>",
         subject: `🔴 ${headline} — ${input.playerName} · ${input.teamName}`,
@@ -482,7 +482,7 @@ export async function sendCriticalRpeAlert(input: {
 
     if (recipient.emailEnabled && recipient.email) {
       try {
-        const result = await sendTransactionalEmail({
+        const result = await sendTransactionalEmail({ preserveDesign: true,
           to: recipient.email,
           from: "MyBasket <contact@mybasket.fr>",
           subject: `🔴 Point d’attention RPE — ${input.playerName} · ${input.teamName}`,
@@ -552,7 +552,7 @@ export async function sendWellnessDailyDigest(input: {
     if(existing?.status==="sent"){skipped++;continue;}
     const delivery=existing?.id?existing:(await admin.from("rpe_digest_deliveries").insert({team_id:input.teamId,response_date:input.responseDate,response_kind:"wellness",user_id:recipient.userId,status:"pending"}).select("id,status").maybeSingle()).data;
     if(!delivery?.id){skipped++;continue;}
-    try{const result=await sendTransactionalEmail({to:recipient.email,from:"MyBasket <contact@mybasket.fr>",subject:`Wellness — ${input.teamName} — bilan du matin`,html});if(!result.sent)throw new Error(String(result.reason||"Email non envoyé"));await admin.from("rpe_digest_deliveries").update({status:"sent",sent_at:new Date().toISOString()}).eq("id",delivery.id);sent++;}catch(error){await admin.from("rpe_digest_deliveries").update({status:"failed",error_message:error instanceof Error?error.message:"Erreur",updated_at:new Date().toISOString()}).eq("id",delivery.id);}
+    try{const result=await sendTransactionalEmail({ preserveDesign: true,to:recipient.email,from:"MyBasket <contact@mybasket.fr>",subject:`Wellness — ${input.teamName} — bilan du matin`,html});if(!result.sent)throw new Error(String(result.reason||"Email non envoyé"));await admin.from("rpe_digest_deliveries").update({status:"sent",sent_at:new Date().toISOString()}).eq("id",delivery.id);sent++;}catch(error){await admin.from("rpe_digest_deliveries").update({status:"failed",error_message:error instanceof Error?error.message:"Erreur",updated_at:new Date().toISOString()}).eq("id",delivery.id);}
   }
   return {sent,skipped};
 }
@@ -654,7 +654,7 @@ export async function sendRpeDailyDigest(input: {
     }
 
     try {
-      const result = await sendTransactionalEmail({
+      const result = await sendTransactionalEmail({ preserveDesign: true,
         to: recipient.email,
         from: "MyBasket <contact@mybasket.fr>",
         subject: `RPE & Wellness — ${input.teamName} — bilan du ${frDate(

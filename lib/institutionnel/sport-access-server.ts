@@ -1,3 +1,4 @@
+import { inviteUserWithMyBasketEmail } from "@/lib/auth-invitation-email";
 import {readAllAuthUsers} from "@/lib/admin/user-subscriptions";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -75,13 +76,6 @@ export async function resolveOrInviteUser(
   // Imported institution contacts can already have an Auth identity without a profile/password.
   const existing=(await readAllAuthUsers(admin)).find((user:any)=>String(user.email||'').trim().toLowerCase()===normalized);
   if(existing?.id)return {userId:String(existing.id),invited:false};
-  const invite = await admin.auth.admin.inviteUserByEmail(normalized, {
-    redirectTo,
-  });
-
-  if (invite.error || !invite.data.user?.id) {
-    throw new Error(invite.error?.message || "Invitation utilisateur impossible");
-  }
-
-  return { userId: String(invite.data.user.id), invited: true };
+  const invited = await inviteUserWithMyBasketEmail(admin, normalized, { redirectTo });
+  return { userId: String(invited.id), invited: true };
 }

@@ -2,6 +2,8 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const assert = require("node:assert/strict");
 const ts = require("typescript");
+const emailDesignModule = {exports:{}};
+vm.runInNewContext(ts.transpileModule(fs.readFileSync("lib/email-design.ts","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{module:emailDesignModule,exports:emailDesignModule.exports});
 const source = fs.readFileSync("app/api/auth/reset-password/route.ts", "utf8");
 function load(scenario = {}) {
   const calls = [];
@@ -26,7 +28,8 @@ function load(scenario = {}) {
       calls.push(["email", args]); if(scenario.throwMail) throw Error("mail");
       return {sent:!scenario.mailError};
     }},
-    "@/lib/site-url": {getSiteUrl: () => "https://mybasket.fr"},
+    "@/lib/site-url": {getAuthSiteUrl: () => "https://www.mybasket.fr"},
+    "@/lib/email-design": emailDesignModule.exports,
     "@/lib/security/rate-limit": {getClientIp:()=>"ip",rateLimit:()=>({allowed:!scenario.limited})},
   };
   const module = {exports:{}};
@@ -45,7 +48,7 @@ function load(scenario = {}) {
     assert.equal(generated.email,"coach@example.org");
     const mail=calls.find(x=>x[0]==="email")[1];
     const link=new URL(mail.text.split("\n\n")[1]);
-    assert.equal(link.origin,"https://mybasket.fr");
+    assert.equal(link.origin,"https://www.mybasket.fr");
     assert.equal(link.searchParams.get("next"),"/auth/reset-password");
     assert.equal(link.searchParams.get("type"),generated.type);
     assert.equal(link.searchParams.get("token_hash"),"test-token");

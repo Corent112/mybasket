@@ -26,6 +26,7 @@ export function messageNotificationEmail(siteUrl: string, sender: string, option
   const intro = options.invitation ? "t’invite à échanger via MyBasket." : "t’a envoyé un message sur MyBasket.";
   return {
     subject,
+    preserveDesign: true,
     text: `${name} ${intro}\n${options.message ? `\n${options.message}\n` : ""}\n${actions.map(([label, href]) => `${label} · ${href}`).join("\n")}`,
     html: `<!doctype html><html lang="fr"><body style="margin:0;background:#f5efed;font-family:Arial,sans-serif;color:#27191e">
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f5efed"><tr><td align="center" style="padding:28px 12px">

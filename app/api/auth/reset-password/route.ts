@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailButton, emailFallbackLink, emailNote } from "@/lib/email-design";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { sendTransactionalEmail } from "@/lib/server-notifications";
@@ -56,7 +57,16 @@ export async function POST(request: NextRequest) {
       to: email,
       subject: "Créer ou réinitialiser ton mot de passe MyBasket",
       text: `Un compte MyBasket existe déjà avec ton adresse. Pour définir ton mot de passe, ouvre ce lien :\n\n${url}\n\nSaisis ton nouveau mot de passe puis confirme-le. Tes formations et tes accès sont conservés. Si tu n’as pas demandé ce lien, ignore ce message.`,
-      html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;padding:32px;color:#231f20"><h1 style="color:#6B1A2C">Ton mot de passe MyBasket</h1><p>Ton compte existe déjà. Tu peux créer ou réinitialiser ton mot de passe sans refaire ton inscription.</p><p><a style="display:inline-block;background:#6B1A2C;color:white;padding:15px 22px;border-radius:12px;text-decoration:none" href="${url.replaceAll("&", "&amp;")}">Choisir mon mot de passe</a></p><p>Saisis ton nouveau mot de passe puis confirme-le. Tes formations et tes accès sont conservés.</p><p>Ce lien est personnel et utilisable une seule fois. S’il expire, demande un nouveau lien depuis « Mot de passe oublié ».</p><p>Si tu n’as pas demandé ce lien, ignore ce message.</p></div>`,
+      html: renderMyBasketEmail({
+        category: "Sécurité du compte",
+        title: "Choisis ton mot de passe",
+        preheader: "Crée ou réinitialise ton mot de passe MyBasket.",
+        bodyHtml: `<p>Ton compte existe déjà. Tu peux créer ou réinitialiser ton mot de passe sans refaire ton inscription.</p>
+          ${emailButton("Choisir mon mot de passe", url)}
+          <p>Saisis ton nouveau mot de passe puis confirme-le. Tes formations et tes accès sont conservés.</p>
+          ${emailFallbackLink(url)}
+          ${emailNote("Ce lien est personnel et utilisable une seule fois. S’il expire, demande un nouveau lien depuis « Mot de passe oublié ». Si tu n’as pas demandé ce lien, ignore cet e-mail.")}`,
+      }),
     });
     if (!delivery.sent) return unavailable();
     return success();

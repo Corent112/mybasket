@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailParagraph } from "@/lib/email-design";
 // app/api/club/cotisations/send-reminder/route.ts
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -47,12 +48,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "RESEND_API_KEY manquant." }, { status: 500 });
     }
 
-    const html = `
-      <div style="font-family:Arial,sans-serif;line-height:1.5;color:#111827">
-        <h2 style="color:#6B1A2C">MyBasket - Cotisation</h2>
-        <p>${String(reminder.body || "").replace(/\n/g, "<br />")}</p>
-      </div>
-    `;
+    const html = renderMyBasketEmail({ category: "Cotisation", title: reminder.subject || "Relance de cotisation", bodyHtml: emailParagraph(reminder.body) });
 
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",

@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailButton } from "@/lib/email-design";
 import { NextRequest, NextResponse } from "next/server";
 import { createConvocationToken } from "@/lib/club-convocation-response-server";
 import { createClient } from "@/lib/supabase/server";
@@ -154,7 +155,7 @@ export async function POST(request: NextRequest) {
         const token = createConvocationToken(target.id,campaign.filters?.askTransport === true,campaign.filters?.allowDirect === true);
         const url = new URL("/convocation-club/reponse",process.env.NEXT_PUBLIC_SITE_URL || "https://mybasket.vercel.app");
         url.searchParams.set("t",token);
-        responseLink = `<p style="margin:18px 0"><a style="color:#6b1a2c;font-weight:bold" href="${escapeHtml(url.toString())}">Répondre pour ${escapeHtml(player.first_name)} ${escapeHtml(player.last_name)}</a></p>`;
+        responseLink = emailButton(`Répondre pour ${player.first_name} ${player.last_name}`, url.toString());
       }
 
       const recipientName = recipient.name ? `Bonjour ${escapeHtml(recipient.name)},` : "Bonjour,";
@@ -171,26 +172,15 @@ export async function POST(request: NextRequest) {
         `
         : "";
 
-      const html = `
-        <div style="margin:0;padding:32px 14px;background:#f5f1ed;font-family:Arial,Helvetica,sans-serif;color:#211b19">
-          <div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:24px;overflow:hidden;box-shadow:0 18px 50px rgba(45,25,20,.10)">
-            <div style="background:${escapeHtml(primary)};padding:24px 28px;text-align:center">
-              ${logo}
-            </div>
-            <div style="height:5px;background:${escapeHtml(secondary)}"></div>
-            <div style="padding:26px 28px">
-              <div style="font-size:12px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;color:${escapeHtml(secondary)}">${escapeHtml(clubName)}</div>
-              <h1 style="margin:8px 0 24px;font-size:25px;line-height:1.2;color:${escapeHtml(primary)}">${escapeHtml(campaign.subject)}</h1>
-              ${/^\s*bonjour\b/i.test(String(campaign.body ?? "")) ? "" : `<p style="margin:0 0 18px;font-size:15px;line-height:1.65">${recipientName}</p>`}
-              <div style="font-size:16px;line-height:1.65;color:#352d29">${responseLink ? (() => { const end = String(campaign.body).search(/\n\s*Merci d’avance/i); return end === -1 ? emailBody(campaign.body) + responseLink : emailBody(String(campaign.body).slice(0,end)) + responseLink + emailBody(String(campaign.body).slice(end).trim()); })() : emailBody(campaign.body)}</div>
-              ${signature}
-            </div>
-            <div style="padding:16px 28px 24px;text-align:center;color:#6f625c;font-size:12px">
-              Message envoyé par ${escapeHtml(clubName)} via MyBasket
-            </div>
-          </div>
-        </div>
-      `;
+      const html = renderMyBasketEmail({
+        category: `Club · ${clubName}`,
+        title: campaign.subject,
+        bodyHtml: `<div style="padding:16px;text-align:center;border:1px solid #E9DFD9;border-left:4px solid ${escapeHtml(primary)};border-bottom:3px solid ${escapeHtml(secondary)};border-radius:11px;margin:0 0 20px">${logoUrl ? logo : `<strong style="color:${escapeHtml(primary)}">${escapeHtml(clubName)}</strong>`}</div>
+          ${/^\s*bonjour\b/i.test(String(campaign.body ?? "")) ? "" : `<p style="margin:0 0 18px;font-size:15px;line-height:1.65">${recipientName}</p>`}
+          <div style="font-size:16px;line-height:1.65;color:#352d29">${responseLink ? (() => { const end = String(campaign.body).search(/\n\s*Merci d’avance/i); return end === -1 ? emailBody(campaign.body) + responseLink : emailBody(String(campaign.body).slice(0,end)) + responseLink + emailBody(String(campaign.body).slice(end).trim()); })() : emailBody(campaign.body)}</div>
+          ${signature}`,
+        footer: `Message envoyé par ${clubName} via MyBasket`,
+      });
 
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",

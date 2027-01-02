@@ -1,3 +1,4 @@
+import { renderMyBasketEmail } from "@/lib/email-design";
 import React from "react";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { NextResponse } from "next/server";
@@ -29,7 +30,7 @@ export async function POST(req:Request){
    const apiKey=process.env.RESEND_API_KEY,from=process.env.RESEND_FROM;
    if(!apiKey||!from)throw new Error("Configuration email Resend absente.");
    const subject=`Cahier de suivi · ${p.first_name} ${p.last_name}`;
-   const html=`<div style="font-family:Arial,sans-serif;max-width:720px;margin:auto"><div style="background:#6B1A2C;color:#fff;padding:20px"><b>${esc(st.name)}</b></div><div style="padding:22px"><p>Bonjour,</p><p>Vous trouverez en pièce jointe le cahier de suivi actualisé de <b>${esc(p.first_name)} ${esc(p.last_name)}</b>.</p><p>Ce document reprend son parcours, son assiduité, son évolution et les observations basket partageables.</p><p>Bien cordialement,<br>${esc(st.name)}</p></div></div>`;
+   const html=renderMyBasketEmail({category:"Cahier de suivi",title:subject,bodyHtml:`<p>Bonjour,</p><p>Vous trouverez en pièce jointe le cahier de suivi actualisé de <b>${esc(p.first_name)} ${esc(p.last_name)}</b>.</p><p>Ce document reprend son parcours, son assiduité, son évolution et les observations basket partageables.</p><p>Bien cordialement,<br>${esc(st.name)}</p>`});
    const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:`Bearer ${apiKey}`,"Content-Type":"application/json"},body:JSON.stringify({
      from,to:[to],subject,html,attachments:[{filename,content:Buffer.from(buffer).toString("base64")}]
    })});

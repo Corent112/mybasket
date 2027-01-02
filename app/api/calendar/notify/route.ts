@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailParagraph, emailButton } from "@/lib/email-design";
 import { verifiedPlayerMemberships } from "@/lib/calendar-access";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
@@ -174,7 +175,7 @@ export async function POST(request: Request) {
               to: email,
               subject: "Ton calendrier MyBasket a été mis à jour",
               text: message,
-              html: `<p>Un évènement est prévu le ${date}${event.start_time ? " à " + String(event.start_time).slice(0, 5) : ""}.</p><p><a href="${link}">Consulter mon calendrier MyBasket</a></p>`,
+              html: renderMyBasketEmail({ category: "Calendrier", title: "Ton calendrier a été mis à jour", bodyHtml: emailParagraph(`Un évènement est prévu le ${date}${event.start_time ? " à " + String(event.start_time).slice(0, 5) : ""}.`) + emailButton("Consulter mon calendrier MyBasket", link) }),
             });
             ok = result.sent;
           }

@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailParagraph } from "@/lib/email-design";
 import { createClient } from "@/lib/supabase/server";
 import { rateLimit } from "@/lib/security/rate-limit";
 import type { Player } from "@/lib/scouting-player";
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         from, to: [email], subject: "MyBasket · Rapport de scouting",
         text: "Bonjour,\n\nVoici le rapport de scouting MyBasket en pièce jointe.",
+        html: renderMyBasketEmail({category:"Scouting",title:"Rapport de scouting",bodyHtml:emailParagraph("Bonjour,\n\nVoici le rapport de scouting MyBasket en pièce jointe.")}),
         attachments: [{ filename, content: Buffer.from(bytes).toString("base64") }],
       }),
     });

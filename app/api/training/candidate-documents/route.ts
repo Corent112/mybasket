@@ -1,10 +1,11 @@
+import { brandEmailHtml } from "@/lib/email-design";
 import {NextResponse} from "next/server";
 import {createClient} from "@/lib/supabase/server";
 import {createAdminClient} from "@/lib/supabase/admin-server";
 
 const esc=(v:unknown)=>String(v??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[m]!));
 async function allowed(supabase:any,userId:string,cohortId:string){const[{data:i},{data:p}]=await Promise.all([supabase.from("training_instructors").select("id").eq("cohort_id",cohortId).eq("user_id",userId).maybeSingle(),supabase.from("profiles").select("platform_role").eq("id",userId).maybeSingle()]);return !!i||["ceo","superadmin"].includes(String(p?.platform_role||""))}
-async function sendMail(to:string,subject:string,html:string,attachment:string,filename:string){const key=process.env.RESEND_API_KEY;if(!key)return false;const from=process.env.MYBASKET_EMAIL_FROM||"MyBasket <notifications@mybasket.fr>";const content=Buffer.from(attachment,"utf8").toString("base64");const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject,html,attachments:[{filename,content}]})});return r.ok}
+async function sendMail(to:string,subject:string,html:string,attachment:string,filename:string){const key=process.env.RESEND_API_KEY;if(!key)return false;const from=process.env.MYBASKET_EMAIL_FROM||"MyBasket <notifications@mybasket.fr>";const content=Buffer.from(attachment,"utf8").toString("base64");const r=await fetch("https://api.resend.com/emails",{method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},body:JSON.stringify({from,to:[to],subject,html:brandEmailHtml(subject,html),attachments:[{filename,content}]})});return r.ok}
 function documentHtml(candidate:any,structure:any,cohort:any,template:string,subject:string,extra:string){
  const primary=structure?.document_primary_color||"#6B1A2C",secondary=structure?.document_secondary_color||"#D4A24C",name=`${candidate.first_name||""} ${candidate.last_name||""}`.trim()||candidate.email||"Candidat";
  const title=subject||({convocation:"Convocation",attestation:"Attestation de formation",inscription:"Fiche d'inscription",relance:"Pièces administratives manquantes",custom:"Courrier"} as any)[template]||"Document";

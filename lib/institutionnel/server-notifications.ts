@@ -1,3 +1,4 @@
+import { brandEmailHtml, renderMyBasketEmail } from "@/lib/email-design";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 
 export const ADMIN_EMAIL = process.env.MYBASKET_ADMIN_EMAIL || "contact@mybasket.fr";
@@ -20,6 +21,7 @@ export async function sendTransactionalEmail(input: {
   subject: string;
   html: string;
   text?: string | null;
+  preserveDesign?: boolean;
   replyTo?: string | null;
   from?: string | null;
   attachments?: Array<{ filename: string; content: string }>;
@@ -54,7 +56,7 @@ export async function sendTransactionalEmail(input: {
       from,
       to: cleanRecipients,
       subject: input.subject,
-      html: input.html,
+      html: brandEmailHtml(input.subject, input.html, input.text, input.preserveDesign),
       text: input.text || undefined,
       reply_to: input.replyTo || undefined,
       attachments: input.attachments?.length ? input.attachments : undefined,
@@ -186,61 +188,12 @@ export async function notifyAdmin(input: {
       </tr>`
     : "";
 
-  const html = `
-<!doctype html>
-<html>
-  <body style="margin:0;padding:0;background:#F4F1EE;font-family:Arial,Helvetica,sans-serif;color:#201B18;">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#F4F1EE;">
-      <tr>
-        <td align="center" style="padding:34px 12px;">
-          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:720px;background:#FFFFFF;border-radius:18px;overflow:hidden;box-shadow:0 10px 30px rgba(32,27,24,.08);">
-            <tr>
-              <td style="background:${accent};padding:26px 30px;">
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                  <tr>
-                    <td valign="middle">
-                      <div style="font-size:12px;line-height:16px;font-weight:800;letter-spacing:.12em;color:#E8C681;">MYBASKET · ${escapeHtml(eyebrow)}</div>
-                      <h1 style="margin:7px 0 0;font-size:25px;line-height:31px;color:#FFFFFF;font-weight:800;">${escapeHtml(input.title)}</h1>
-                    </td>
-                    <td width="58" align="right" valign="middle">
-                      <div style="font-size:34px;line-height:40px;">${escapeHtml(icon)}</div>
-                    </td>
-                  </tr>
-                </table>
-              </td>
-            </tr>
-
-            <tr>
-              <td style="padding:24px 30px 10px;">
-                <div style="font-size:15px;line-height:23px;color:#675E59;">${escapeHtml(intro)}</div>
-              </td>
-            </tr>
-
-            <tr>
-              <td style="padding:4px 24px 8px;">
-                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
-                  ${cards}
-                </table>
-              </td>
-            </tr>
-
-            ${messageHtml}
-            ${actionHtml}
-
-            <tr>
-              <td style="padding:22px 30px 28px;">
-                <div style="height:1px;background:#EEE8E4;margin-bottom:18px;"></div>
-                <div style="font-size:12px;line-height:18px;color:#958B85;text-align:center;">
-                  MyBasket — La plateforme des coachs de basketball
-                </div>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>`;
+  const html = renderMyBasketEmail({
+    category: eyebrow,
+    title: input.title,
+    bodyHtml: `<p style="font-size:15px;line-height:23px;color:#675E59">${escapeHtml(icon)} ${escapeHtml(intro)}</p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${cards}${messageHtml ? `<tr><td colspan="2"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${messageHtml}</table></td></tr>` : ""}${actionHtml ? `<tr><td colspan="2"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">${actionHtml}</table></td></tr>` : ""}</table>`,
+  });
 
   return sendTransactionalEmail({
     to: ADMIN_EMAIL,

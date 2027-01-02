@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailButton } from "@/lib/email-design";
 import { createHash, randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -63,7 +64,7 @@ export async function POST(req: Request) {
     await sendTransactionalEmail({
       to: email,
       subject: `Invitation coach principal · ${team.data.name}`,
-      html: `<div style="font-family:Arial,sans-serif;max-width:680px;margin:auto"><div style="background:#6B1A2C;color:#fff;padding:22px"><b>MYBASKET · ${structure.data.name}</b></div><div style="padding:24px"><h2 style="color:#6B1A2C">${team.data.name}</h2><p>La Ligue t'invite à devenir <b>coach principal</b> de cette équipe partenaire.</p><p>En acceptant, tu deviens responsable opérationnel de l'équipe et tu disposes d'un <b>accès Premium MyBasket offert pendant un an</b>.</p><p>La Ligue reste superviseur de l'équipe, sans saisir à ta place.</p><p><a href="${url}" style="display:inline-block;background:#6B1A2C;color:#fff;padding:12px 18px;border-radius:999px;text-decoration:none;font-weight:bold">Accepter l'invitation</a></p></div></div>`,
+      html: renderMyBasketEmail({category:`Invitation · ${structure.data.name}`,title:team.data.name,bodyHtml:`<p>La Ligue t'invite à devenir <b>coach principal</b> de cette équipe partenaire.</p><p>En acceptant, tu deviens responsable opérationnel de l'équipe et tu disposes d'un <b>accès Premium MyBasket offert pendant un an</b>.</p><p>La Ligue reste superviseur de l'équipe, sans saisir à ta place.</p>${emailButton("Accepter l’invitation",url)}`}),
     });
   } catch (error: any) {
     await db.from("institutional_pole_partner_invitations").update({ status: "revoked", updated_at: new Date().toISOString() }).eq("id", invite.data.id);

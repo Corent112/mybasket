@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailButton, emailNote } from "@/lib/email-design";
 import { randomBytes, createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -208,7 +209,6 @@ async function sendTeamInvitation(input: {
   permissions: PermissionMap;
 }) {
   const inviteUrl = `${siteUrl(input.request)}/invitation/${encodeURIComponent(input.token)}`;
-  const logoUrl = `${siteUrl(input.request)}/logo-mybasket02.png`;
   const allowed = PERMISSION_KEYS.filter(
     (key) => key !== "view_team" && input.permissions[key],
   );
@@ -226,48 +226,16 @@ async function sendTeamInvitation(input: {
   const role = escapeHtml(input.role);
   const inviter = escapeHtml(input.inviter);
 
-  const html = `
-    <div style="margin:0;padding:32px 14px;background:#f5f1ed;font-family:Arial,Helvetica,sans-serif;color:#231f20">
-      <div style="max-width:640px;margin:0 auto;background:#ffffff;border-radius:22px;overflow:hidden;box-shadow:0 18px 50px rgba(45,25,20,.12)">
-        <div style="background:#6B1A2C;padding:28px 32px;text-align:center">
-          <img src="${logoUrl}" alt="MyBasket" style="max-width:170px;max-height:72px;object-fit:contain" />
-        </div>
-        <div style="height:5px;background:#D4A24C"></div>
-
-        <div style="padding:34px 36px 18px">
-          <div style="color:#D4A24C;font-size:12px;font-weight:800;letter-spacing:1.6px;text-transform:uppercase">Collaboration équipe</div>
-          <h1 style="margin:9px 0 12px;font-size:27px;line-height:1.15;color:#241d1a">Tu es invité à rejoindre ${teamName}</h1>
-          <p style="margin:0 0 18px;color:#6f625c;font-size:15px;line-height:1.65">
-            <strong style="color:#241d1a">${inviter}</strong> t’invite à collaborer sur MyBasket en tant que
-            <strong style="color:#6B1A2C">${role}</strong>.
-          </p>
-
-          <div style="margin:22px 0;padding:18px;border-radius:16px;background:#fbf8f5;border:1px solid #eee2d8">
-            <div style="margin-bottom:8px;font-size:12px;font-weight:800;color:#7b6d65;text-transform:uppercase;letter-spacing:.7px">Accès prévus sur cette équipe</div>
-            ${permissionRows}
-          </div>
-
-          <p style="margin:0 0 24px;color:#6f625c;font-size:14px;line-height:1.6">
-            Ces accès concernent uniquement <strong>${teamName}</strong>. Ils ne donnent pas accès à l’abonnement personnel de ${inviter}.
-          </p>
-
-          <div style="text-align:center;margin:28px 0 22px">
-            <a href="${inviteUrl}" style="display:inline-block;background:#6B1A2C;color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:999px;font-size:15px;font-weight:800">
-              Rejoindre l’équipe
-            </a>
-          </div>
-
-          <p style="margin:0;color:#8b7d76;font-size:12px;line-height:1.55;text-align:center">
-            Pas encore de compte MyBasket ? Le lien te permettra de créer ton compte puis de revenir automatiquement à l’invitation.
-          </p>
-        </div>
-
-        <div style="padding:18px 28px 26px;text-align:center;color:#9a8e88;font-size:11px">
-          Invitation valable 7 jours · MyBasket
-        </div>
-      </div>
-    </div>
-  `;
+  const html = renderMyBasketEmail({
+    category: "Collaboration équipe",
+    title: `Tu es invité à rejoindre ${input.teamName}`,
+    bodyHtml: `<p><strong>${inviter}</strong> t’invite à collaborer sur MyBasket en tant que <strong style="color:#6B1A2C">${role}</strong>.</p>
+      ${emailNote(`<strong>Accès prévus sur cette équipe</strong><br>${permissionRows}`)}
+      <p>Ces accès concernent uniquement <strong>${teamName}</strong>. Ils ne donnent pas accès à l’abonnement personnel de ${inviter}.</p>
+      ${emailButton("Rejoindre l’équipe", inviteUrl)}
+      <p style="font-size:13px;color:#756760">Pas encore de compte MyBasket ? Le lien te permettra de créer ton compte puis de revenir automatiquement à l’invitation.</p>`,
+    footer: "Invitation valable 7 jours · MyBasket",
+  });
 
   return sendTransactionalEmail({
     to: input.to,

@@ -1,3 +1,4 @@
+import { inviteUserWithMyBasketEmail } from "@/lib/auth-invitation-email";
 import { applyAdminUserPlan } from "@/lib/admin/apply-user-plan";
 import Link from "next/link";
 import styles from "./page.module.css";
@@ -87,18 +88,10 @@ async function createUserAction(formData: FormData) {
   if (!authUser) {
     const siteUrl = getSiteUrl();
 
-    const { data: invited, error: inviteError } =
-      await adminClient.auth.admin.inviteUserByEmail(email, {
-        redirectTo: `${siteUrl}/auth/callback?next=${encodeURIComponent(
-          "/mon-compte",
-        )}`,
-        data: {
-          display_name: displayName,
-        },
-      });
-
-    if (inviteError) throw inviteError;
-    authUser = invited.user;
+    authUser = await inviteUserWithMyBasketEmail(adminClient, email, {
+      redirectTo: `${siteUrl}/auth/callback?next=${encodeURIComponent("/mon-compte")}`,
+      data: { display_name: displayName },
+    });
   }
 
   if (!authUser) return;

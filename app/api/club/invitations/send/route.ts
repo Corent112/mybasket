@@ -1,3 +1,4 @@
+import { renderMyBasketEmail, emailButton, escapeEmailHtml } from "@/lib/email-design";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -161,25 +162,10 @@ export async function POST(request: NextRequest) {
             from: process.env.RESEND_FROM || "MyBasket <contact@mybasket.fr>",
             to: [cleanEmail],
             subject: `${clubName || "Un club"} t’a ajouté sur MyBasket`,
-            html: `
-              <div style="margin:0;padding:30px 14px;background:#f5f1ed;font-family:Arial,sans-serif;color:#211b19">
-                <div style="max-width:620px;margin:auto;background:#fff;border-radius:22px;overflow:hidden">
-                  <div style="padding:26px;background:#6B1A2C;color:#fff">
-                    <div style="font-size:12px;color:#D4A24C;font-weight:800;letter-spacing:1.5px">MYBASKET · CLUB</div>
-                    <h1 style="margin:8px 0 0">${clubName || "Ton club"}</h1>
-                  </div>
-                  <div style="height:5px;background:#D4A24C"></div>
-                  <div style="padding:30px">
-                    <p>Bonjour ${firstName || ""},</p>
-                    <p>Ton compte MyBasket existait déjà : il a été automatiquement rattaché à <strong>${clubName || "ton club"}</strong>.</p>
-                    <p>Les équipes qui te sont attribuées apparaissent désormais dans <strong>Mon compte → Mes équipes</strong>.</p>
-                    <p style="text-align:center;margin:28px 0">
-                      <a href="${loginUrl}" style="background:#6B1A2C;color:white;padding:13px 22px;border-radius:999px;text-decoration:none;font-weight:800">Ouvrir MyBasket</a>
-                    </p>
-                  </div>
-                </div>
-              </div>
-            `,
+            html: renderMyBasketEmail({
+              category: "Club", title: clubName || "Ton club",
+              bodyHtml: `<p>Bonjour ${escapeEmailHtml(firstName || "")},</p><p>Ton compte MyBasket existait déjà : il a été automatiquement rattaché à <strong>${escapeEmailHtml(clubName || "ton club")}</strong>.</p><p>Les équipes qui te sont attribuées apparaissent désormais dans <strong>Mon compte → Mes équipes</strong>.</p>${emailButton("Ouvrir MyBasket", loginUrl)}`,
+            }),
           }),
         }).catch(() => null);
       }
@@ -202,24 +188,10 @@ export async function POST(request: NextRequest) {
         from: process.env.RESEND_FROM || "MyBasket <contact@mybasket.fr>",
         to: [cleanEmail],
         subject: `Invitation à rejoindre ${clubName || "le club"} sur MyBasket`,
-        html: `
-          <div style="margin:0;padding:30px 14px;background:#f5f1ed;font-family:Arial,sans-serif;color:#211b19">
-            <div style="max-width:620px;margin:auto;background:#fff;border-radius:22px;overflow:hidden">
-              <div style="padding:26px;background:#6B1A2C;color:#fff">
-                <div style="font-size:12px;color:#D4A24C;font-weight:800;letter-spacing:1.5px">MYBASKET · INVITATION CLUB</div>
-                <h1 style="margin:8px 0 0">${clubName || "Ton club"}</h1>
-              </div>
-              <div style="height:5px;background:#D4A24C"></div>
-              <div style="padding:30px">
-                <p>Bonjour ${firstName || ""},</p>
-                <p>Tu es invité à rejoindre <strong>${clubName || "un club"}</strong> sur MyBasket.</p>
-                <p style="text-align:center;margin:28px 0">
-                  <a href="${inviteUrl}" style="background:#6B1A2C;color:white;padding:13px 22px;border-radius:999px;text-decoration:none;font-weight:800">Accepter l’invitation</a>
-                </p>
-              </div>
-            </div>
-          </div>
-        `,
+        html: renderMyBasketEmail({
+          category: "Invitation club", title: clubName || "Ton club",
+          bodyHtml: `<p>Bonjour ${escapeEmailHtml(firstName || "")},</p><p>Tu es invité à rejoindre <strong>${escapeEmailHtml(clubName || "un club")}</strong> sur MyBasket.</p>${emailButton("Accepter l’invitation", inviteUrl)}`,
+        }),
       }),
     });
 

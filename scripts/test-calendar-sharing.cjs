@@ -264,6 +264,7 @@ function queryDb(tables) {
     {
       ...next,
       "@/lib/calendar-access": access,
+      "@/lib/email-design": load("lib/email-design.ts"),
       "@/lib/supabase/server": {
         createClient: async () => ({ ...notificationDB, auth: db.auth }),
       },

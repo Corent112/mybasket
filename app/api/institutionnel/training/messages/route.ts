@@ -1,3 +1,4 @@
+import { brandEmailHtml } from "@/lib/email-design";
 import {canManageInstitutionTraining} from "@/lib/institutionnel/training-permissions";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -6,7 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 async function mail(to: string, subject: string, html: string) {
   const key = process.env.RESEND_API_KEY; if (!key) return false;
   const from = process.env.MYBASKET_EMAIL_FROM || "MyBasket <notifications@mybasket.fr>";
-  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ from, to: [to], subject, html }) });
+  const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ from, to: [to], subject, html: brandEmailHtml(subject,html) }) });
   return r.ok;
 }
 function esc(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" }[m]!)); }
